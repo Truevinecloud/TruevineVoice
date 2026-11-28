@@ -1,57 +1,69 @@
-import { Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { createDatabaseClient } from '@truevine/database';
-import { createBullConnectionOptions, startCallbackJobs } from '@truevine/queue';
-import { CallbackReceipts } from '@truevine/telephony';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  type OnApplicationBootstrap,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
 
-import { UsageSettlement } from './usage-settlement/usage-settlement.js';
+import {
+  CALLBACK_JOB_RUNNER,
+  CALLBACK_RECEIPTS,
+  type CallbackJobRunner,
+  type CallbackReceiptSource,
+} from './callbacks/callback-worker.tokens.js';
 
+/**
+ * Scans durable callback receipts and enqueues them for processing.
+ *
+ * Both collaborators are optional. Every gate is resolved by the composition
+ * module, so disabling callback ingress or charging leaves this lifecycle with
+ * no database client, no BullMQ queue and no billable side effect.
+ */
 @Injectable()
 export class CallbackWorker implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(CallbackWorker.name);
-  private db?: ReturnType<typeof createDatabaseClient>;
-  private jobs?: ReturnType<typeof startCallbackJobs>;
   private timer?: NodeJS.Timeout;
   private scan?: Promise<void> | undefined;
 
-  onApplicationBootstrap() {
-    const databaseUrl = process.env['VOICE_CALLBACK_DATABASE_URL'];
-    if (!databaseUrl) return;
-    const redisUrl = process.env['REDIS_URL'];
-    if (!redisUrl) throw new Error('Callback worker Redis configuration is missing.');
-    this.db = createDatabaseClient(databaseUrl, { log: [] });
-    const receipts = new CallbackReceipts(this.db, {
-      settlement: new UsageSettlement(),
-    });
-    const reportFailure = () => this.logger.warn('voice_callback_job_failed');
-    const jobs = startCallbackJobs(
-      createBullConnectionOptions(redisUrl),
-      async (id) => {
-        try {
-          await receipts.process(id);
-        } catch {
-          throw new Error('voice_callback_processing_unavailable');
-        }
-      },
-      reportFailure,
-    );
-    this.jobs = jobs;
-    const dispatch = () => {
+  constructor(
+    @Inject(CALLBACK_JOB_RUNNER) private readonly jobs?: CallbackJobRunner,
+    @Inject(CALLBACK_RECEIPTS) private readonly receipts?: CallbackReceiptSource,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (!this.jobs || !this.receipts) {
+      this.logger.log('voice callback processing disabled');
+      return;
+    }
+
+    const dispatch = (): void => {
       if (this.scan) return;
-      this.scan = receipts.due().then(async (ids) => {
-        if (ids.length) await jobs.enqueue(ids);
-      }).catch(reportFailure).finally(() => { this.scan = undefined; });
+      this.scan = this.receipts!
+        .due()
+        .then(async (ids) => {
+          if (ids.length) await this.jobs!.enqueue(ids);
+        })
+        .catch(() => {
+          this.logger.warn('voice_callback_job_failed');
+        })
+        .finally(() => {
+          this.scan = undefined;
+        });
     };
+
     this.timer = setInterval(dispatch, 5_000);
+    this.timer.unref?.();
     dispatch();
   }
 
-  async onApplicationShutdown() {
+  async onApplicationShutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
     try {
       await this.scan;
       await this.jobs?.close();
-    } finally {
-      await this.db?.$disconnect();
+    } catch {
+      this.logger.warn('voice_callback_shutdown_failed');
     }
   }
 }

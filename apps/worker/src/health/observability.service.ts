@@ -55,7 +55,7 @@ export class ObservabilityService
 
   constructor(
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
-    private readonly queueMetrics: QueueMetricsService,
+    @Inject(QueueMetricsService) private readonly queueMetrics: QueueMetricsService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {
     const collectors: MetricCollector[] = [

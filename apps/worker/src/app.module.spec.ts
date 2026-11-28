@@ -1,0 +1,140 @@
+import { FakeVoiceAdapter } from '@truevine/telephony';
+import { Test } from '@nestjs/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AppModule } from './app.module.js';
+import { CALLBACK_JOB_RUNNER, CALLBACK_SETTLEMENT } from './callbacks/callback-worker.tokens.js';
+import { CALLBACK_SOURCE, VOICE_PORT } from './campaigns/campaign-execution.tokens.js';
+import { CampaignCallInitiationService } from './campaigns/campaign-call-initiation.service.js';
+import { CampaignExecutionProcessor } from './campaigns/campaign-execution.processor.js';
+import { QueueMetricsService } from './health/queue-metrics.service.js';
+import { WorkerReadinessService } from './health/worker-readiness.service.js';
+import { DISPATCH_COST_POLICY, type DispatchCostPolicy } from './reliability/dispatch-cost-policy.js';
+import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
+
+const bullmq = vi.hoisted(() => ({
+  queues: [] as string[],
+  workers: [] as string[],
+}));
+
+vi.mock('bullmq', () => ({
+  Queue: class {
+    constructor(name: string) {
+      bullmq.queues.push(name);
+    }
+    on(): void {}
+    async close(): Promise<void> {}
+  },
+  Worker: class {
+    constructor(name: string) {
+      bullmq.workers.push(name);
+    }
+    on(): void {}
+    async close(): Promise<void> {}
+    async waitUntilReady(): Promise<void> {}
+  },
+}));
+
+describe('AppModule fail-closed registration', () => {
+  beforeEach(() => {
+    bullmq.queues.length = 0;
+    bullmq.workers.length = 0;
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('REDIS_URL', 'redis://localhost:56379');
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost:55432/truevine_voice');
+    vi.stubEnv('CAMPAIGN_EXECUTION_MODE', 'local');
+    vi.stubEnv('CAMPAIGN_EXECUTION_QUEUE_NAME', 'campaign-execution');
+    vi.stubEnv('AT_VOICE_PROVIDER', '');
+    vi.stubEnv('VOICE_CALLBACK_DATABASE_URL', '');
+    vi.stubEnv('VOICE_USAGE_BILLING_AUTHORIZED', '');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('starts in production with disabled providers and no billable side effects', async () => {
+    const database = {
+      $queryRaw: vi.fn(async () => []),
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(database)),
+      $disconnect: vi.fn(async () => undefined),
+    };
+    const redis = {
+      ping: vi.fn(async () => 'PONG'),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    };
+    const callInitiation = { initiate: vi.fn(async () => ({ status: 'initiated' })) };
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DATABASE_CLIENT)
+      .useValue(database)
+      .overrideProvider(REDIS_CLIENT)
+      .useValue(redis)
+      .overrideProvider(WorkerReadinessService)
+      .useValue({ onApplicationBootstrap: vi.fn(), onModuleDestroy: vi.fn() })
+      .overrideProvider(QueueMetricsService)
+      .useValue({ initialize: vi.fn(async () => undefined), collect: vi.fn(async () => []) })
+      .overrideProvider(CampaignCallInitiationService)
+      .useValue(callInitiation)
+      .compile();
+
+    const app = testingModule;
+    await app.init();
+
+    expect(bullmq.workers).toEqual([]);
+    expect(bullmq.queues).toEqual([]);
+    expect(app.get(VOICE_PORT, { strict: false })).toBeInstanceOf(FakeVoiceAdapter);
+    expect(app.get(CALLBACK_SETTLEMENT, { strict: false })).toBeUndefined();
+    expect(app.get(CALLBACK_JOB_RUNNER, { strict: false })).toBeUndefined();
+    expect(app.get(CALLBACK_SOURCE, { strict: false })).toBe('fake');
+
+    const policy = app.get<DispatchCostPolicy>(DISPATCH_COST_POLICY, { strict: false });
+    await expect(
+      policy.reserve({
+        organizationId: 'org',
+        campaignId: 'campaign',
+        recipientId: 'recipient',
+        attemptId: 'attempt',
+        currency: 'UGX',
+      }),
+    ).resolves.toBeNull();
+
+    await expect(
+      app.get(CampaignExecutionProcessor, { strict: false }).process({
+        organizationId: 'org',
+        campaignId: 'campaign',
+      }),
+    ).resolves.toEqual({ status: 'disabled' });
+    expect(callInitiation.initiate).not.toHaveBeenCalled();
+    expect(database.$queryRaw).not.toHaveBeenCalled();
+    expect(database.$executeRaw).not.toHaveBeenCalled();
+
+    await app.close();
+    expect(redis.disconnect).toHaveBeenCalledTimes(1);
+    expect(database.$disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails configuration when provider dispatch is requested without credentials', async () => {
+    vi.stubEnv('AT_VOICE_PROVIDER', 'true');
+    vi.stubEnv('AT_USERNAME', '');
+    vi.stubEnv('AT_API_KEY', '');
+    vi.stubEnv('AT_VOICE_NUMBER', '');
+    vi.stubEnv('AT_ENVIRONMENT', '');
+
+    const builder = Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DATABASE_CLIENT)
+      .useValue({ $disconnect: vi.fn(async () => undefined) })
+      .overrideProvider(REDIS_CLIENT)
+      .useValue({ disconnect: vi.fn() })
+      .overrideProvider(WorkerReadinessService)
+      .useValue({ onApplicationBootstrap: vi.fn(), onModuleDestroy: vi.fn() })
+      .overrideProvider(QueueMetricsService)
+      .useValue({ initialize: vi.fn(async () => undefined), collect: vi.fn(async () => []) });
+
+    await expect(builder.compile()).rejects.toThrow(
+      'AT_VOICE_PROVIDER=true requires AT_USERNAME, AT_API_KEY, AT_VOICE_NUMBER and AT_ENVIRONMENT.',
+    );
+  });
+});

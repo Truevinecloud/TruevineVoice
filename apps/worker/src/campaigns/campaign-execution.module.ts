@@ -13,20 +13,24 @@ import {
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
 import { DispatchGuard } from '../reliability/dispatch-guard.service.js';
-import { DATABASE_CLIENT } from '../tokens.js';
 import { CampaignExecutionClaimService } from './campaign-execution-claim.service.js';
+import { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
 import {
   CAMPAIGN_EXECUTION_MODE,
   CampaignExecutionProcessor,
   type CampaignExecutionMode,
 } from './campaign-execution.processor.js';
 import { CampaignCallInitiationService } from './campaign-call-initiation.service.js';
-import {
-  CallInitiationReconciliationService,
-  type ReconciliationClient,
-} from './call-initiation-reconciliation.service.js';
+import { CallInitiationReconciliationService } from './call-initiation-reconciliation.service.js';
+
+export { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
 
 export function loadExecutionMode(env: NodeJS.ProcessEnv = process.env): CampaignExecutionMode {
+  // No approved tariff or live provider account exists in this repository.
+  // Production therefore never enters an execution mode, even if a test mode
+  // name is present in a mistaken configuration.
+  if (env['NODE_ENV'] === 'production') return 'disabled';
+
   const raw = env['CAMPAIGN_EXECUTION_MODE'];
   if (raw === 'disabled' || raw === 'w402-test' || raw === 'w601-test' || raw === 'local') {
     return raw;
@@ -34,7 +38,7 @@ export function loadExecutionMode(env: NodeJS.ProcessEnv = process.env): Campaig
   return 'disabled';
 }
 
-function loadVoiceAdapter(env: NodeJS.ProcessEnv = process.env): VoicePort {
+export function loadVoiceAdapter(env: NodeJS.ProcessEnv = process.env): VoicePort {
   if (env['AT_VOICE_PROVIDER'] === 'true') {
     const username = env['AT_USERNAME'];
     const apiKey = env['AT_API_KEY'];
@@ -70,12 +74,15 @@ export function loadCallbackSource(env: NodeJS.ProcessEnv = process.env): Callba
     : CALLBACK_SOURCES.fake;
 }
 
-export function loadDispatchCostPolicy(mode: CampaignExecutionMode) {
+export function loadDispatchCostPolicy(
+  mode: CampaignExecutionMode,
+  env: NodeJS.ProcessEnv = process.env,
+) {
   const isolated =
-    process.env['AT_VOICE_PROVIDER'] !== 'true' &&
-    process.env['NODE_ENV'] !== 'production' &&
+    env['AT_VOICE_PROVIDER'] !== 'true' &&
+    env['NODE_ENV'] !== 'production' &&
     (mode === 'local' ||
-      ((mode === 'w402-test' || mode === 'w601-test') && process.env['NODE_ENV'] === 'test'));
+      ((mode === 'w402-test' || mode === 'w601-test') && env['NODE_ENV'] === 'test'));
   // No tariff is approved in this repository. Only an explicitly isolated fake
   // adapter may use a synthetic reserve; every other mode fails closed.
   return isolated ? new SyntheticDispatchCostPolicy(1_000n) : new FailClosedDispatchCostPolicy();
@@ -90,44 +97,12 @@ export function loadDispatchCostPolicy(mode: CampaignExecutionMode) {
       useFactory: loadDispatchCostPolicy,
       inject: [CAMPAIGN_EXECUTION_MODE],
     },
-    {
-      provide: DispatchGuard,
-      useFactory: (policy: SyntheticDispatchCostPolicy | FailClosedDispatchCostPolicy) =>
-        new DispatchGuard(policy),
-      inject: [DISPATCH_COST_POLICY],
-    },
+    DispatchGuard,
     CampaignExecutionClaimService,
-    { provide: 'VOICE_PORT', useFactory: loadVoiceAdapter },
-    {
-      provide: CallInitiationReconciliationService,
-      useFactory: (prisma: ReconciliationClient) => new CallInitiationReconciliationService(prisma),
-      inject: [DATABASE_CLIENT],
-    },
-    {
-      provide: CampaignCallInitiationService,
-      useFactory: (
-        claimService: CampaignExecutionClaimService,
-        voice: VoicePort,
-        prisma: unknown,
-        reconciliation: CallInitiationReconciliationService,
-        dispatchGuard: DispatchGuard,
-      ) =>
-        new CampaignCallInitiationService(
-          claimService,
-          voice,
-          prisma as never,
-          loadCallbackSource(),
-          reconciliation,
-          dispatchGuard,
-        ),
-      inject: [
-        CampaignExecutionClaimService,
-        'VOICE_PORT',
-        DATABASE_CLIENT,
-        CallInitiationReconciliationService,
-        DispatchGuard,
-      ],
-    },
+    { provide: VOICE_PORT, useFactory: loadVoiceAdapter },
+    { provide: CALLBACK_SOURCE, useFactory: loadCallbackSource },
+    CallInitiationReconciliationService,
+    CampaignCallInitiationService,
   ],
   exports: [
     CampaignExecutionProcessor,
