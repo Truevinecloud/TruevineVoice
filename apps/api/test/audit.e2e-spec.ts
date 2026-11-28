@@ -35,15 +35,27 @@ const ORG_A = randomUUID();
 const ORG_B = randomUUID();
 const OWNER_A = randomUUID();
 const OWNER_B = randomUUID();
+const OWNER_FINANCIAL = randomUUID();
 const AUDITOR = randomUUID();
 const SUPPORT_ADMIN = randomUUID();
 const OPERATIONS_ADMIN = randomUUID();
 const CAMPAIGN = randomUUID();
+const FINANCIAL_ORG = randomUUID();
+const FINANCIAL_ORG_SLUG = `billing-wallet-balance-${RUN}`;
+const FINANCIAL_ORG_NAME = 'Billing Wallet Balance Tenant';
+const FINANCIAL_BILLING_EMAIL = `auditor-billing-${RUN}@example.invalid`;
+const FINANCIAL_BILLING_ADDRESS = `Ledger Lane ${RUN}`;
+const FINANCIAL_WALLET_REFERENCE = `audit-billing-wallet-${RUN}`;
+const FINANCIAL_WALLET_AMOUNT_MINOR = 987_654_321n;
 const EMAIL_OWNER_A = `auditor-owner-${RUN}@example.invalid`;
 const EMAIL_OWNER_B = `auditor-owner-b-${RUN}@example.invalid`;
+const EMAIL_OWNER_FINANCIAL = `auditor-owner-financial-${RUN}@example.invalid`;
 const EMAIL_AUDITOR = `auditor-${RUN}@example.invalid`;
 const EMAIL_SUPPORT = `auditor-support-${RUN}@example.invalid`;
 const EMAIL_OPERATIONS = `auditor-operations-${RUN}@example.invalid`;
+
+const ORGANIZATION_PAGE_KEYS = ['nextCursor', 'organizations'] as const;
+const ORGANIZATION_KEYS = ['createdAt', 'id', 'memberCount', 'name', 'slug', 'status'] as const;
 
 let app: INestApplication;
 let database: PrismaClient;
@@ -95,6 +107,54 @@ async function signIn(email: string) {
   };
 }
 
+/**
+ * The auditor organization route has a closed response contract: a top-level
+ * cursor and array, and six identity/status fields per organization. Checking
+ * the exact property set rejects nested objects and future leakage by shape,
+ * rather than relying on a regex over serialized JSON that legitimate tenant
+ * names such as "Billing test organization" would trip.
+ */
+function assertExactProperties(value: unknown, allowed: readonly string[], label: string): void {
+  expect(value, `${label} is an object`).toBeTypeOf('object');
+  expect(value, `${label} is not null`).not.toBeNull();
+  if (value === null || typeof value !== 'object') throw new Error(`${label} is not an object`);
+  expect(Object.keys(value).sort(), `${label} has exactly the authorized properties`).toEqual(
+    [...allowed].sort(),
+  );
+}
+
+function assertAuditorOrganizationPage(body: unknown): void {
+  assertExactProperties(body, ORGANIZATION_PAGE_KEYS, 'organization page');
+  const page = body as { readonly organizations: unknown; readonly nextCursor: unknown };
+  expect(Array.isArray(page.organizations), 'organizations is an array').toBe(true);
+  expect(
+    page.nextCursor === null || typeof page.nextCursor === 'string',
+    'nextCursor is a string or null',
+  ).toBe(true);
+
+  for (const [index, organization] of (page.organizations as unknown[]).entries()) {
+    const label = `organization[${index}]`;
+    assertExactProperties(organization, ORGANIZATION_KEYS, label);
+    const record = organization as Record<(typeof ORGANIZATION_KEYS)[number], unknown>;
+    expect(typeof record.id, `${label}.id is a string`).toBe('string');
+    expect(record.id, `${label}.id is a UUID`).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    );
+    expect(typeof record.name, `${label}.name is a string`).toBe('string');
+    expect(typeof record.slug, `${label}.slug is a string`).toBe('string');
+    expect(['ACTIVE', 'SUSPENDED'], `${label}.status is authorized`).toContain(record.status);
+    expect(typeof record.createdAt, `${label}.createdAt is a string`).toBe('string');
+    expect(Number.isNaN(Date.parse(String(record.createdAt))), `${label}.createdAt is a date`).toBe(
+      false,
+    );
+    expect(
+      Number.isInteger(record.memberCount as number),
+      `${label}.memberCount is an integer`,
+    ).toBe(true);
+    expect((record.memberCount as number) >= 0, `${label}.memberCount is non-negative`).toBe(true);
+  }
+}
+
 beforeAll(async () => {
   loadEnvFiles();
   const databaseUrl = requireEnv('DATABASE_URL');
@@ -109,18 +169,21 @@ beforeAll(async () => {
     await tx.$executeRaw`
       INSERT INTO organizations (id, slug, name, updated_at) VALUES
         (${ORG_A}::uuid, ${`auditor-a-${RUN}`}, 'Auditor Tenant Alpha', now()),
-        (${ORG_B}::uuid, ${`auditor-b-${RUN}`}, 'Auditor Tenant Beta', now())`;
+        (${ORG_B}::uuid, ${`auditor-b-${RUN}`}, 'Auditor Tenant Beta', now()),
+        (${FINANCIAL_ORG}::uuid, ${FINANCIAL_ORG_SLUG}, ${FINANCIAL_ORG_NAME}, now())`;
     await tx.$executeRaw`
       INSERT INTO users (id, email, password_hash, updated_at) VALUES
         (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, now()),
         (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, now()),
+        (${OWNER_FINANCIAL}::uuid, ${EMAIL_OWNER_FINANCIAL}, ${passwordHash}, now()),
         (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, now()),
         (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, now()),
         (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now()),
-        (${ORG_B}::uuid, ${OWNER_B}::uuid, 'OWNER', now())`;
+        (${ORG_B}::uuid, ${OWNER_B}::uuid, 'OWNER', now()),
+        (${FINANCIAL_ORG}::uuid, ${OWNER_FINANCIAL}::uuid, 'OWNER', now())`;
     await tx.$executeRaw`
       INSERT INTO platform_role_assignments (user_id, role) VALUES
         (${AUDITOR}::uuid, 'AUDITOR'),
@@ -129,6 +192,26 @@ beforeAll(async () => {
     await tx.$executeRaw`
       INSERT INTO campaigns (organization_id, id, name, status, created_by_user_id, updated_at)
       VALUES (${ORG_A}::uuid, ${CAMPAIGN}::uuid, 'Auditor mutation target', 'ACTIVE', ${OWNER_A}::uuid, now())`;
+    // Real tenant-owned financial rows behind an organization whose identity
+    // legitimately contains financial keywords. The auditor route must expose
+    // the identity fields and none of these values or their field names.
+    await tx.billingProfile.create({
+      data: {
+        organizationId: FINANCIAL_ORG,
+        name: FINANCIAL_ORG_NAME,
+        email: FINANCIAL_BILLING_EMAIL,
+        address: FINANCIAL_BILLING_ADDRESS,
+      },
+    });
+    await tx.walletEntry.create({
+      data: {
+        organizationId: FINANCIAL_ORG,
+        amountMinor: FINANCIAL_WALLET_AMOUNT_MINOR,
+        currency: 'UGX',
+        reference: FINANCIAL_WALLET_REFERENCE,
+        description: 'Synthetic financial data for the auditor disclosure regression',
+      },
+    });
   });
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -148,12 +231,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!database) return;
-  await database.session.deleteMany({
-    where: { userId: { in: [OWNER_A, OWNER_B, AUDITOR, SUPPORT_ADMIN, OPERATIONS_ADMIN] } },
-  });
-  await database.termsAcceptance.deleteMany({
-    where: { userId: { in: [OWNER_A, OWNER_B, AUDITOR, SUPPORT_ADMIN, OPERATIONS_ADMIN] } },
-  });
+  const userIds = [OWNER_A, OWNER_B, OWNER_FINANCIAL, AUDITOR, SUPPORT_ADMIN, OPERATIONS_ADMIN];
+  await database.session.deleteMany({ where: { userId: { in: userIds } } });
+  await database.termsAcceptance.deleteMany({ where: { userId: { in: userIds } } });
   await app?.close();
   await database.$disconnect();
 });
@@ -186,30 +266,64 @@ describe('RBAC-011 read-only auditor over real PostgreSQL and HTTP', () => {
     const auditor = await signIn(EMAIL_AUDITOR);
 
     // The organizations endpoint is keyset-paginated by slug (page size 50).
-    // The isolated QA database has many organizations from previous runs.
-    // Fetch pages until we locate the two fixture organizations by their exact UUIDs.
+    // The shared disposable database has organizations from other suites, so
+    // locate our fixtures by exact UUID. Every fetched page is validated by
+    // shape: a legitimate name or slug may contain "billing" or "wallet", but
+    // an unexpected property, nested object or financial field may not.
     let after: string | undefined;
     let orgA: { id: string; status: string; memberCount: number } | undefined;
     let orgB: { id: string; status: string } | undefined;
-    for (let i = 0; i < 5 && (!orgA || !orgB); i++) {
-      const path = after ? `/platform/audit/organizations?after=${after}` : '/platform/audit/organizations';
+    let financialOrg:
+      { id: string; name: string; slug: string; status: string; memberCount: number } | undefined;
+    for (let i = 0; i < 5 && (!orgA || !orgB || !financialOrg); i++) {
+      const path = after
+        ? `/platform/audit/organizations?after=${after}`
+        : '/platform/audit/organizations';
       const organizations = await auditor.get(path);
       expect(organizations.status).toBe(200);
-      for (const o of organizations.body.organizations) {
+      assertAuditorOrganizationPage(organizations.body);
+      for (const o of organizations.body.organizations as {
+        id: string;
+        name: string;
+        slug: string;
+        status: string;
+        memberCount: number;
+      }[]) {
         if (o.id === ORG_A) orgA = { id: o.id, status: o.status, memberCount: o.memberCount };
         if (o.id === ORG_B) orgB = { id: o.id, status: o.status };
+        if (o.id === FINANCIAL_ORG)
+          financialOrg = {
+            id: o.id,
+            name: o.name,
+            slug: o.slug,
+            status: o.status,
+            memberCount: o.memberCount,
+          };
       }
-      after = organizations.body.nextCursor;
+      after = (organizations.body.nextCursor as string | null) ?? undefined;
       if (!after) break;
     }
 
     expect(orgA).toMatchObject({ id: ORG_A, status: 'ACTIVE', memberCount: 1 });
     expect(orgB).toMatchObject({ id: ORG_B, status: 'ACTIVE' });
 
-    // Verify no tenant content or money in the first page response
-    const firstPage = await auditor.get('/platform/audit/organizations');
-    const serialized = JSON.stringify(firstPage.body);
-    expect(serialized).not.toMatch(/wallet|billing|balance|amountMinor|topUp/i);
+    // Regression: financial words in an organization's identity are allowed;
+    // the actual billing profile and wallet entry behind it are not exposed.
+    expect(financialOrg).toMatchObject({
+      id: FINANCIAL_ORG,
+      name: FINANCIAL_ORG_NAME,
+      slug: FINANCIAL_ORG_SLUG,
+      status: 'ACTIVE',
+      memberCount: 1,
+    });
+    expect(financialOrg?.name).toMatch(/billing|wallet|balance/i);
+    expect(financialOrg?.slug).toMatch(/^billing-/i);
+    const financialSerialized = JSON.stringify(financialOrg);
+    expect(financialSerialized).not.toContain(String(FINANCIAL_WALLET_AMOUNT_MINOR));
+    expect(financialSerialized).not.toContain('UGX');
+    expect(financialSerialized).not.toContain(FINANCIAL_BILLING_EMAIL);
+    expect(financialSerialized).not.toContain(FINANCIAL_BILLING_ADDRESS);
+    expect(financialSerialized).not.toContain(FINANCIAL_WALLET_REFERENCE);
   });
 
   it('reads the merged platform audit trail and excludes organization-scoped rows', async () => {
@@ -343,8 +457,12 @@ describe('RBAC-011 read-only auditor over real PostgreSQL and HTTP', () => {
     expect((await auditor.get('/platform/audit/audit?outcome=MAYBE')).status).toBe(400);
     expect((await auditor.get('/platform/audit/audit?organizationId=not-a-uuid')).status).toBe(400);
     expect((await auditor.get('/platform/audit/audit?actor=wild%25card')).status).toBe(400);
-    expect((await auditor.get('/platform/audit/audit?from=2026-10-31&to=2026-10-01')).status).toBe(400);
-    expect((await auditor.get('/platform/audit/audit?cursor=identity:not-a-uuid')).status).toBe(400);
+    expect((await auditor.get('/platform/audit/audit?from=2026-10-31&to=2026-10-01')).status).toBe(
+      400,
+    );
+    expect((await auditor.get('/platform/audit/audit?cursor=identity:not-a-uuid')).status).toBe(
+      400,
+    );
     expect((await auditor.get('/platform/audit/audit?cursor=organization:abc')).status).toBe(400);
   });
 
