@@ -1,4 +1,4 @@
-# ADR 0026 — Fail-closed API provider wiring
+# ADR 0027 — Fail-closed API provider wiring
 
 Status: accepted for implementation; provider activation and production approval withheld
 
