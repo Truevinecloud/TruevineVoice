@@ -1,3 +1,7 @@
+import { Inject, Injectable } from '@nestjs/common';
+
+import { DATABASE_CLIENT } from '../tokens.js';
+
 export type CallInitiationReconciliationStatus =
   | 'NOT_STARTED'
   | 'INVOKING'
@@ -38,8 +42,11 @@ export type ReconciliationClient = {
   readonly callInitiationReconciliation: ReconciliationDelegate;
 };
 
+@Injectable()
 export class CallInitiationReconciliationService {
-  constructor(private readonly prisma: ReconciliationClient) {}
+  constructor(
+    @Inject(DATABASE_CLIENT) private readonly prisma: ReconciliationClient,
+  ) {}
 
   async listRequired(organizationId: string, limit = 100): Promise<ReconciliationRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 500) {

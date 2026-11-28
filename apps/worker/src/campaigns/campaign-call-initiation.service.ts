@@ -1,3 +1,4 @@
+import { Inject, Injectable } from '@nestjs/common';
 import {
   bindCallbackSession,
   canonicalCampaignCallInitiation,
@@ -8,8 +9,10 @@ import {
 
 import { DispatchGuard, type DispatchBlockReason } from '../reliability/dispatch-guard.service.js';
 import { releaseDispatchReservation } from '../reliability/dispatch-reservation.js';
+import { DATABASE_CLIENT } from '../tokens.js';
 
 import { CampaignExecutionClaimService, type ClaimResult } from './campaign-execution-claim.service.js';
+import { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
 import {
   CallInitiationReconciliationService,
   type ReconciliationClient,
@@ -50,17 +53,21 @@ type Tx = CallSql & {
   callInitiationReconciliation: ReconciliationClient['callInitiationReconciliation'];
 };
 
+@Injectable()
 export class CampaignCallInitiationService {
   constructor(
+    @Inject(CampaignExecutionClaimService)
     private readonly claimService: CampaignExecutionClaimService,
-    private readonly voice: VoicePort,
+    @Inject(VOICE_PORT) private readonly voice: VoicePort,
+    @Inject(DATABASE_CLIENT)
     private readonly prisma: Pick<Tx, 'callAttempt' | 'callOperation'> & {
       $transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
     },
     // Supplied by trusted adapter composition, including the provider account scope.
-    private readonly bindingSource: string,
+    @Inject(CALLBACK_SOURCE) private readonly bindingSource: string,
+    @Inject(CallInitiationReconciliationService)
     private readonly reconciliation: CallInitiationReconciliationService,
-    private readonly dispatchGuard: DispatchGuard,
+    @Inject(DispatchGuard) private readonly dispatchGuard: DispatchGuard,
   ) {}
 
   async initiate(input: InitiationInput): Promise<InitiationResult> {
