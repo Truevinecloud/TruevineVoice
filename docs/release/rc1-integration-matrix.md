@@ -4,8 +4,10 @@
 
 This document records integration and disposable-environment evidence only. It does not
 merge, deploy, migrate a production target, activate a provider/payment path, or change an
-account. Source checks cover validated RC commit `1250607f128371a571901cfe1108164fe7502b26`;
-all commits through that SHA are included in the evidence below.
+account. Source checks cover validated RC commit `1250607f128371a571901cfe1108164fe7502b26`
+plus the open fail-closed wiring PRs #137 and #138; those PR heads are not merged into this
+branch. PR #133 is docs-only payment contract planning, not implemented commercial payment
+functionality. All evidence below is static or disposable-environment evidence only.
 
 | Item | Value | Evidence |
 | --- | --- | --- |
@@ -14,6 +16,9 @@ all commits through that SHA are included in the evidence below.
 | PR #131 head | `51137024e089390c31cf6b557a0fa29f8d948dac` | object present locally; `git log` |
 | Integration branch | `integration/production-release-rc1`, validated at `1250607f128371a571901cfe1108164fe7502b26` | `git status --short --branch`, `git log`; 21 commits ahead of `origin/main` at validation; branch pushed and PR #132 open |
 | PR #130 | Payment-intent manifest approval already on deployed main | `git show 8fcb552:.../migrations-reviewed.json` includes `20261107120000_payment_intent_foundation` |
+| PR #137 head | `93497cdd2c2754efbfaec7065312de88164982a5` | Open, fail-closed API provider wiring; not merged into this branch |
+| PR #138 head | `359bdc2cac9480956a1cc7e7d5ab0f0e43347372` | Open, fail-closed worker commercial registration; not merged into this branch |
+| PR #133 head | `d2ea02e87fb4dbc8cb9a3f21fca543bfa7fb825c` | Open, docs-only MTN/Airtel contract plan; no runtime payment implementation |
 
 ## Provenance decisions
 
@@ -120,16 +125,19 @@ Verified with `git log --oneline --no-merges origin/main..HEAD` (oldest first).
 | --- | --- |
 | PR #129 alone registers API `AnalyticsModule` among the two PR heads. | PR #129 `apps/api/src/app.module.ts` imports and lists `AnalyticsModule`; PR #131's version omits it. Current RC restores/registers it at `apps/api/src/app.module.ts:3,48`. |
 | PR #129 alone registers worker `QueueMetricsService` and `ObservabilityService` among the two PR heads. | PR #129 `apps/worker/src/health/worker-health.module.ts` lists both; PR #131's version contains only `WorkerReadinessService`. Current RC lists both at `apps/worker/src/health/worker-health.module.ts:3,5,16-19`. |
-| Most new modules are unregistered at the PR heads. | Verified at both heads; see the matrix below for what the RC branch actually registers now. |
-| Current RC API root registers `AuditModule`, `AudioModule` and `AnalyticsModule`, but not the new custom-role, callback, provider, SMS, top-up or API observability modules. | `apps/api/src/app.module.ts:29-49`; grep shows those modules only in their own files. |
-| Current RC worker root registers only `WorkerConfigModule`, `RedisModule` and `WorkerHealthModule`; `CampaignExecutionModule` and `CallbackWorker` are not registered. | `apps/worker/src/app.module.ts:14-16`; grep for `CampaignExecutionModule` / `CallbackWorker` outside their definitions found no root registration. |
+| Most new modules were unregistered at the original #129/#131 RC heads. | The combined candidate wiring registers only the approved modules below; see PRs #137/#138. |
+| Combined candidate API root registers `VoiceProvidersModule`, `AfricaTalkingCallbackModule`, `SmsFallbackModule` and `ObservabilityModule` in addition to `AuditModule`, `AudioModule` and `AnalyticsModule`. | PR #137 `apps/api/src/app.module.ts`; custom roles, local callback, top-up integration and SMS provider configuration remain unregistered. |
+| Combined candidate worker root registers `CampaignExecutionModule` and `CallbackWorkerModule` with `DatabaseModule`; every billable or provider path remains gated. | PR #138 `apps/worker/src/app.module.ts`; `CAMPAIGN_EXECUTION_MODE=disabled`, `VOICE_USAGE_BILLING_AUTHORIZED=false`, `AT_VOICE_PROVIDER=false`, callback DB URL absent. Deliberately unwired processors remain unregistered. |
 | `packages/ui` exists and exports primitives, but no current app imports `@truevine/ui`. | `packages/ui/src/index.ts`; grep across `apps` found no `@truevine/ui` imports. |
 
 ## Feature coverage matrix
 
-Status vocabulary: `implemented-and-wired`, `implemented-but-not-enabled`, `deferred`,
-`requires-approval`. "Wired" means registered in a running root module in the
-checked-out RC tree; it does **not** mean deployed or enabled in production.
+Status vocabulary: `implemented-and-wired`, `registered-but-fail-closed`,
+`implemented-but-not-enabled`, `deferred`, `requires-approval`. "Registered"
+means present in the combined candidate root modules (#137/#138); it does **not**
+mean deployed, credentialed or enabled in production. "Wired" means registered in
+a running root module in the checked-out RC tree; it does **not** mean deployed
+or enabled in production.
 
 | Area | main | PR #129 | PR #131 | RC integration status | Evidence/notes |
 | --- | --- | --- | --- | --- | --- |
@@ -138,19 +146,23 @@ checked-out RC tree; it does **not** mean deployed or enabled in production.
 | Tenant isolation | implemented-but-not-enabled (partial backend/docs) | implemented-and-wired (backend/workspace) | duplicate of PR #129 | implemented-and-wired; requires-approval for live cross-tenant verification | Replayed via `306f6b2`; API transaction rechecks and workspace context tests exist (`apps/api/test/tenant-isolation.e2e-spec.ts`, `apps/web/src/app/app/organization-isolation.spec.tsx`). Live tenant checks remain PENDING. |
 | Sensitive audit | implemented-and-wired (base audit) | implemented-and-wired | duplicate of PR #129 | implemented-and-wired; requires-approval for migration execution | `AuditModule` is registered (`apps/api/src/app.module.ts:46`); sensitive audit service/middleware present (`apps/api/src/auth/sensitive-audit.ts`). Migration `20261021150000_sensitive_audit_integrity` is baseline, not re-executed here. |
 | Audio PostgreSQL storage | implemented-but-not-enabled (S3/metadata path) | implemented-and-wired | implemented-but-not-enabled (storage changes retained, observability wiring removed) | implemented-and-wired; requires-approval for migration execution and storage policy | `AudioModule` is registered (`apps/api/src/app.module.ts:47`); `StorageRouter` defaults to `POSTGRESQL` when `AUDIO_STORAGE_BACKEND` is unset (`apps/api/src/audio/storage/storage-router.ts:23-37`). Enum is mapped to `audio_storage_backend`; `AudioAssetUsage.campaign` now declares `onDelete: SetNull`, matching reviewed SQL, with no migration edited. Both disposable schema-drift checks exit `0`. |
-| BullMQ campaign execution | deferred | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled | `CampaignExecutionModule` exists (`apps/worker/src/campaigns/campaign-execution.module.ts:84-139`) but is absent from `apps/worker/src/app.module.ts:15`. `CAMPAIGN_EXECUTION_MODE` defaults to `disabled` (same file, lines 29-35). |
-| Africa's Talking adapter | deferred | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled | Adapter lives behind the telephony port at `packages/telephony/src/adapters/africas-talking/*`. `AT_VOICE_PROVIDER` must be explicitly set to select it (`apps/worker/src/campaigns/campaign-execution.module.ts:37-57`); no credential or live call path was activated. |
-| Durable callback receipts | deferred | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled | `CallbackReceipts` in `packages/telephony/src/callback-receipts.ts`; API `AfricaTalkingCallbackModule` and local callback module are unregistered; `CallbackWorker` is unregistered (`apps/worker/src/callback-worker.ts:9`). `AT_CALLBACK_API_KEY` provider exists but module is not in `AppModule`. |
-| Wallet settlement / top-up reconciliation | deferred (payment-intent foundation only) | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled; requires-approval for charging policy | `TopUpIntegrationModule` exists (`apps/api/src/payments/top-up-integration.module.ts:18-42`) but is unregistered. `UsageSettlement` exists in the worker but is not wired. Synthetic payment flags default to disabled. Main already had PR #130's payment-intent manifest entry. |
+| BullMQ campaign execution | deferred | implemented-but-not-enabled | implemented-but-not-enabled | registered-but-fail-closed; requires-approval | PR #138 registers `CampaignExecutionModule` in the worker root, but production always resolves to `disabled`; `CAMPAIGN_EXECUTION_MODE` accepts only isolated test modes outside production. No BullMQ worker, database read or call initiation runs by default. |
+| Africa's Talking adapter | deferred | implemented-but-not-enabled | implemented-but-not-enabled | registered-but-fail-closed; requires-approval | Adapter remains behind the telephony port at `packages/telephony/src/adapters/africas-talking/*`. PR #138's registered campaign module selects it only when `AT_VOICE_PROVIDER=true` with complete credentials; the safe default is `false`/fake, and no credential or live call path was activated. |
+| Durable callback receipts | deferred | implemented-but-not-enabled | implemented-but-not-enabled | registered-but-fail-closed; requires-approval | `CallbackReceipts` in `packages/telephony/src/callback-receipts.ts`; PR #137 registers API `AfricaTalkingCallbackModule` (callback key required, 503 when absent) and PR #138 registers `CallbackWorkerModule` (no DB client, receipts or jobs without `VOICE_CALLBACK_DATABASE_URL`). Local callback module remains unregistered. No wallet or ledger write occurs unless `VOICE_USAGE_BILLING_AUTHORIZED=true`. |
+| Wallet settlement / top-up reconciliation | deferred (payment-intent foundation only) | implemented-but-not-enabled | implemented-but-not-enabled | registered-but-fail-closed; requires-approval for charging policy | PR #138 registers the callback settlement factory only when `VOICE_USAGE_BILLING_AUTHORIZED=true`; the safe default is `false` with no wallet/ledger write. `TopUpIntegrationModule` remains unregistered and synthetic payment flags default to disabled. Main already had PR #130's payment-intent manifest entry. PR #133 is docs-only MTN/Airtel contract planning, not implemented commercial payment functionality. |
 | Analytics | deferred | implemented-and-wired | implemented-but-not-enabled (wiring removed) | implemented-and-wired (API registration only); requires-approval for production data exposure | `AnalyticsModule` registered at `apps/api/src/app.module.ts:3,48`; read adapter/controller at `apps/api/src/analytics/*`; dashboard at `apps/web/src/app/app/reports/analytics-dashboard.tsx`. PR #131 removes the API registration. |
-| SMS fallback | deferred | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled; requires-approval for billing authorization | `SmsFallbackModule` exists (`apps/api/src/sms/sms-fallback.module.ts:20-42`) but is unregistered. SMS port is unavailable unless `W504_SMS_FALLBACK_ENABLED` is set; billing authorization is separately gated by `W504_SMS_BILLING_AUTHORIZED`. |
-| Observability | deferred | implemented-and-wired (worker services) | implemented-but-not-enabled (worker services removed) | implemented-and-wired in worker; implemented-but-not-enabled in API | Worker `QueueMetricsService` + `ObservabilityService` registered at `apps/worker/src/health/worker-health.module.ts:16-19`; API `ObservabilityModule` exists at `apps/api/src/observability/observability.module.ts:19` but is not imported by `AppModule`. |
+| SMS fallback | deferred | implemented-but-not-enabled | implemented-but-not-enabled | registered-but-fail-closed; requires-approval for billing authorization | PR #137 registers `SmsFallbackModule`, but the SMS port is unavailable by default and remains unavailable in production even if `W504_SMS_FALLBACK_ENABLED` is set; billing is separately gated by `W504_SMS_BILLING_AUTHORIZED`. SMS provider configuration remains unregistered. |
+| Observability | deferred | implemented-and-wired (worker services) | implemented-but-not-enabled (worker services removed) | registered-but-fail-closed in API; implemented-and-wired in worker | PR #137 registers read-only API `ObservabilityModule` behind session/platform guards. Worker `QueueMetricsService` + `ObservabilityService` remain registered at `apps/worker/src/health/worker-health.module.ts:16-19`; metrics do not activate providers or processors. |
 | Shared UI / RBAC | deferred | implemented-but-not-enabled | implemented-but-not-enabled | implemented-but-not-enabled | `packages/ui` primitives and role pages exist; no app imports `@truevine/ui`. `71e8186` restored exports; consumption remains absent. |
 | Migration manifest / worker health | requires-approval (22 baseline entries) | requires-approval (33 entries) | requires-approval (same manifest, regressed worker wiring) | worker health implemented-and-wired; migration manifest requires-approval | `infrastructure/migrations-reviewed.json:19-52` has 33 entries. Worker health services are wired as above. Manifest permits code to deploy; it does not permit migration execution. See `rc1-migration-plan.md`. |
 
 ## Not merged/not deployed
 
 - This integration branch is **not merged** into `main`.
+- PRs #137/#138 are open wiring heads, not merged into this branch; "registered"
+  above describes the combined candidate wiring, not the deployed baseline.
+- PR #133 is docs-only payment contract planning. It adds no runtime payment code,
+  credential, provider call, activation or production change.
 - No RC commit has been deployed. Deployed baseline remains `8fcb552...`.
 - The manifest, module registrations and tests are static evidence only; production status
   of data, schema and processes is **needs verification** through the approved operator path.
@@ -158,11 +170,14 @@ checked-out RC tree; it does **not** mean deployed or enabled in production.
 ## No provider/payment/live call activation
 
 - No Africa's Talking credential, callback key, voice dispatch, or live call was activated.
+  The registered API and worker provider modules are fail-closed with credentials absent.
 - No synthetic or real payment collection, charging, refund, wallet credit, or reconciliation
-  run was executed against a non-disposable target.
-- No SMS send or billing authorization was enabled.
-- The only currently wired analytics/observability paths are read-oriented and were not
-  exercised against production.
+  run was executed against a non-disposable target. PR #133 is contract planning only.
+- No SMS send or billing authorization was enabled; the registered SMS module selects an
+  unavailable port by default.
+- No campaign job was enqueued or executed: production campaign mode resolves to `disabled`.
+- The wired analytics/observability paths are read-oriented and were not exercised against
+  production.
 
 ## No production accounts changed
 
