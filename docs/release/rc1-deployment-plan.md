@@ -52,8 +52,19 @@ activation, payment activation or live Voice/SMS action has been performed.** On
 | Do not deploy | No `workflow_dispatch` was triggered; deployment requires exact SHA plus explicit authorization. |
 | Do not apply migrations | No migration was executed against a non-disposable target. Disposable rehearsals are documented in `rc1-migration-plan.md`. |
 | Do not activate providers or payments | No Africa's Talking, payment, email, synthetic payment, charging or reconciliation activation. |
-| Do not activate live Voice/SMS | Campaign execution and SMS modules are unregistered in the RC tree; flags remain at safe defaults. |
+| Do not activate live Voice/SMS | Registered API provider/callback/SMS/observability and worker campaign/callback modules remain fail-closed and unactivated: campaign execution is `disabled`, `VOICE_USAGE_BILLING_AUTHORIZED=false`, `AT_VOICE_PROVIDER=false`, and the callback DB URL is absent. |
 | Do not change accounts | No creation, invitation, password reset, role change or provider account action. |
+
+The combined RC candidate wiring (open PRs #137 and #138, not merged into this
+branch) registers `VoiceProvidersModule`, `AfricaTalkingCallbackModule`,
+`SmsFallbackModule` and `ObservabilityModule` in the API, and
+`CampaignExecutionModule` and `CallbackWorkerModule` in the worker. Registration
+is not activation: these paths remain fail-closed until credentials and explicit
+approval exist, and no live Voice, SMS, campaign, charging or callback activity
+is enabled. Local callback, top-up integration, SMS provider configuration and
+the deliberately unwired worker processors remain unregistered. PR #133 is
+docs-only contract planning for MTN MoMo and Airtel Money; it implements no
+commercial payment functionality and authorizes no provider call or activation.
 
 ## 4. Rollback triggers and matrix
 
