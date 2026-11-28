@@ -5,8 +5,9 @@ import { hashToken } from '@truevine/auth';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import type { AudioObjectStore } from '@truevine/audio';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
+import { CallbackReceipts } from '@truevine/telephony';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { RATE_LIMITER, TERMS_VERSION } from '../src/auth/tokens.js';
@@ -59,6 +60,120 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     email: 'synthetic@example.invalid',
     address: 'Synthetic address',
   };
+  const callbackKey = 'tenant-isolation-callback-key-0123456789';
+  const forgedCallback = {
+    sessionId: 'ATVId_forged',
+    callSessionState: 'Completed',
+    isActive: '0',
+    organizationId: b,
+    attemptId: randomUUID(),
+  };
+
+  /** Fresh spies for every side-effect surface the callback must never touch. */
+  function callbackSideEffects() {
+    const receipts = {
+      receive: vi.fn<(event: unknown) => Promise<void>>().mockResolvedValue(undefined),
+    };
+    const database = {
+      $queryRaw: vi.fn(async () => []),
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(database)),
+      $disconnect: vi.fn(async () => undefined),
+      campaign: {
+        create: vi.fn(), update: vi.fn(), delete: vi.fn(), upsert: vi.fn(),
+        updateMany: vi.fn(), deleteMany: vi.fn(),
+      },
+      campaignRecipient: {
+        create: vi.fn(), update: vi.fn(), delete: vi.fn(), upsert: vi.fn(),
+        updateMany: vi.fn(), deleteMany: vi.fn(),
+      },
+      walletEntry: {
+        create: vi.fn(), createMany: vi.fn(), update: vi.fn(), delete: vi.fn(),
+      },
+      voiceUsageEvent: { create: vi.fn(), createMany: vi.fn() },
+      topUpRequest: { create: vi.fn() },
+      paymentIntent: { create: vi.fn() },
+    };
+    const redis = {
+      ping: vi.fn(async () => 'PONG'),
+      disconnect: vi.fn(),
+      publish: vi.fn(),
+      lpush: vi.fn(),
+      rpush: vi.fn(),
+      zadd: vi.fn(),
+      sendCommand: vi.fn(),
+    };
+    return { receipts, database, redis };
+  }
+  type CallbackSideEffects = ReturnType<typeof callbackSideEffects>;
+
+  function expectNoCallbackSideEffects(effects: CallbackSideEffects): void {
+    expect(effects.receipts.receive).not.toHaveBeenCalled();
+    for (const mutation of [effects.database.$executeRaw, effects.database.$transaction])
+      expect(mutation).not.toHaveBeenCalled();
+    for (const delegate of [
+      effects.database.campaign,
+      effects.database.campaignRecipient,
+      effects.database.walletEntry,
+      effects.database.voiceUsageEvent,
+      effects.database.topUpRequest,
+      effects.database.paymentIntent,
+    ])
+      for (const method of Object.values(delegate)) expect(method).not.toHaveBeenCalled();
+    for (const enqueue of [
+      effects.redis.publish,
+      effects.redis.lpush,
+      effects.redis.rpush,
+      effects.redis.zadd,
+      effects.redis.sendCommand,
+    ])
+      expect(enqueue).not.toHaveBeenCalled();
+  }
+
+  /**
+   * Full AppModule with only infrastructure and receipt intake replaced by
+   * spies. The real route, guards and middleware still apply; no campaign,
+   * wallet, queue or provider capability can act on an unauthorized callback.
+   */
+  async function bootCallbackIngressApp(
+    apiKey: string | null,
+    effects: CallbackSideEffects,
+  ): Promise<INestApplication> {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(APP_CONFIG)
+      .useValue({
+        host: '127.0.0.1',
+        port: 0,
+        environment: 'test',
+        version: 'callback-safety',
+        databaseUrl: requireEnv('DATABASE_URL'),
+        redisUrl: 'redis://127.0.0.1:56379',
+        healthTimeoutMs: 50,
+        serviceName: 'truevine-voice-api',
+      })
+      .overrideProvider(DATABASE_CLIENT)
+      .useValue(effects.database)
+      .overrideProvider(REDIS_CLIENT)
+      .useValue(effects.redis)
+      .overrideProvider(AUDIO_OBJECT_STORE)
+      .useValue({
+        getObject: async () => ({ body: Buffer.from('synthetic QA audio'), contentType: 'audio/wav' }),
+        putObject: async () => undefined,
+        deleteObject: async () => undefined,
+        createPlaybackUrl: async () => '/synthetic-qa-audio',
+        close: async () => undefined,
+      } satisfies AudioObjectStore)
+      .overrideProvider(RATE_LIMITER)
+      .useValue({ consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 10000 }) })
+      .overrideProvider(CallbackReceipts)
+      .useValue(effects.receipts)
+      .overrideProvider('AT_CALLBACK_API_KEY')
+      .useValue(apiKey)
+      .compile();
+    const ingress = moduleRef.createNestApplication();
+    await ingress.init();
+    return ingress;
+  }
 
   beforeAll(async () => {
     loadEnvFiles();
@@ -718,24 +833,96 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     expect(await snapshot(b)).toBe(downgraded);
   });
 
-  it('rejects forged worker/webhook payloads because execution ingress is absent', async () => {
+  it('rejects forged worker/webhook payloads and keeps the callback route fail-closed', async () => {
     const before = await snapshot(b);
-    for (const path of [
-      '/webhooks/voice',
-      '/webhooks/africastalking',
-      '/calls',
-      '/jobs/calls',
-      '/organizations/' + b + '/calls',
-    ])
-      expect(
-        (
-          await http(null, 'post', path, {
-            organizationId: b,
-            attemptId: randomUUID(),
-            state: 'COMPLETED',
-          })
-        ).status,
-      ).toBe(404);
-    expect(await snapshot(b)).toBe(before);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    // Mock the receipt write so a regression is reported without leaving a
+    // durable row behind.
+    const receiveSpy = vi
+      .spyOn(CallbackReceipts.prototype, 'receive')
+      .mockResolvedValue(undefined);
+    const executeRawSpy = vi.spyOn(db, '$executeRaw').mockResolvedValue(1 as never);
+    try {
+      for (const path of [
+        '/webhooks/voice',
+        '/calls',
+        '/jobs/calls',
+        '/organizations/' + b + '/calls',
+      ])
+        expect(
+          (
+            await http(null, 'post', path, {
+              organizationId: b,
+              attemptId: randomUUID(),
+              state: 'COMPLETED',
+            })
+          ).status,
+        ).toBe(404);
+
+      const callback = await http(null, 'post', '/webhooks/africastalking', forgedCallback);
+      expect(callback.status).toBe(503);
+      expect(receiveSpy).not.toHaveBeenCalled();
+      expect(executeRawSpy).not.toHaveBeenCalled();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(await snapshot(b)).toBe(before);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('rejects callbacks with missing security configuration without any side effect', async () => {
+    const effects = callbackSideEffects();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    let ingress: INestApplication | undefined;
+    try {
+      ingress = await bootCallbackIngressApp(null, effects);
+      const response = await request(ingress.getHttpServer())
+        .post('/webhooks/africastalking')
+        .set('apikey', callbackKey)
+        .send(forgedCallback);
+
+      expect(response.status).toBe(503);
+      expectNoCallbackSideEffects(effects);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      await ingress?.close();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('rejects callbacks with configured authentication but invalid credentials without any side effect', async () => {
+    const effects = callbackSideEffects();
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 200 }));
+    let ingress: INestApplication | undefined;
+    try {
+      ingress = await bootCallbackIngressApp(callbackKey, effects);
+
+      const missingKey = await request(ingress.getHttpServer())
+        .post('/webhooks/africastalking')
+        .send(forgedCallback);
+      expect(missingKey.status).toBe(401);
+
+      // A valid tenant session and a client-supplied organizationId must not
+      // bypass the callback key or redirect the event to another tenant.
+      const wrongKey = await request(ingress.getHttpServer())
+        .post('/webhooks/africastalking')
+        .set('cookie', `tv_session=${tokens.get(ub)}; tv_csrf=${csrf}`)
+        .set('x-truevine-csrf', csrf)
+        .set('apikey', 'invalid-callback-key-with-wrong-value-123')
+        .send(forgedCallback);
+      expect(wrongKey.status).toBe(401);
+
+      expectNoCallbackSideEffects(effects);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      await ingress?.close();
+      vi.restoreAllMocks();
+    }
   });
 });
