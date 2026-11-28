@@ -17,6 +17,7 @@ export const CAMPAIGN_EXECUTION_MODE = Symbol('CAMPAIGN_EXECUTION_MODE');
 type CampaignExecutionProcessorResult =
   | {
       readonly status:
+        | 'disabled'
         | 'missing'
         | 'already_completed'
         | 'cancelled'
@@ -99,6 +100,10 @@ export class CampaignExecutionProcessor {
   ) {}
 
   onApplicationBootstrap(): void {
+    // A disabled worker registers no BullMQ consumer at all. There is no
+    // billable job to process until an explicit execution mode is configured.
+    if (this.executionMode === 'disabled') return;
+
     if (this.executionMode === 'w402-test' || this.executionMode === 'w601-test') {
       assertIsolatedTestEnvironment(this.executionMode, this.config);
     }
@@ -131,6 +136,7 @@ export class CampaignExecutionProcessor {
   }
 
   async process(data: CampaignExecutionJobData): Promise<CampaignExecutionProcessorResult> {
+    if (this.executionMode === 'disabled') return { status: 'disabled' };
     if (this.executionMode === 'w402-test' || this.executionMode === 'w601-test') {
       assertIsolatedTestEnvironment(this.executionMode, this.config);
     }
@@ -182,6 +188,12 @@ export class CampaignExecutionProcessor {
       return { status: 'stale_epoch' };
     }
 
+    if (execution.status === 'COMPLETED' || execution.completedAt) {
+      return { status: 'already_completed' };
+    }
+    if (execution.status === 'CANCELLED') return { status: 'cancelled' };
+    if (execution.status === 'PAUSED') return { status: 'paused' };
+
     if (
       this.executionMode === 'w402-test' ||
       this.executionMode === 'w601-test' ||
@@ -189,12 +201,6 @@ export class CampaignExecutionProcessor {
     ) {
       return this.processIsolatedExecution(data);
     }
-
-    if (execution.status === 'COMPLETED' || execution.completedAt) {
-      return { status: 'already_completed' };
-    }
-    if (execution.status === 'CANCELLED') return { status: 'cancelled' };
-    if (execution.status === 'PAUSED') return { status: 'paused' };
 
     this.logger.log(`Campaign execution eligible: ${data.organizationId}/${data.campaignId}`);
     return { status: 'eligible' };
