@@ -73,8 +73,8 @@ describe('worker bootstrap against live Redis', () => {
   });
 
   it('exposes a readiness check', () => {
-    // Documented foundation-stage invariant: no business queues or processors
-    // are registered; those arrive together with the feature that needs them.
+    // Commercial processors are registered with fail-closed defaults; readiness
+    // still reports only the infrastructure the worker actually depends on.
     expect(typeof readiness.check).toBe('function');
   });
 

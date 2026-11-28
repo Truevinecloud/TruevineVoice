@@ -505,9 +505,11 @@ every push to `main`, as four parallel jobs:
 
 CI uses no repository or organisation secrets: the only credentials are the
 disposable local-development values already in `docker-compose.yml`. Node comes
-from `.nvmrc` and npm from `package.json#packageManager`. The pipeline never
-runs `prisma migrate deploy`, and the CI workflow itself does not deploy. A separate deployment workflow
-follows successful main-push CI after production prerequisites are configured.
+from `.nvmrc` and npm from `packageManager`. PR and `main` CI apply migrations
+only to runner-local disposable databases; they never run a production
+migration, and the CI workflow itself does not deploy. A separate protected
+deployment workflow follows successful main-push CI after production
+prerequisites and explicit approvals are configured.
 
 See [`.github/workflows/README.md`](./.github/workflows/README.md) for the design
 notes and [ADR 0004](./docs/adr/0004-github-actions-ci.md) for why the E2E job
@@ -552,8 +554,10 @@ hosted runner and an empty local Docker daemon, and fails elsewhere. See the
 > `npm run typecheck` and `npm run test` build `packages/*` first, because apps
 > resolve `@truevine/*` through their built `dist` output.
 >
-> `npm run prisma:migrate:deploy` runs only in controlled environments. The protected
-> deployment executes approved migrations before activation; see ADR 0011.
+> `npm run prisma:migrate:deploy` must not be run manually against production.
+> The manifest is a review allow-list, not execution authority; production
+> migrations run only inside the protected deployment workflow after all gates
+> and verified backup/recovery evidence, before activation. See ADR 0011.
 
 ---
 
@@ -673,22 +677,33 @@ Polly region, the UI offers recording and upload but disables synthesis.
 
 ## Known dependency advisories
 
-`npm audit` reports **9 high-severity** advisories and **no criticals**. All
-nine come from dev-only tooling and none are reachable from application code:
+After the body-parser dependency correction, `npm audit --json` reports **12
+advisories** (9 moderate, 3 high, 0 critical). `npm audit --omit=dev --json`
+reports **3 high** advisories and no moderate or critical advisories.
 
-| Advisory       | Via                  | Assessment                                                                |
-| -------------- | -------------------- | ------------------------------------------------------------------------- |
-| `braces`       | `eslint-config-next` | No fixed version exists upstream (`3.0.3` is latest and affected).        |
-| `deepmerge-ts` | `prisma` (CLI)       | Fixed only in `8.x`; `@prisma/config` requires `<8.0.0`.                  |
-| `mysql2`       | `prisma` (CLI)       | Unused: Prisma is configured for PostgreSQL only. Fixed only in `3.24.x`. |
+The production request-body advisories targeted by this change are resolved:
 
-`npm audit fix --force` would resolve them only by downgrading
-`eslint-config-next` to 14.x or `prisma` to 6.x — both major downgrades that
-would break the build. They are deliberately **not** applied. Revisit when
-upstream ships fixes.
+| Advisory                                        | Via                                                       | Installed fix                                      |
+| ----------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- |
+| `GHSA-27r3-jxmh-p828` / `CVE-2026-111181`       | `body-parser` (`node_modules/body-parser`)                | `2.4.0` via `express@5.3.0`                         |
+| `GHSA-q7qp-rjg7-q26m` / `CVE-2026-113872`       | `multer` (`node_modules/multer`)                          | `2.5.0` via `@nestjs/platform-express@12.6.3`       |
+| `GHSA-6pq8-jhm2-2vcw` / `CVE-2026-110816`       | `qs` (`node_modules/qs`)                                  | scoped override `6.16.1` for `body-parser`; other consumers `6.17.1` |
+| `GHSA-w74x-v6f9-j3xg`, `GHSA-xhq7-xmqj-769h`, `GHSA-wjr9-j795-jxcr`, `GHSA-333x-w4r6-6crp` | `fast-uri` (`node_modules/fast-uri`) | root override `3.1.9` |
 
-One critical advisory (`shell-quote` via `concurrently`) was resolved by an npm
-`overrides` entry pinning `shell-quote` to `1.12.0`; `concurrently@10.0.5`
+Remaining advisories are deliberately not changed in this focused security fix:
+
+- `effect` (`GHSA-7589-6fvf-x4pw` / `CVE-2026-121707`, high) is reached through
+  `@prisma/config@7.10.1`, which pins `effect@3.20.0`; the advisory is fixed in
+  `3.22.1`. npm's only proposed fix is downgrading `prisma` to `6.12.0`, a
+  prohibited major downgrade. No compatible override was verified, so Prisma
+  `7.10.1` is retained. This is Prisma CLI/config tooling, not the request-body
+  path addressed by this change.
+- `minimatch` (`GHSA-g3hv-75wg-m249`, moderate, fixed in `11.0.1`) is reached
+  through `@nestjs/cli`, `eslint` and `typescript-eslint` tooling. Those are
+  outside the scope of this body-parser correction.
+
+One earlier critical advisory (`shell-quote` via `concurrently`) was resolved by
+an npm `overrides` entry pinning `shell-quote` to `1.12.0`; `concurrently@10.0.5`
 hard-pins the vulnerable `1.9.0`.
 
 ---
@@ -776,7 +791,10 @@ The existing Ubuntu VPS is deployed through a successful main-push CI run.
 The pipeline builds all four real applications in separate release directories,
 uses a dedicated non-root SSH account with pinned host keys, preserves the
 production `.env` and databases, and verifies PM2 and local/public HTTP health.
-The 2026-10-14 audit confirmed the existing `/admin` and `/health` routes.
+The 2026-10-14 audit confirmed the existing public customer and `/health`
+routes. Admin is served only on the approved dedicated hostname
+`https://admin.voice.truevinecloud.online/admin`, restricted to the approved
+operator IP and never on the customer host.
 The deployment uses an isolated pinned runtime under `/opt/truevine-runtime`
 and preserves the legacy checkout for recovery. See the runbook for first cutover.
 
@@ -784,10 +802,17 @@ See [production setup, secrets, routing and rollback](./docs/runbooks/production
 [deployment audit and verification](./docs/runbooks/deployment-audit.md), and
 [ADR 0005](./docs/adr/0005-production-deployment.md).
 
+The checked-in Nginx contracts under `infrastructure/nginx/` preserve the
+dedicated Admin hostname, its `102.209.111.186/32` allowance with IPv4/IPv6
+denial, forwarding-header rejection, certbot certificate renewal, loopback-only
+upstreams, customer-host `/admin` blocking and Admin API `no-store`. The
+deployment pipeline never writes or reloads Nginx configuration.
+
 | Command                                        | Purpose                                                                       |
 | ---------------------------------------------- | ----------------------------------------------------------------------------- |
 | `npm run ci:setup-npm`                         | Verify exact Node pin; install/verify the pinned npm if necessary             |
 | `npm run test:deployment`                      | Deployment safety and rollback tests without infrastructure                   |
+| `npm run test:admin-access`                    | Checked-in Nginx Admin-host preservation contract tests                       |
 | `npm run deploy:release -- <SHA>`              | Linux VPS only: build/activate the uploaded release under the deployment lock |
 | `npm run deploy:rollback -- <SHA>`             | Linux VPS only: reactivate a retained verified release                        |
 | `npm run deploy:verify -- <config-path> <SHA>` | Verify local and confirmed public foundation pages/API                        |

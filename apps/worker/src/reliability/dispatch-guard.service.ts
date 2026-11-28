@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
+import { Inject, Injectable } from '@nestjs/common';
 import { lockCampaignDispatch, lockWalletBalance } from '@truevine/database';
 import type { CallSql } from '@truevine/telephony';
 
-import type { DispatchCostInput, DispatchCostPolicy } from './dispatch-cost-policy.js';
+import {
+  DISPATCH_COST_POLICY,
+  type DispatchCostInput,
+  type DispatchCostPolicy,
+} from './dispatch-cost-policy.js';
 
 export type DispatchBlockReason =
   | 'campaign_not_active'
@@ -44,8 +49,11 @@ const MAX_BIGINT = 9223372036854775807n;
  * starting. Every guard reads the authoritative PostgreSQL state; Redis, job
  * payloads and prior worker state are never trusted here.
  */
+@Injectable()
 export class DispatchGuard {
-  constructor(private readonly policy: DispatchCostPolicy) {}
+  constructor(
+    @Inject(DISPATCH_COST_POLICY) private readonly policy: DispatchCostPolicy,
+  ) {}
 
   async authorize(tx: CallSql, input: DispatchGuardInput): Promise<DispatchAuthorization> {
     await lockCampaignDispatch(tx, input.organizationId, input.campaignId);

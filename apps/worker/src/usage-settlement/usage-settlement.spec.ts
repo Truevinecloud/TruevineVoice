@@ -1,5 +1,5 @@
 import type { CallSql } from '@truevine/telephony';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { UsageSettlement, type UsageQuoteInput } from './usage-settlement.js';
 
@@ -62,8 +62,96 @@ function settleInput(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/**
+ * In-memory ledger and receipt store that preserves the same organization
+ * scoping the PostgreSQL queries enforce. It lets replay and isolation
+ * behaviour be asserted without PostgreSQL.
+ */
+function statefulFixture() {
+  const events: Array<{
+    organization_id: string;
+    receipt_event_key: string;
+    quote_id: string;
+    attempt_id: string;
+    source: string;
+    session_id: string;
+  }> = [];
+  // The owning organization starts with a funded wallet. This keeps the stateful
+  // fake faithful to the production precondition that a charge can settle.
+  const wallet: Array<{ organization_id: string; amount_minor: string }> = [
+    { organization_id: org, amount_minor: '1000' },
+  ];
+  const quoteRow = {
+    id: quoteId,
+    attempt_id: attempt,
+    billed_seconds: 50,
+    rate_per_second_minor: '5',
+    customer_charge_minor: '250',
+    provider_cost_minor: null,
+    provider_cost_currency: null,
+    pricing_version: 'test-v1',
+  };
+
+  const query = vi.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    const statement = sql.join('?');
+    if (statement.includes('pg_advisory_xact_lock')) return [1];
+    if (statement.includes('FROM voice_usage_events')) {
+      const organizationId = String(values[0] ?? '').toLowerCase();
+      const eventKey = String(values[1] ?? '');
+      return events.filter(
+        (event) =>
+          event.organization_id === organizationId && event.receipt_event_key === eventKey,
+      );
+    }
+    if (statement.includes('FROM voice_usage_quotes')) {
+      const organizationId = String(values[0] ?? '').toLowerCase();
+      return organizationId === org ? [quoteRow] : [];
+    }
+    if (statement.includes('FROM wallet_entries')) {
+      const organizationId = String(values[0] ?? '').toLowerCase();
+      const balance = wallet
+        .filter((entry) => entry.organization_id === organizationId)
+        .reduce((sum, entry) => sum + BigInt(entry.amount_minor), 0n);
+      return [{ balance: balance.toString() }];
+    }
+    return [];
+  });
+
+  const execute = vi.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+    const statement = sql.join('?');
+    if (statement.includes('INSERT INTO wallet_entries')) {
+      wallet.push({
+        organization_id: String(values[0] ?? '').toLowerCase(),
+        // The SQL template renders the minus sign around this placeholder.
+        amount_minor: `-${String(values[2] ?? '')}`,
+      });
+    }
+    if (statement.includes('INSERT INTO voice_usage_events')) {
+      events.push({
+        organization_id: String(values[0] ?? '').toLowerCase(),
+        receipt_event_key: String(values[5] ?? ''),
+        quote_id: String(values[6] ?? ''),
+        attempt_id: String(values[2] ?? ''),
+        source: String(values[3] ?? ''),
+        session_id: String(values[4] ?? ''),
+      });
+    }
+    return 1;
+  });
+
+  return {
+    events,
+    wallet,
+    execute,
+    query,
+    settlement: new UsageSettlement(),
+    tx: { $queryRaw: query, $executeRaw: execute } as unknown as CallSql,
+  };
+}
+
 describe('W5-01 usage settlement', () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.unstubAllEnvs());
 
   it('stores an exact rating decision only when the formula and binding hold', async () => {
     const { tx, execute, settlement } = fixture();
@@ -207,6 +295,65 @@ describe('W5-01 usage settlement', () => {
     );
     await expect(settlement.reverse(tx, { organizationId: org, eventKey: key, reason: 'x' }))
       .rejects.toThrow('usage_settlement_invalid_request');
+    expect(query).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('does not double-charge when the same durable callback is processed twice', async () => {
+    const { tx, wallet, events, execute, settlement } = statefulFixture();
+
+    await expect(settlement.settle(tx, settleInput())).resolves.toBe('SETTLED');
+    await expect(settlement.settle(tx, settleInput())).resolves.toBe('SETTLED');
+
+    expect(wallet.filter((entry) => entry.amount_minor.startsWith('-'))).toEqual([
+      { organization_id: org, amount_minor: '-250' },
+    ]);
+    expect(events).toHaveLength(1);
+    expect(
+      execute.mock.calls.filter((call) =>
+        call[0]?.join('?').includes('INSERT INTO wallet_entries'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('keeps wallet and usage writes inside the organization that owns the binding', async () => {
+    const otherOrg = '00000000-0000-4000-8000-000000000009';
+    const { tx, wallet, events, settlement } = statefulFixture();
+
+    await expect(settlement.settle(tx, settleInput())).resolves.toBe('SETTLED');
+    await expect(
+      settlement.settle(tx, settleInput({ organizationId: otherOrg })),
+    ).resolves.toBe('NO_QUOTE');
+
+    expect(wallet.every((entry) => entry.organization_id === org)).toBe(true);
+    expect(events.every((event) => event.organization_id === org)).toBe(true);
+
+    const conflicting = fixture({
+      existing: [
+        {
+          organization_id: otherOrg,
+          attempt_id: attempt,
+          source: 'synthetic',
+          session_id: 'session-1',
+        },
+      ],
+    });
+    await expect(conflicting.settlement.settle(conflicting.tx, settleInput())).rejects.toThrow(
+      'usage_settlement_conflict',
+    );
+    expect(conflicting.execute).not.toHaveBeenCalled();
+  });
+
+  it('never settles synthetic usage in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { tx, query, execute, settlement } = statefulFixture();
+
+    await expect(settlement.settle(tx, settleInput())).rejects.toThrow(
+      'usage_settlement_invalid_request',
+    );
+    await expect(settlement.quote(tx, quote())).rejects.toThrow(
+      'usage_settlement_invalid_request',
+    );
     expect(query).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
   });

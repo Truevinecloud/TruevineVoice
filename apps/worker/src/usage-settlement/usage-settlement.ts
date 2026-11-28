@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { parseCallbackSource, type CallSql } from '@truevine/telephony';
+import { CALLBACK_SOURCES, parseCallbackSource, type CallSql } from '@truevine/telephony';
 
 import { settleDispatchReservation } from '../reliability/dispatch-reservation.js';
 
@@ -105,6 +105,16 @@ function source(value: string): string {
   }
 }
 
+/**
+ * Synthetic receipts are a test seam only. They never create billable ledger
+ * effects in production, even if charging is otherwise authorized.
+ */
+function billableSource(value: string, env: NodeJS.ProcessEnv = process.env): string {
+  const namespace = source(value);
+  if (namespace === CALLBACK_SOURCES.synthetic && env['NODE_ENV'] === 'production') invalid();
+  return namespace;
+}
+
 function minor(value: string | bigint | null | undefined, allowZero: boolean): bigint {
   if (typeof value === 'bigint') {
     if (value > MAX_BIGINT || (!allowZero && value <= 0n)) invalid();
@@ -177,7 +187,7 @@ export class UsageSettlement {
   async quote(tx: CallSql, input: UsageQuoteInput): Promise<string> {
     const organizationId = uuid(input.organizationId);
     const attemptId = uuid(input.attemptId);
-    const namespace = source(input.source);
+    const namespace = billableSource(input.source);
     const session = sessionId(input.sessionId);
     const seconds = billedSeconds(input.billedSeconds);
     const rate = minor(input.ratePerSecondMinor, false);
@@ -214,7 +224,7 @@ export class UsageSettlement {
   async settle(tx: CallSql, input: UsageSettlementInput): Promise<UsageSettlementOutcome> {
     const organizationId = uuid(input.organizationId);
     const attemptId = uuid(input.attemptId);
-    const namespace = source(input.source);
+    const namespace = billableSource(input.source);
     const session = sessionId(input.sessionId);
     const key = eventKey(input.eventKey);
     const at = occurredAt(input.occurredAt);

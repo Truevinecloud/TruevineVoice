@@ -11,8 +11,8 @@ import { loadWorkerConfig } from './config/worker.config.js';
  * Worker entry point.
  *
  * Runs as an application context (no HTTP server). Redis connectivity and the
- * BullMQ connection options are established at boot; no business queues or
- * processors are registered yet.
+ * BullMQ connection options are established at boot. Commercial processors are
+ * registered but stay inert until their explicit gates are enabled.
  */
 async function bootstrap(): Promise<void> {
   loadEnvFiles();
@@ -28,9 +28,7 @@ async function bootstrap(): Promise<void> {
   logger.log(
     `${config.serviceName} started (env=${config.environment}, version=${config.version})`,
   );
-  logger.log(
-    'no business queues registered yet - background processing arrives with its first feature',
-  );
+  logger.log('commercial processors registered with fail-closed defaults');
 }
 
 void bootstrap().catch((error: unknown) => {

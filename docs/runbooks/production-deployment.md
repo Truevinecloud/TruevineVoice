@@ -67,12 +67,16 @@ bindings. No database or Redis port should be publicly reachable. Do not run the
 repository's development Compose file in production: its credentials are public
 placeholders. Keep existing production databases, volumes and credentials.
 
-The repository defines no admin hostname or Nginx configuration. The admin app
-sets its own `/admin` basePath and listens on `127.0.0.1:3002`. Publishing it
-requires a reviewed Nginx change (see `infrastructure/nginx/`) and an
-authentication decision. When `adminAccess` is `public`, the admin app is
-served at `https://voice.truevinecloud.online/admin` behind Nginx with
-rate limiting and security headers. The admin app uses platform authentication
+The approved Admin portal is
+`https://admin.voice.truevinecloud.online/admin` on its own dedicated virtual
+host. The admin app sets its own `/admin` basePath and listens on
+`127.0.0.1:3002`; Nginx proxies it only from that host. That host allows only
+the approved operator address `102.209.111.186/32`, denies all other IPv4 and
+IPv6 clients, rejects client-supplied forwarding headers, and forces
+`Cache-Control: no-store` on Admin API responses. Its checked-in contract is
+`infrastructure/nginx/admin.voice.truevinecloud.online.conf`. Never copy the
+customer template over that virtual host or remove its allow/deny rules; the
+customer host blocks `/admin`. The admin app uses platform authentication
 (session cookies, CSRF tokens, and `PLATFORM_OWNER` role enforcement).
 
 Node must be exactly `24.19.0`, npm exactly `11.17.0`. Install those through the
@@ -362,18 +366,24 @@ only the confirmed customer's existing location needs to proxy to
 traffic is not served from the API's own route: it uses `/api/*` on the customer
 host, which must proxy to the web app (`127.0.0.1:3000`) so the app's
 same-origin proxy forwards it to the NestJS service and applies its route
-allowlist. The API has no `/api` prefix of its own. Do not silently expose admin
-or invent another domain.
+allowlist. The API has no `/api` prefix of its own. Admin is reachable only on
+the approved dedicated host `admin.voice.truevinecloud.online`; the customer
+host returns 404 for `/admin`. Do not silently expose admin or invent another
+domain.
 
 Before any separately reviewed Nginx change, back up the exact relevant config
 privately, run `sudo nginx -t`, and only then `sudo systemctl reload nginx`.
-Preserve certificate renewal configuration and other virtual hosts. No Nginx
-configuration is overwritten by the pipeline.
+Preserve certificate renewal configuration and other virtual hosts. Never
+overwrite or remove `/etc/nginx/sites-available/admin.voice.truevinecloud.online`:
+keep `allow 102.209.111.186/32;`, `deny all;`, forwarding-header rejection,
+loopback-only upstreams and the Admin API no-store header. The deployment
+pipeline never writes, reloads or deletes any Nginx configuration or Let's
+Encrypt state; no Nginx configuration is overwritten by the pipeline.
 
 | Service            | Binding                                         | Public route                                                                                 |
 | ------------------ | ----------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | Customer Next.js   | `127.0.0.1:3000`                                | `https://voice.truevinecloud.online/`                                                        |
-| Admin Next.js      | `127.0.0.1:3002`                                | None; internal only, loopback/SSH tunnel (no admin auth exists)                              |
+| Admin Next.js      | `127.0.0.1:3002`                                | `https://admin.voice.truevinecloud.online/admin`, restricted to `102.209.111.186/32`         |
 | NestJS API         | `127.0.0.1:<apiPort>` (default 3001)            | `GET /health`; browser API traffic via `/api/*` on the customer host, proxied to the web app |
 | NestJS worker      | No HTTP port                                    | None; PM2 stability plus API Redis health are verified                                       |
 | PostgreSQL / Redis | Existing private/loopback endpoints from `.env` | None                                                                                         |
@@ -413,18 +423,32 @@ a lost SSH connection/power failure requires inspecting `pm2 ls`, `current`, and
 public health before retrying; no system can run an in-process rollback after
 being killed. The retained releases and lock support supervised recovery.
 
-Deploy never runs development migrations, reset, db push or Compose teardown.
-The migration manifest must exactly match the release migration directories.
-After build and approval checks, deployment runs `npm run prisma:migrate:deploy`
-using DATABASE_URL from the shared production .env, before touching PM2 or current.
-Prisma output is captured to keep connection details out of CI logs. A nonzero
-exit or timeout fails deployment without activating the candidate or restarting
-the baseline. Inspect the migration state securely before retrying.
+Deploy never runs development migrations, reset, db push, Compose teardown,
+manual `prisma migrate deploy`, direct SQL against the live database, or any
+reset-style Prisma command. `infrastructure/migrations-reviewed.json` is a review
+allow-list only: it does not apply SQL or authorize production migration
+execution. PR and `main` CI use disposable databases only. The manifest must
+exactly match the release migration directories in both directions.
+
+Production migrations run only inside this protected workflow, after the exact
+SHA/main-push CI check, manual `authorize_production=true`, environment review,
+explicit migration approval, and verified backup/recovery evidence. After the
+isolated build and those gates, `deploy.mjs` runs
+`npm run prisma:migrate:deploy` using `DATABASE_URL` from the shared production
+`.env`, before touching PM2 or `current`. Prisma output is captured to keep
+connection details out of CI logs. A nonzero exit, timeout, or inconsistent
+ledger prevents activation and leaves the active release untouched. Do not
+retry with a manual migrate command; inspect migration state securely first.
 
 Approval requires SQL review, backward compatibility with the active release,
-a rehearsed backup and a recovery plan. Migration failure can leave partial schema
-changes; code rollback does not undo SQL. Explicit code rollback does not run
-migrations. See [ADR 0011](../adr/0011-reviewed-deployment-migrations.md).
+a rehearsed backup and recovery evidence, and the exact pending migration names.
+The currently deployed schema cannot identify migrations introduced by a newer
+candidate schema, so derive pending names from the reviewed manifest and the
+release diff; see [`rc1-production-preflight.md`](./rc1-production-preflight.md).
+Migration failure can leave partial schema changes. Code rollback does not undo
+SQL or run migrations. Restoring a database is a separate destructive operation
+that requires its own explicit approval and never restores over live production
+as part of this procedure. See [ADR 0011](../adr/0011-reviewed-deployment-migrations.md).
 
 See [ADR 0006](../../docs/adr/0006-tenancy-core-schema.md).
 
@@ -439,9 +463,12 @@ npm run deploy:rollback -- <previous-verified-40-character-SHA>
 
 Rollback uses the same lock, explicit PM2 definitions and all health checks,
 without dependency installation, rebuild, Git operations or database changes.
-It saves PM2 only after verification. If the rollback candidate fails, it attempts
-to restore the previously active release and fails the command. Retain one READY
-release per SHA (duplicate SHA releases require an operator to disambiguate).
+It does not reverse applied SQL and is not a database restore. It saves PM2 only
+after verification. If the rollback candidate fails, it attempts to restore the
+previously active release and fails the command. Retain one READY release per SHA
+(duplicate SHA releases require an operator to disambiguate). A database restore
+requires separate explicit approval and a controlled cutover; never restore
+directly over live production under this rollback procedure.
 
 After deployment/rollback, independently verify the agreed public web URL and
 API URL from another machine. Confirm `/health` returns `status: ok`, both

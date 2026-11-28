@@ -23,9 +23,8 @@ class RedisLifecycle implements OnApplicationShutdown {
  * Redis infrastructure for the worker.
  *
  * The worker talks to Redis through one long-lived client that is also the
- * client BullMQ will use (`createBullConnection` in `@truevine/queue`). No
- * queues are registered at this stage by design: business queues are introduced
- * together with the behaviour that produces them, not before.
+ * client BullMQ uses (`createBullConnection` in `@truevine/queue`). Business
+ * queues are created only by explicitly gated processor modules.
  */
 @Global()
 @Module({
