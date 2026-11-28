@@ -119,6 +119,11 @@
                          "msgpackr-extract@3.0.4":  true
                      },
     "overrides":  {
-                      "shell-quote":  "1.12.0"
+                      "shell-quote":  "1.12.0",
+                      "qs":  "6.17.1",
+                      "body-parser":  {
+                          "qs":  "6.16.1"
+                      },
+                      "fast-uri":  "3.1.9"
                   }
 }
