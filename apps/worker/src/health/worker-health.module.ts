@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { ProviderMonitorRegistry } from '@truevine/shared';
 import { QueueMetricsService } from './queue-metrics.service.js';
 import { WorkerReadinessService } from './worker-readiness.service.js';
 import { ObservabilityService } from './observability.service.js';
@@ -15,7 +16,8 @@ import { ObservabilityService } from './observability.service.js';
     WorkerReadinessService,
     QueueMetricsService,
     ObservabilityService,
+    ProviderMonitorRegistry,
   ],
-  exports: [WorkerReadinessService, QueueMetricsService, ObservabilityService],
+  exports: [WorkerReadinessService, QueueMetricsService, ObservabilityService, ProviderMonitorRegistry],
 })
 export class WorkerHealthModule {}

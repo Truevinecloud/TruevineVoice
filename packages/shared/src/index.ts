@@ -6,11 +6,16 @@
  */
 
 export * from './alert.js';
+export * from './alert-notification.js';
+export * from './alert-tracker-store.js';
 export * from './async.js';
 export * from './env.js';
 export * from './health.js';
 export * from './logging.js';
 export * from './metrics.js';
+export * from './observability-config.js';
+export * from './payment-monitoring.js';
+export * from './provider-monitoring.js';
 export * from './resources.js';
 export * from './resource-collector.js';
 export * from './observability.js';

@@ -34,6 +34,12 @@ export interface QueueDepthSample extends MetricSample {
   readonly failed: number | undefined;
   /** Age in milliseconds of the oldest waiting job, when supported. */
   readonly oldestWaitingAgeMs: number | undefined;
+  /** Number of stalled jobs (active but not progressing), when supported. */
+  readonly stalled: number | undefined;
+  /** Number of jobs that have been retried at least once, when supported. */
+  readonly retried: number | undefined;
+  /** Total number of retry attempts across all jobs, when supported. */
+  readonly totalRetryAttempts: number | undefined;
 }
 
 /** A snapshot of all queue metrics collected at one moment. */
@@ -183,6 +189,126 @@ export const DEFAULT_ALERT_RULES: Readonly<AlertRule[]> = Object.freeze([
     consecutiveBreaches: 1,
     sustainedForMs: 0,
     cooldownMs: 300_000,
+  },
+  // Provider-specific alert rules (apply to all registered providers)
+  {
+    name: 'provider_unhealthy',
+    metric: 'provider.*.health_status',
+    warningThreshold: 2, // degraded
+    criticalThreshold: 3, // unhealthy
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 300_000,
+  },
+  {
+    name: 'provider_low_success_rate',
+    metric: 'provider.*.success_rate',
+    warningThreshold: 95, // below 95%
+    criticalThreshold: 90, // below 90%
+    consecutiveBreaches: 2,
+    sustainedForMs: 120_000,
+    cooldownMs: 600_000,
+  },
+  {
+    name: 'provider_consecutive_failures',
+    metric: 'provider.*.consecutive_failures',
+    warningThreshold: 3,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 300_000,
+  },
+  {
+    name: 'provider_unauthorized_errors',
+    metric: 'provider.*.errors.unauthorized',
+    warningThreshold: 1,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 600_000,
+  },
+  {
+    name: 'provider_rate_limited',
+    metric: 'provider.*.errors.rate_limited',
+    warningThreshold: 10,
+    criticalThreshold: 50,
+    consecutiveBreaches: 2,
+    sustainedForMs: 60_000,
+    cooldownMs: 300_000,
+  },
+  // Queue stalled and retry alert rules
+  {
+    name: 'queue_stalled_jobs',
+    metric: 'queue.stalled',
+    warningThreshold: 1,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 60_000,
+    cooldownMs: 300_000,
+  },
+  {
+    name: 'queue_retry_rate_high',
+    metric: 'queue.retried',
+    warningThreshold: 10,
+    criticalThreshold: 50,
+    consecutiveBreaches: 2,
+    sustainedForMs: 120_000,
+    cooldownMs: 300_000,
+  },
+  {
+    name: 'queue_total_retries_high',
+    metric: 'queue.totalRetryAttempts',
+    warningThreshold: 50,
+    criticalThreshold: 200,
+    consecutiveBreaches: 2,
+    sustainedForMs: 120_000,
+    cooldownMs: 300_000,
+  },
+  // Payment-specific alert rules
+  {
+    name: 'payment_low_success_rate',
+    metric: 'payment.success_rate',
+    warningThreshold: 95, // below 95%
+    criticalThreshold: 90, // below 90%
+    consecutiveBreaches: 2,
+    sustainedForMs: 120_000,
+    cooldownMs: 600_000,
+  },
+  {
+    name: 'payment_consecutive_failures',
+    metric: 'payment.consecutive_failures',
+    warningThreshold: 3,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 300_000,
+  },
+  {
+    name: 'payment_callback_verification_failures',
+    metric: 'payment.callback_verification_failures',
+    warningThreshold: 1,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 600_000,
+  },
+  {
+    name: 'payment_reconciliation_failures',
+    metric: 'payment.reconciliation_failures',
+    warningThreshold: 1,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 600_000,
+  },
+  {
+    name: 'payment_settlement_failures',
+    metric: 'payment.settlement_failures',
+    warningThreshold: 1,
+    criticalThreshold: 5,
+    consecutiveBreaches: 1,
+    sustainedForMs: 0,
+    cooldownMs: 600_000,
   },
 ] as const);
 

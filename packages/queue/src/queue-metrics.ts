@@ -2,8 +2,8 @@
  * Queue depth monitoring for BullMQ queues.
  *
  * Collects waiting, active, delayed, and failed job counts plus the age of
- * the oldest waiting job. All reads are read-only: no queue mutations, no job
- * modifications, no side effects.
+ * the oldest waiting job, stalled jobs, and retry metrics. All reads are
+ * read-only: no queue mutations, no job modifications, no side effects.
  *
  * Unavailable metrics are represented as `undefined`, never as zero.
  */
@@ -29,6 +29,7 @@ type JobCounts = {
 export interface ReadOnlyQueue {
   readonly name: string;
   getWaiting(start: number, end: number): Promise<Array<{ readonly timestamp?: number }>>;
+  getActive(start: number, end: number): Promise<Array<{ readonly timestamp?: number; readonly attemptsMade?: number }>>;
   getJobCounts(): Promise<Record<string, number>>;
 }
 
@@ -50,6 +51,9 @@ export async function collectQueueDepth(
   let delayedCount: number | undefined;
   let failedCount: number | undefined;
   let oldestWaitingAgeMs: number | undefined;
+  let stalledCount: number | undefined;
+  let retriedCount: number | undefined;
+  let totalRetryAttempts: number | undefined;
 
   try {
     const counts = (await queue.getJobCounts()) as unknown as JobCounts;
@@ -82,6 +86,41 @@ export async function collectQueueDepth(
     }
   }
 
+  // Collect stalled jobs (active jobs that haven't progressed)
+  try {
+    const activeJobs = await queue.getActive(0, 100);
+    const now = Date.now();
+    let stalled = 0;
+    let retried = 0;
+    let totalRetries = 0;
+
+    for (const job of activeJobs) {
+      const timestamp = job.timestamp;
+      const attempts = job.attemptsMade ?? 0;
+
+      if (attempts > 0) {
+        retried += 1;
+        totalRetries += attempts;
+      }
+
+      // Consider a job stalled if it's been active for more than 5 minutes
+      if (typeof timestamp === 'number' && now - timestamp > 5 * 60 * 1000) {
+        stalled += 1;
+      }
+    }
+
+    stalledCount = stalled;
+    retriedCount = retried;
+    totalRetryAttempts = totalRetries;
+  } catch (err) {
+    if (status === 'ok') {
+      status = 'degraded';
+      error = `getActive failed: ${err instanceof Error ? err.message : String(err)}`;
+    } else if (error) {
+      error += `; getActive failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
   return {
     queueName: queue.name,
     timestamp: new Date().toISOString(),
@@ -92,6 +131,9 @@ export async function collectQueueDepth(
     delayed: delayedCount,
     failed: failedCount,
     oldestWaitingAgeMs,
+    stalled: stalledCount,
+    retried: retriedCount,
+    totalRetryAttempts,
   };
 }
 
@@ -122,6 +164,7 @@ export function wrapReadOnly(queue: ReadOnlyQueue): ReadOnlyQueue {
   return {
     name: queue.name,
     getWaiting: (start: number, end: number) => queue.getWaiting(start, end),
+    getActive: (start: number, end: number) => queue.getActive(start, end),
     getJobCounts: () => queue.getJobCounts(),
   };
 }

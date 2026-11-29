@@ -30,6 +30,32 @@ type Health = {
 
 type Operator = { platformRole: 'PLATFORM_OWNER' | 'OPERATIONS_ADMIN' | 'AUDITOR' };
 
+type MetricSample = {
+  value: number | undefined;
+  status: 'ok' | 'degraded' | 'unknown';
+};
+
+type AlertEvaluation = {
+  ruleName: string;
+  severity: 'ok' | 'warning' | 'critical';
+  state: 'ok' | 'firing' | 'recovering';
+  value: number | undefined;
+  threshold: number | undefined;
+  breached: boolean;
+  consecutiveBreaches: number;
+  suppressed: boolean;
+  reason?: string;
+};
+
+type ObservabilityState = {
+  timestamp: string;
+  samples: Record<string, MetricSample>;
+  evaluations: AlertEvaluation[];
+  firing: AlertEvaluation[];
+  recovering: AlertEvaluation[];
+  overallSeverity: 'ok' | 'warning' | 'critical';
+};
+
 const REASON_CODES = [
   'security_incident',
   'provider_incident',
@@ -43,6 +69,13 @@ function statusClass(value: string) {
   if (normalized === 'active' || normalized === 'ok' || normalized === 'up') return 'status-active';
   if (normalized === 'paused' || normalized === 'degraded') return 'status-paused';
   return 'status-suspended';
+}
+
+function severityClass(value: string) {
+  const normalized = value.toLowerCase();
+  if (normalized === 'critical') return 'status-suspended';
+  if (normalized === 'warning') return 'status-paused';
+  return 'status-active';
 }
 
 export function filterOrganizations(
@@ -78,12 +111,32 @@ export function filterCampaigns(
   });
 }
 
+function formatMetricValue(value: number | undefined): string {
+  if (value === undefined) return 'N/A';
+  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`;
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`;
+  return value.toFixed(value < 10 ? 1 : 0);
+}
+
+function formatPercentage(value: number | undefined): string {
+  if (value === undefined) return 'N/A';
+  return `${value.toFixed(2)}%`;
+}
+
+function formatMs(value: number | undefined): string {
+  if (value === undefined) return 'N/A';
+  if (value < 1000) return `${value}ms`;
+  if (value < 60000) return `${(value / 1000).toFixed(1)}s`;
+  return `${(value / 60000).toFixed(1)}m`;
+}
+
 export default function OperationsDashboard() {
   const router = useRouter();
   const [operator, setOperator] = useState<Operator | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [health, setHealth] = useState<Health | null>(null);
+  const [observability, setObservability] = useState<ObservabilityState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [email, setEmail] = useState('');
@@ -103,15 +156,17 @@ export default function OperationsDashboard() {
     setError('');
     try {
       const me = await api<Operator>('/platform/operations/me');
-      const [orgRows, campaignRows, healthReport] = await Promise.all([
+      const [orgRows, campaignRows, healthReport, observabilityReport] = await Promise.all([
         api<Organization[]>('/platform/operations/organizations'),
         api<Campaign[]>('/platform/operations/campaigns'),
         api<Health>('/platform/operations/health'),
+        api<ObservabilityState>('/platform/operations/metrics'),
       ]);
       setOperator(me);
       setOrganizations(orgRows);
       setCampaigns(campaignRows);
       setHealth(healthReport);
+      setObservability(observabilityReport);
       setLastUpdated(new Date().toLocaleString());
       setMessage('');
     } catch (caught) {
@@ -237,6 +292,63 @@ export default function OperationsDashboard() {
             <HealthCard label="Redis" value={health?.application.dependencies.redis?.status ?? 'unknown'} />
             <HealthCard label="Voice provider" value={health?.voiceProvider.status ?? 'unknown'} detail="No provider integration is configured." />
           </section>
+
+          {/* Observability Metrics */}
+          <section className="card">
+            <div className="section-heading">
+              <h2>System Metrics</h2>
+              <span>Updated {observability ? new Date(observability.timestamp).toLocaleString() : 'not yet loaded'}</span>
+            </div>
+            <div className="health-grid">
+              <MetricCard label="CPU" value={observability?.samples['host.cpuPercent']?.value} formatter={formatPercentage} />
+              <MetricCard label="Memory" value={observability?.samples['host.memoryUsedPercent']?.value} formatter={formatPercentage} />
+              <MetricCard label="Disk Free" value={observability?.samples['host.diskFreePercent']?.value} formatter={formatPercentage} />
+              <MetricCard label="Queue Waiting" value={observability?.samples['queue.waiting']?.value} formatter={formatMetricValue} />
+              <MetricCard label="Queue Failed" value={observability?.samples['queue.failed']?.value} formatter={formatMetricValue} />
+              <MetricCard label="Oldest Waiting" value={observability?.samples['queue.oldestWaitingAgeMs']?.value} formatter={formatMs} />
+            </div>
+            {observability && observability.overallSeverity !== 'ok' && (
+              <p className="notice form-error" role="alert">
+                Overall severity: <strong className={severityClass(observability.overallSeverity)}>{observability.overallSeverity.toUpperCase()}</strong>
+              </p>
+            )}
+          </section>
+
+          {/* Active Alerts */}
+          {observability && (observability.firing.length > 0 || observability.recovering.length > 0) && (
+            <section className="card">
+              <div className="section-heading">
+                <h2>Active Alerts</h2>
+                <span>{observability.firing.length} firing, {observability.recovering.length} recovering</span>
+              </div>
+              <div className="table-wrap">
+                <table className="platform-admin-table">
+                  <thead>
+                    <tr>
+                      <th>Rule</th>
+                      <th>Severity</th>
+                      <th>State</th>
+                      <th>Value</th>
+                      <th>Threshold</th>
+                      <th>Breaches</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...observability.firing, ...observability.recovering].map((alert) => (
+                      <tr key={alert.ruleName}>
+                        <td>{alert.ruleName}</td>
+                        <td><span className={`status ${severityClass(alert.severity)}`}>{alert.severity.toUpperCase()}</span></td>
+                        <td><span className={`status ${alert.state === 'firing' ? 'status-suspended' : 'status-paused'}`}>{alert.state}</span></td>
+                        <td>{formatMetricValue(alert.value)}</td>
+                        <td>{alert.threshold !== undefined ? formatMetricValue(alert.threshold) : '—'}</td>
+                        <td>{alert.consecutiveBreaches}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
 
           <section className="card">
             <div className="section-heading">
@@ -433,6 +545,15 @@ function HealthCard({ label, value, detail }: { label: string; value: string; de
       <span>{label}</span>
       <strong>{value}</strong>
       {detail && <small>{detail}</small>}
+    </div>
+  );
+}
+
+function MetricCard({ label, value, formatter }: { label: string; value: number | undefined; formatter: (v: number | undefined) => string }) {
+  return (
+    <div className="health-card">
+      <span>{label}</span>
+      <strong>{formatter(value)}</strong>
     </div>
   );
 }

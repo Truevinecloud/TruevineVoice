@@ -6,7 +6,7 @@
  *
  * The API process does not have direct BullMQ access, so queue depth metrics
  * are not collected here (they are collected by the worker). Host resource
- * metrics and failure counters are collected locally.
+ * metrics, provider metrics, and payment metrics are collected locally.
  *
  * Monitoring failures never interrupt API availability, authentication, or
  * payment processing. Collection is best-effort.
@@ -22,16 +22,27 @@ import {
 
 import {
   AlertEvaluationService,
+  AlertTrackerStore,
   DEFAULT_ALERT_RULES,
   HostResourceCollector,
+  NotificationService,
   PaymentFailureCounter,
+  PaymentMetricsCollector,
+  PaymentMonitor,
   ProviderFailureCounter,
   StructuredLogNotifier,
+  StructuredLogNotifierWithDelivery,
+  createAlertRulesFromEnv,
+  createAlertTrackerStore,
+  createNotificationServiceFromEnv,
+  paymentMonitor,
   type MetricCollector,
 } from '@truevine/shared';
 
 import { APP_CONFIG } from '../config/app-config.module.js';
 import type { ApiConfig } from '../config/api.config.js';
+import { REDIS_CLIENT } from '../tokens.js';
+import type { Redis } from 'ioredis';
 
 /** Default collection interval: 30 seconds. */
 const DEFAULT_COLLECTION_INTERVAL_MS = 30_000;
@@ -40,7 +51,8 @@ const DEFAULT_COLLECTION_INTERVAL_MS = 30_000;
  * NestJS observability service for the API.
  *
  * Wires together host resources, failure counters, alert evaluation, and
- * structured-log notification.
+ * structured-log notification with optional webhook/email delivery.
+ * Uses Redis-backed tracker store for multi-instance deduplication.
  */
 @Injectable()
 export class ObservabilityService
@@ -50,14 +62,21 @@ export class ObservabilityService
   private readonly service: AlertEvaluationService;
   private readonly providerFailures: ProviderFailureCounter;
   private readonly paymentFailures: PaymentFailureCounter;
+  private readonly trackerStore: AlertTrackerStore;
 
-  constructor(@Inject(APP_CONFIG) private readonly config: ApiConfig) {
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: ApiConfig,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+  ) {
     const collectors: MetricCollector[] = [
       new HostResourceCollector(),
     ];
 
     this.providerFailures = new ProviderFailureCounter();
     this.paymentFailures = new PaymentFailureCounter();
+
+    // Payment metrics collector (uses singleton payment monitor)
+    collectors.push(new PaymentMetricsCollector(paymentMonitor));
 
     collectors.push({
       name: 'provider-failures',
@@ -79,13 +98,26 @@ export class ObservabilityService
       }),
     });
 
+    // Build notifier: structured log + optional webhook/email delivery
+    const notificationService = createNotificationServiceFromEnv();
+    const notifier = new StructuredLogNotifierWithDelivery(notificationService);
+
+    // Build Redis-backed tracker store for multi-instance deduplication
+    this.trackerStore = createAlertTrackerStore(redis, {
+      enabled: config.environment !== 'test',
+    });
+
+    // Build alert rules from environment configuration
+    const alertRules = createAlertRulesFromEnv(DEFAULT_ALERT_RULES);
+
     this.service = new AlertEvaluationService(
       {
         collectionIntervalMs: DEFAULT_COLLECTION_INTERVAL_MS,
-        rules: DEFAULT_ALERT_RULES,
+        rules: alertRules,
       },
       collectors,
-      new StructuredLogNotifier(),
+      notifier,
+      this.trackerStore,
     );
   }
 
@@ -109,15 +141,20 @@ export class ObservabilityService
     this.paymentFailures.record();
   }
 
+  /** Get the payment monitor for recording payment outcomes. */
+  get paymentMonitor(): PaymentMonitor {
+    return paymentMonitor;
+  }
+
   async onModuleInit(): Promise<void> {
-    this.service.start();
+    await this.service.start();
     this.logger.log(
       `observability started (intervalMs=${DEFAULT_COLLECTION_INTERVAL_MS})`,
     );
   }
 
-  onModuleDestroy(): void {
-    this.service.stop();
+  async onModuleDestroy(): Promise<void> {
+    await this.service.stop();
     this.logger.log('observability stopped');
   }
 
