@@ -621,8 +621,9 @@ model Organization {
   @@map("organizations")
 }
 
-/// Tenant-owned metadata for a private audio object. Raw bytes live only in
-/// private S3-compatible storage, never in PostgreSQL or public web paths.
+/// Tenant-owned metadata for a private audio object. Bytes live in the
+/// organization's configured backend (PostgreSQL by default, or a private
+/// S3-compatible bucket) and are reachable only through authorized API routes.
 model AudioAsset {
   organizationId String @map("organization_id") @db.Uuid
   id String @default(uuid()) @db.Uuid
@@ -1148,7 +1149,7 @@ model AudioBlob {
 model OrganizationAudioQuota {
   organizationId     String   @id @map("organization_id") @db.Uuid
   maxTotalBytes      BigInt   @default(52428800) @map("max_total_bytes") @db.BigInt
-  maxSingleFileBytes BigInt   @default(5242880) @map("max_single_file_bytes") @db.BigInt
+  maxSingleFileBytes BigInt   @default(10485760) @map("max_single_file_bytes") @db.BigInt
   maxFiles           Int      @default(100) @map("max_files")
   updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
   updatedByUserId    String?  @map("updated_by_user_id") @db.Uuid

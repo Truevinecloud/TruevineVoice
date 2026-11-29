@@ -42,6 +42,7 @@ export const AUTH_ERROR_CODES = [
   'audio_not_configured',
   'audio_operation_conflict',
   'audio_provider_unavailable',
+  'audio_quota_exceeded',
   'invalid_audit_reason',
   'assignment_failed',
   'assignment_not_found',
@@ -190,6 +191,10 @@ export function audioProviderUnavailable(): AuthError {
     'The audio provider is temporarily unavailable. Please try again with a new request key.',
     503,
   );
+}
+
+export function audioQuotaExceeded(message: string): AuthError {
+  return new AuthError('audio_quota_exceeded', message, 413);
 }
 
 export function assignmentFailed(): AuthError {

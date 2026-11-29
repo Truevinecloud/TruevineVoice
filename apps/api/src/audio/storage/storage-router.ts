@@ -1,9 +1,10 @@
 import { Injectable, Inject } from '@nestjs/common';
-import { AudioObjectStore, AudioMimeType } from '@truevine/audio';
+import type { AudioObjectStore, AudioMimeType } from '@truevine/audio';
+import type { PrismaClient } from '@truevine/database';
+
+import { DATABASE_CLIENT } from '../../tokens.js';
 import { PostgresqlAudioStorage } from './postgresql-audio.storage.js';
 import { S3AudioStorage } from '@truevine/audio';
-import { DATABASE_CLIENT } from '../../tokens.js';
-import type { PrismaClient } from '@truevine/database';
 
 export interface PutObjectInput {
   readonly key: string;
@@ -21,11 +22,7 @@ export class StorageRouter implements AudioObjectStore {
     @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
   ) {
     const requested = process.env.AUDIO_STORAGE_BACKEND?.trim().toUpperCase();
-    if (!requested) {
-      this.activeBackend = 'POSTGRESQL';
-      return;
-    }
-    if (requested === 'POSTGRESQL') {
+    if (!requested || requested === 'POSTGRESQL') {
       this.activeBackend = 'POSTGRESQL';
       return;
     }
@@ -36,14 +33,17 @@ export class StorageRouter implements AudioObjectStore {
     this.activeBackend = null;
   }
 
+  get backend(): 'POSTGRESQL' | 'S3' {
+    if (!this.activeBackend) throw new Error('Audio storage is not configured');
+    return this.activeBackend;
+  }
+
   isAvailable(): boolean {
     return this.activeBackend !== null;
   }
 
-  async putObject(input: { key: string; body: Uint8Array; contentType: AudioMimeType }): Promise<void> {
-    if (this.activeBackend === 'POSTGRESQL') {
-      return this.postgresql.putObject(input);
-    }
+  async putObject(input: PutObjectInput): Promise<void> {
+    if (this.activeBackend === 'POSTGRESQL') return this.postgresql.putObject(input);
     if (this.activeBackend === 'S3') {
       if (!this.s3) throw new Error('S3 storage not configured');
       return this.s3.putObject(input);
@@ -52,52 +52,34 @@ export class StorageRouter implements AudioObjectStore {
   }
 
   async getObject(key: string): Promise<{ body: Uint8Array; contentType: AudioMimeType }> {
-    // READS → route by ASSET'S stored backend
-    const { organizationId, assetId } = this.parseKey(key);
-    
-    const asset = await this.prisma.audioAsset.findUnique({
-      where: { organizationId_id: { organizationId, id: assetId } },
-      select: { storageBackend: true },
-    });
-    
-    if (!asset) throw new Error('Asset not found');
-    
-    if (asset.storageBackend === 'POSTGRESQL') {
-      return this.postgresql.getObject(key);
-    }
+    const backend = await this.storedBackend(key);
+    if (backend === 'POSTGRESQL') return this.postgresql.getObject(key);
     if (!this.s3) throw new Error('S3 storage not configured');
     return this.s3.getObject(key);
   }
 
   async deleteObject(key: string): Promise<void> {
-    const { organizationId, assetId } = this.parseKey(key);
-    const asset = await this.prisma.audioAsset.findUnique({
-      where: { organizationId_id: { organizationId, id: assetId } },
-      select: { storageBackend: true },
-    });
-    if (!asset) throw new Error('Asset not found');
-    
-    if (asset.storageBackend === 'POSTGRESQL') {
-      return this.postgresql.deleteObject(key);
-    }
+    const backend = await this.storedBackend(key);
+    if (backend === 'POSTGRESQL') return this.postgresql.deleteObject(key);
     if (!this.s3) throw new Error('S3 storage not configured');
     return this.s3.deleteObject(key);
   }
 
   async createPlaybackUrl(key: string): Promise<string> {
+    const backend = await this.storedBackend(key);
+    if (backend === 'POSTGRESQL') return this.postgresql.createPlaybackUrl(key);
+    if (!this.s3) throw new Error('S3 storage not configured');
+    return this.s3.createPlaybackUrl(key);
+  }
+
+  private async storedBackend(key: string): Promise<'POSTGRESQL' | 'S3'> {
     const { organizationId, assetId } = this.parseKey(key);
     const asset = await this.prisma.audioAsset.findUnique({
       where: { organizationId_id: { organizationId, id: assetId } },
       select: { storageBackend: true },
     });
-    
     if (!asset) throw new Error('Asset not found');
-    
-    if (asset.storageBackend === 'POSTGRESQL') {
-      return this.postgresql.createPlaybackUrl(key);
-    }
-    if (!this.s3) throw new Error('S3 storage not configured');
-    return this.s3.createPlaybackUrl(key);
+    return asset.storageBackend as 'POSTGRESQL' | 'S3';
   }
 
   private parseKey(key: string): { organizationId: string; assetId: string } {

@@ -70,6 +70,7 @@ export {
   audioNotConfigured,
   audioOperationConflict,
   audioProviderUnavailable,
+  audioQuotaExceeded,
   campaignNotFound,
   cannotDelegate,
   cannotRemoveLastOwner,

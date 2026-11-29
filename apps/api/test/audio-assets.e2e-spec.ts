@@ -1,9 +1,12 @@
 /** PostgreSQL constraints for audio tenancy and immutable usage evidence. */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrismaAudioStore } from '../src/audio/prisma-audio.store.js';
+import { AudioQuotaGuard } from '../src/audio/quota/quota-guard.js';
+import { PostgresqlAudioStorage } from '../src/audio/storage/postgresql-audio.storage.js';
 import {
   assertDisposableDatabase,
   assertConnectedToDisposableDatabase,
@@ -125,5 +128,126 @@ describe('audio PostgreSQL constraints', () => {
         data: { byteSize: 5n },
       }),
     ).rejects.toThrow(/append-only/);
+  });
+
+  it('commits asset metadata and PostgreSQL bytes in one transaction', async () => {
+    const quota = new AudioQuotaGuard(database);
+    const store = new PrismaAudioStore(database, new PostgresqlAudioStorage(database, quota));
+    const operationKey = `atomic-${run}`;
+    const assetId = randomUUID();
+    const bytes = Uint8Array.from([1, 2, 3, 4]);
+    const checksum = createHash('sha256').update(bytes).digest('hex');
+    await database.audioAssetOperation.create({
+      data: {
+        organizationId: organizationA,
+        idempotencyKey: operationKey,
+        createdById: userId,
+        source: 'RECORDING',
+        requestFingerprint: 'a'.repeat(64),
+      },
+    });
+
+    const asset = await store.completeOperation(
+      {
+        organizationId: organizationA,
+        id: assetId,
+        actorUserId: userId,
+        name: 'Atomic recording',
+        source: 'RECORDING',
+        mimeType: 'audio/wav',
+        storageKey: `${organizationA}/audio/${assetId}.wav`,
+        checksumSha256: checksum,
+        byteSize: bytes.byteLength,
+        durationMs: null,
+        ttsProvider: null,
+        ttsVoice: null,
+        ttsCharacterCount: null,
+        idempotencyKey: operationKey,
+        requestFingerprint: 'a'.repeat(64),
+        storageBackend: 'POSTGRESQL',
+      },
+      { body: bytes, contentType: 'audio/wav' },
+    );
+
+    expect(asset.storageBackend).toBe('POSTGRESQL');
+    await expect(
+      database.audioBlob.findUnique({
+        where: { organizationId_assetId: { organizationId: organizationA, assetId } },
+      }),
+    ).resolves.toMatchObject({ byteSize: 4n, checksumSha256: checksum });
+    await expect(
+      database.audioAssetOperation.findUnique({
+        where: {
+          organizationId_idempotencyKey: {
+            organizationId: organizationA,
+            idempotencyKey: operationKey,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ state: 'COMPLETED' });
+  });
+
+  it('leaves no asset or operation when the quota refuses the blob', async () => {
+    const quota = new AudioQuotaGuard(database);
+    const store = new PrismaAudioStore(database, new PostgresqlAudioStorage(database, quota));
+    const operationKey = `quota-${run}`;
+    const assetId = randomUUID();
+    await database.organizationAudioQuota.create({
+      data: { organizationId: organizationB, maxSingleFileBytes: 2n },
+    });
+    await database.audioAssetOperation.create({
+      data: {
+        organizationId: organizationB,
+        idempotencyKey: operationKey,
+        createdById: userId,
+        source: 'RECORDING',
+        requestFingerprint: 'b'.repeat(64),
+      },
+    });
+
+    await expect(
+      store.completeOperation(
+        {
+          organizationId: organizationB,
+          id: assetId,
+          actorUserId: userId,
+          name: 'Rejected recording',
+          source: 'RECORDING',
+          mimeType: 'audio/wav',
+          storageKey: `${organizationB}/audio/${assetId}.wav`,
+          checksumSha256: 'c'.repeat(64),
+          byteSize: 4,
+          durationMs: null,
+          ttsProvider: null,
+          ttsVoice: null,
+          ttsCharacterCount: null,
+          idempotencyKey: operationKey,
+          requestFingerprint: 'b'.repeat(64),
+          storageBackend: 'POSTGRESQL',
+        },
+        { body: Uint8Array.from([1, 2, 3, 4]), contentType: 'audio/wav' },
+      ),
+    ).rejects.toMatchObject({ code: 'audio_quota_exceeded', status: 413 });
+
+    await expect(
+      database.audioAsset.findUnique({
+        where: { organizationId_id: { organizationId: organizationB, id: assetId } },
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      database.audioBlob.findUnique({
+        where: { organizationId_assetId: { organizationId: organizationB, assetId } },
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      database.audioAssetOperation.findUnique({
+        where: {
+          organizationId_idempotencyKey: {
+            organizationId: organizationB,
+            idempotencyKey: operationKey,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ state: 'PENDING' });
   });
 });

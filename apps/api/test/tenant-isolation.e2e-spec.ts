@@ -157,6 +157,7 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       .useValue(effects.redis)
       .overrideProvider(AUDIO_OBJECT_STORE)
       .useValue({
+        backend: 'POSTGRESQL' as const,
         getObject: async () => ({ body: Buffer.from('synthetic QA audio'), contentType: 'audio/wav' }),
         putObject: async () => undefined,
         deleteObject: async () => undefined,
@@ -270,7 +271,8 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     }
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(AUDIO_OBJECT_STORE)
-      .useValue({ getObject: async () => ({ body: Buffer.from('synthetic QA audio'), contentType: 'audio/wav' }),
+      .useValue({ backend: 'POSTGRESQL' as const,
+        getObject: async () => ({ body: Buffer.from('synthetic QA audio'), contentType: 'audio/wav' }),
         putObject: async () => undefined, deleteObject: async () => undefined,
         createPlaybackUrl: async () => '/synthetic-qa-audio', close: async () => undefined } satisfies AudioObjectStore)
       .overrideProvider(APP_CONFIG)

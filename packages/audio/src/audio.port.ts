@@ -18,6 +18,8 @@ export const MAX_TTS_CHARACTERS = 3000;
 export const PLAYBACK_URL_TTL_SECONDS = 120;
 
 export interface AudioObjectStore {
+  /** The backend that writes new objects; reads route by the asset's stored backend. */
+  readonly backend: 'POSTGRESQL' | 'S3';
   putObject(input: {
     readonly key: string;
     readonly body: Uint8Array;

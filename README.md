@@ -649,8 +649,9 @@ safe placeholders only.
 | `API_HOST`                | no       | `0.0.0.0`     | API bind address                            |
 | `API_PORT`                | no       | `3001`        | API port                                    |
 | `HEALTH_CHECK_TIMEOUT_MS` | no       | `2000`        | Per-dependency health timeout               |
-| `AUDIO_STORAGE_BUCKET` | no | unset | Private S3-compatible bucket; enables recording uploads and playback |
-| `AUDIO_STORAGE_REGION` | when bucket is set | — | S3-compatible region |
+| `AUDIO_STORAGE_BACKEND` | no | `POSTGRESQL` | `POSTGRESQL` (private BYTEA) or `S3` (private bucket) |
+| `AUDIO_STORAGE_BUCKET` | when backend is `S3` | unset | Private S3-compatible bucket |
+| `AUDIO_STORAGE_REGION` | when backend is `S3` | — | S3-compatible region |
 | `AUDIO_STORAGE_ENDPOINT` | no | AWS default | Optional S3-compatible endpoint |
 | `AUDIO_STORAGE_FORCE_PATH_STYLE` | no | `false` | Path-style addressing for compatible S3 services |
 | `AUDIO_TTS_REGION` | no | unset | AWS Polly region; enables speech synthesis |
@@ -670,8 +671,13 @@ are not configured by these audio settings. S3 and Polly credentials must be
 provided through the runtime AWS credential chain; they never belong in source.
 Provider payment credentials are stored encrypted in PostgreSQL, not in `.env`;
 only `PAYMENT_CREDENTIAL_ENCRYPTION_KEY` belongs in the environment.
-Without storage configuration, audio mutations are unavailable. Without the
-Polly region, the UI offers recording and upload but disables synthesis.
+Audio uploads work by default against private PostgreSQL BYTEA storage with a
+10 MiB per-file limit, 50 MiB per organization and 100 files. Set
+`AUDIO_STORAGE_BACKEND=S3` plus the bucket settings only after an S3-compatible
+bucket and credentials are approved; assets already stored in PostgreSQL remain
+readable through the authorized API. Without the Polly region, the UI offers
+recording and upload but disables synthesis. No live provider traffic is enabled
+by this configuration.
 
 ---
 

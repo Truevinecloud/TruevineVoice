@@ -17,6 +17,7 @@ describe('StorageRouter', () => {
   it('defaults to PostgreSQL when backend is unset', () => {
     const router = new StorageRouter({} as never, null, {} as never);
     expect(router.isAvailable()).toBe(true);
+    expect(router.backend).toBe('POSTGRESQL');
   });
 
   it('selects PostgreSQL explicitly', () => {
@@ -29,6 +30,18 @@ describe('StorageRouter', () => {
     process.env.AUDIO_STORAGE_BACKEND = 'S3';
     const router = new StorageRouter({} as never, { putObject: vi.fn() } as never, {} as never);
     expect(router.isAvailable()).toBe(true);
+    expect(router.backend).toBe('S3');
+  });
+
+  it('routes new writes to the configured backend', async () => {
+    process.env.AUDIO_STORAGE_BACKEND = 'S3';
+    const putObject = vi.fn().mockResolvedValue(undefined);
+    const router = new StorageRouter({} as never, { putObject } as never, {} as never);
+    const input = { key: 'org/audio/asset.wav', body: new Uint8Array([1]), contentType: 'audio/wav' as const };
+
+    await router.putObject(input);
+
+    expect(putObject).toHaveBeenCalledWith(input);
   });
 
   it('rejects invalid backend values', () => {
