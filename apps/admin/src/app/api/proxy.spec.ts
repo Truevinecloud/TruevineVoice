@@ -119,9 +119,9 @@ describe('platform session proxy', () => {
     expect(unreviewed.status).toBe(404);
   });
 
-  it('keeps newly registered provider and metrics routes outside the admin proxy allowlist', async () => {
+  it('keeps unapproved provider and metrics routes outside the admin proxy allowlist', async () => {
     const paths = [
-      ['platform', 'voice-providers'],
+      ['platform', 'voice-providers', 'PRODUCTION', 'activation'],
       ['metrics'],
       ['webhooks', 'africastalking'],
       ['organizations', 'org', 'campaigns', 'campaign', 'sms-fallback'],
@@ -133,6 +133,50 @@ describe('platform session proxy', () => {
       expect(response.status, path.join('/')).toBe(404);
       expect(await response.json()).toEqual({ error: 'not_found' });
     }
+  });
+
+  it('forwards voice-provider configuration and connection routes with credentials and CSRF', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ environment: 'PRODUCTION' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const cases = [
+      { method: 'GET', path: ['platform', 'voice-providers'] },
+      { method: 'PUT', path: ['platform', 'voice-providers', 'PRODUCTION'] },
+      { method: 'PUT', path: ['platform', 'voice-providers', 'PRODUCTION', 'connection'] },
+    ] as const;
+
+    for (const { method, path } of cases) {
+      const request = new NextRequest('https://admin.example.test/admin/api/x', {
+        method,
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-value',
+          'content-type': 'application/json',
+        },
+        ...(method === 'GET' ? {} : { body: JSON.stringify({ username: 'prodapp' }) }),
+      });
+      const response = await (method === 'GET' ? GET : PUT)(request, {
+        params: Promise.resolve({ path: [...path] }),
+      });
+      expect(response.status, path.join('/')).toBe(200);
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([target]) => String(target))).toEqual([
+      'https://api.example.test/platform/voice-providers',
+      'https://api.example.test/platform/voice-providers/PRODUCTION',
+      'https://api.example.test/platform/voice-providers/PRODUCTION/connection',
+    ]);
+    const [, saveInit] = fetchMock.mock.calls[1]!;
+    expect(Buffer.from(saveInit?.body as ArrayBuffer).toString()).toContain('prodapp');
+    expect((saveInit?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-value');
   });
 
   it('sets no-store when the upstream API URL is missing', async () => {

@@ -73,15 +73,27 @@ describe('Voice provider configuration', () => {
     })).rejects.toMatchObject({ status: 400 });
   });
 
-  it('tests credentials through Application Data and leaves voice readiness false', async () => {
+  it('tests credentials through documented Application Data and leaves voice readiness false', async () => {
     const { service, request } = fixture();
-    request.mockResolvedValue(Response.json({ UserData: { balance: 'UGX 0' } }));
+    request.mockResolvedValue(Response.json({ userData: { balance: 'UGX 0' } }));
     expect(await service.testConnection('actor', 'SANDBOX')).toMatchObject({
       checkResult: 'verified', voiceReady: false,
     });
     expect(String(request.mock.calls[0]?.[0]))
       .toBe('https://api.sandbox.africastalking.com/version1/user?username=sandbox');
-    expect(request.mock.calls[0]?.[1]).toMatchObject({ method: 'GET', redirect: 'error' });
+    expect(request.mock.calls[0]?.[1]).toMatchObject({
+      method: 'GET',
+      headers: { accept: 'application/json', apiKey: 'example-api-key' },
+      redirect: 'error',
+    });
+  });
+
+  it('still accepts legacy UserData response casing', async () => {
+    const { service, request } = fixture();
+    request.mockResolvedValue(Response.json({ UserData: { balance: 'UGX 0' } }));
+    expect(await service.testConnection('actor', 'SANDBOX')).toMatchObject({
+      checkResult: 'verified', voiceReady: false,
+    });
   });
 
   it('requires verification for activation and supports deactivation', async () => {
