@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
+import { summarizeCampaignPricing, type CampaignPricing } from '@truevine/pricing';
 import { ContactsService } from '../contacts/contacts.service.js';
 
 import {
@@ -62,6 +63,7 @@ export interface CampaignPreflightView {
   readonly checkedAt: string;
   readonly selectedGroupCount: number;
   readonly eligibleContactCount: number;
+  readonly pricing: CampaignPricing;
   readonly issues: readonly CampaignPreflightIssue[];
 }
 
@@ -258,6 +260,8 @@ export class CampaignsService {
       checkedAt: now.toISOString(),
       selectedGroupCount: groupIds.length,
       eligibleContactCount,
+      // Approved rates are a prerequisite. Draft data and client input cannot supply them.
+      pricing: summarizeCampaignPricing(null, now),
       issues,
     };
   }
