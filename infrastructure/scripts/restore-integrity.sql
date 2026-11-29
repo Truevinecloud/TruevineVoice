@@ -38,14 +38,14 @@ SELECT 'TI|payment_attempts|' || count(*) FROM payment_attempts p LEFT JOIN orga
 SELECT 'TI|payment_provider_events|' || count(*) FROM payment_provider_events p LEFT JOIN organizations o ON p.organization_id = o.id WHERE p.organization_id IS NOT NULL AND o.id IS NULL;
 SELECT 'TI|campaigns|' || count(*) FROM campaigns c LEFT JOIN organizations o ON c.organization_id = o.id WHERE o.id IS NULL;
 SELECT 'TI|campaign_recipients|' || count(*) FROM campaign_recipients cr LEFT JOIN organizations o ON cr.organization_id = o.id WHERE o.id IS NULL;
-SELECT 'TI|campaign_executions|' || count(*) FROM campaign_executions ce LEFT JOIN organizations o ON ce.organization_id = o.id WHERE o.id IS NULL;
+SELECT 'TI|campaign_executions_organization|' || count(*) FROM campaign_executions ce LEFT JOIN organizations o ON ce.organization_id = o.id WHERE o.id IS NULL;
 SELECT 'TI|call_attempts|' || count(*) FROM call_attempts ca LEFT JOIN organizations o ON ca.organization_id = o.id WHERE o.id IS NULL;
 SELECT 'TI|sms_fallback_operations|' || count(*) FROM sms_fallback_operations s LEFT JOIN organizations o ON s.organization_id = o.id WHERE o.id IS NULL;
 SELECT 'TI|contacts|' || count(*) FROM contacts c LEFT JOIN organizations o ON c.organization_id = o.id WHERE o.id IS NULL;
 SELECT 'TI|top_up_creator_membership|' || count(*) FROM top_up_requests t LEFT JOIN memberships m ON m.organization_id = t.organization_id AND m.user_id = t.created_by_user_id WHERE m.user_id IS NULL;
 SELECT 'TI|campaign_recipients_campaign|' || count(*) FROM campaign_recipients cr LEFT JOIN campaigns c ON c.organization_id = cr.organization_id AND c.id = cr.campaign_id WHERE c.id IS NULL;
 SELECT 'TI|campaign_recipients_contact|' || count(*) FROM campaign_recipients cr LEFT JOIN contacts c ON c.organization_id = cr.organization_id AND c.id = cr.contact_id WHERE c.id IS NULL;
-SELECT 'TI|campaign_executions_campaign|' || count(*) FROM campaign_executions ce LEFT JOIN campaigns c ON c.organization_id = ce.organization_id AND c.id = ce.campaign_id WHERE c.id IS NULL;
+SELECT 'TI|campaign_executions|' || count(*) FROM campaign_executions ce LEFT JOIN campaigns c ON ce.organization_id = c.organization_id AND ce.campaign_id = c.id WHERE c.id IS NULL;
 SELECT 'TI|call_attempts_execution|' || count(*) FROM call_attempts ca LEFT JOIN campaign_executions ce ON ce.organization_id = ca.organization_id AND ce.campaign_id = ca.campaign_id AND ce.id = ca.execution_id WHERE ce.id IS NULL;
 SELECT 'TI|call_attempts_recipient|' || count(*) FROM call_attempts ca LEFT JOIN campaign_recipients cr ON cr.organization_id = ca.organization_id AND cr.campaign_id = ca.campaign_id AND cr.id = ca.recipient_id WHERE cr.id IS NULL;
 SELECT 'TI|call_operations_attempt|' || count(*) FROM call_operations co LEFT JOIN call_attempts ca ON ca.organization_id = co.organization_id AND ca.id = co.attempt_id WHERE ca.id IS NULL;
