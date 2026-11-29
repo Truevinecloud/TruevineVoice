@@ -42,6 +42,7 @@ export const AUTH_ERROR_CODES = [
   'audio_not_configured',
   'audio_operation_conflict',
   'audio_provider_unavailable',
+  'audio_quota_exceeded',
   'invalid_audit_reason',
   'assignment_failed',
   'assignment_not_found',

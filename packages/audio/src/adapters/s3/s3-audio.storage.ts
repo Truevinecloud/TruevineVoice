@@ -18,6 +18,7 @@ export interface S3AudioStorageConfig {
 
 /** Private S3-compatible object adapter; AWS credentials come from the SDK chain. */
 export class S3AudioStorage implements AudioObjectStore {
+  readonly backend = 'S3' as const;
   private readonly client: S3Client;
 
   constructor(

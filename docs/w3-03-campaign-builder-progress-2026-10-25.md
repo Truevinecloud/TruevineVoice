@@ -86,8 +86,10 @@ Live checks after deployment:
   surface reported no available browser or apps, so no authenticated QA could
   be performed. No production records were created or modified and no calls
   were initiated.
-- W3-01 audio storage/TTS configuration remains pending the software owner's
-  provider and budget decision. Successful preflight requires an available
+- W3-01 storage correctness and security are now recorded in
+  `docs/w3-01-audio-library-storage.md`; provider/budget activation and live
+  authenticated audio QA still require the software owner's decision. Successful
+  preflight requires an available
   audio asset and a synthetic contact eligible under existing consent and
   suppression rules; verify these in the QA organization before testing.
 

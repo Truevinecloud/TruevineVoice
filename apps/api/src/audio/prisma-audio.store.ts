@@ -1,13 +1,20 @@
 import { createHash } from 'node:crypto';
 
 import { Inject, Injectable } from '@nestjs/common';
-import { audioOperationConflict, audioAssetNotFound } from '@truevine/auth';
+import type { AudioMimeType } from '@truevine/audio';
+import {
+  audioOperationConflict,
+  audioAssetNotFound,
+  audioProviderUnavailable,
+  invalidAudio,
+} from '@truevine/auth';
 import type { PrismaClient } from '@truevine/database';
 
 import { mutationRefused, writeMutationAudit } from '../auth/sensitive-audit.js';
 import { authorizeTenantWrite, type TenantWriteSql } from '../auth/tenant-write.js';
 import { DATABASE_CLIENT } from '../tokens.js';
 
+import { PostgresqlAudioStorage } from './storage/postgresql-audio.storage.js';
 import type {
   AudioAssetRecord,
   AudioStore,
@@ -17,7 +24,13 @@ import type {
 
 type AudioTx = Pick<
   PrismaClient,
-  'audioAsset' | 'audioAssetOperation' | 'audioAssetUsage' | 'securityAuditEvent'
+  | 'audioAsset'
+  | 'audioAssetOperation'
+  | 'audioAssetUsage'
+  | 'audioBlob'
+  | 'organizationAudioQuota'
+  | 'securityAuditEvent'
+  | '$executeRaw'
 > &
   TenantWriteSql;
 type AudioDatabase = AudioTx & {
@@ -26,7 +39,10 @@ type AudioDatabase = AudioTx & {
 
 @Injectable()
 export class PrismaAudioStore implements AudioStore {
-  constructor(@Inject(DATABASE_CLIENT) private readonly prisma: AudioDatabase) {}
+  constructor(
+    @Inject(DATABASE_CLIENT) private readonly prisma: AudioDatabase,
+    @Inject(PostgresqlAudioStorage) private readonly postgres: PostgresqlAudioStorage,
+  ) {}
 
   async beginOperation(input: {
     organizationId: string;
@@ -97,7 +113,10 @@ export class PrismaAudioStore implements AudioStore {
     }
   }
 
-  async completeOperation(input: NewAudioAsset): Promise<AudioAssetRecord> {
+  async completeOperation(
+    input: NewAudioAsset,
+    bytes?: { readonly body: Uint8Array; readonly contentType: AudioMimeType },
+  ): Promise<AudioAssetRecord> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         await authorizeTenantWrite(tx, input.organizationId, input.actorUserId, 'audio:create');
@@ -119,6 +138,20 @@ export class PrismaAudioStore implements AudioStore {
           throw audioOperationConflict();
         }
 
+        // Validate the durable bytes before creating their metadata row. S3 has
+        // already written the object before this call and is compensated by the
+        // service if metadata cannot commit.
+        if (input.storageBackend === 'POSTGRESQL') {
+          if (!bytes) throw audioProviderUnavailable();
+          if (this.sha256(bytes.body) !== input.checksumSha256) {
+            throw invalidAudio('Audio checksum mismatch.');
+          }
+        } else if (bytes) {
+          throw audioProviderUnavailable();
+        }
+
+        // The asset row satisfies the blob's tenant-scoped foreign key. Nothing
+        // is visible outside this transaction until the blob is also committed.
         const asset = await tx.audioAsset.create({
           data: {
             organizationId: input.organizationId,
@@ -137,6 +170,14 @@ export class PrismaAudioStore implements AudioStore {
             storageBackend: input.storageBackend,
           },
         });
+
+        if (bytes) {
+          await this.postgres.putObjectInTransaction(tx, {
+            key: input.storageKey,
+            body: bytes.body,
+            contentType: bytes.contentType,
+          });
+        }
         await tx.audioAssetUsage.create({
           data: {
             organizationId: input.organizationId,
@@ -344,12 +385,17 @@ export class PrismaAudioStore implements AudioStore {
     }
   }
 
+  private sha256(value: Uint8Array): string {
+    return createHash('sha256').update(value).digest('hex');
+  }
+
   private toRecord(
     row: {
       id: string;
       name: string;
       source: 'RECORDING' | 'TTS';
       mimeType: string;
+      storageBackend: 'POSTGRESQL' | 'S3';
       storageKey: string;
       checksumSha256: string;
       byteSize: bigint;

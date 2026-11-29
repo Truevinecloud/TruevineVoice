@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   AudioValidationError,
+  MAX_AUDIO_BYTES,
   inspectAudio,
   validateAudioBytes,
   validateTtsRequest,
@@ -200,7 +201,9 @@ export class AudioService {
     } catch {
       throw audioProviderUnavailable();
     }
-    await this.store.recordPlaybackLink({ organizationId, actorUserId, assetId }).catch(() => undefined);
+    // Usage attribution and the organization membership recheck are part of
+    // access control. Never serve bytes when that check could not be recorded.
+    await this.store.recordPlaybackLink({ organizationId, actorUserId, assetId });
     return result;
   }
 
@@ -246,13 +249,16 @@ export class AudioService {
     readonly ttsCharacterCount: number | null;
   }): Promise<AudioAssetView> {
     if (!this.objects) throw audioNotConfigured();
-    if (input.bytes.byteLength > 10 * 1024 * 1024 || input.bytes.byteLength === 0) {
+    if (input.bytes.byteLength > MAX_AUDIO_BYTES || input.bytes.byteLength === 0) {
       await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
       throw invalidAudio('Generated audio exceeded the allowed file size.');
     }
+
+    const backend = this.objects.backend;
     const id = randomUUID();
     const extension = input.mimeType === 'audio/mpeg' ? 'mp3' : input.mimeType.slice(6);
     const storageKey = `${input.organizationId}/audio/${id}.${extension}`;
+    const checksumSha256 = this.sha256(input.bytes);
 
     const asset: NewAudioAsset = {
       organizationId: input.organizationId,
@@ -262,7 +268,7 @@ export class AudioService {
       source: input.source,
       mimeType: input.mimeType,
       storageKey,
-      checksumSha256: this.sha256(input.bytes),
+      checksumSha256,
       byteSize: input.bytes.byteLength,
       durationMs: input.durationMs,
       ttsProvider: input.ttsProvider,
@@ -270,26 +276,40 @@ export class AudioService {
       ttsCharacterCount: input.ttsCharacterCount,
       idempotencyKey: input.idempotencyKey,
       requestFingerprint: input.requestFingerprint,
-      storageBackend: 'POSTGRESQL',
+      storageBackend: backend,
     };
 
-    try {
-      await this.store.completeOperation(asset);
-    } catch (error) {
-      await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
-      throw error;
-    }
-
-    try {
-      await this.objects.putObject({
-        key: storageKey,
-        body: input.bytes,
-        contentType: input.mimeType,
-      });
-    } catch {
-      await this.objects.deleteObject(storageKey).catch(() => undefined);
-      await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
-      throw audioProviderUnavailable();
+    // S3 has no rollback inside a database transaction. Write the object first,
+    // then commit metadata, and remove the object if metadata cannot commit.
+    if (backend === 'S3') {
+      try {
+        await this.objects.putObject({
+          key: storageKey,
+          body: input.bytes,
+          contentType: input.mimeType,
+        });
+      } catch {
+        await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
+        throw audioProviderUnavailable();
+      }
+      try {
+        await this.store.completeOperation(asset);
+      } catch (error) {
+        await this.objects.deleteObject(storageKey).catch(() => undefined);
+        await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
+        throw error;
+      }
+    } else {
+      // PostgreSQL commits metadata, usage and bytes in one transaction.
+      try {
+        await this.store.completeOperation(asset, {
+          body: input.bytes,
+          contentType: input.mimeType,
+        });
+      } catch (error) {
+        await this.markFailed(input.organizationId, input.actorUserId, input.idempotencyKey);
+        throw error;
+      }
     }
 
     return this.toView({
@@ -297,8 +317,9 @@ export class AudioService {
       name: input.name,
       source: input.source,
       mimeType: input.mimeType,
+      storageBackend: backend,
       storageKey,
-      checksumSha256: this.sha256(input.bytes),
+      checksumSha256,
       byteSize: BigInt(input.bytes.byteLength),
       durationMs: input.durationMs,
       ttsProvider: input.ttsProvider,

@@ -8,6 +8,7 @@ export interface AudioAssetRecord {
   readonly name: string;
   readonly source: AudioAssetSource;
   readonly mimeType: AudioMimeType;
+  readonly storageBackend: 'POSTGRESQL' | 'S3';
   readonly storageKey: string;
   readonly checksumSha256: string;
   readonly byteSize: bigint;
@@ -51,7 +52,14 @@ export interface AudioStore {
     readonly idempotencyKey: string;
     readonly requestFingerprint: string;
   }): Promise<BeginAudioOperationResult>;
-  completeOperation(asset: NewAudioAsset): Promise<AudioAssetRecord>;
+  /**
+   * Commits final metadata. For PostgreSQL assets the matching bytes are
+   * written in the same transaction; for S3 the object is already durable.
+   */
+  completeOperation(
+    asset: NewAudioAsset,
+    bytes?: { readonly body: Uint8Array; readonly contentType: AudioMimeType },
+  ): Promise<AudioAssetRecord>;
   failOperation(input: {
     readonly organizationId: string;
     readonly actorUserId: string;

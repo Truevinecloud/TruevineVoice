@@ -58,6 +58,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     name: 'Synthetic audio',
     source: 'RECORDING',
     mimeType: 'audio/wav',
+    storageBackend: 'POSTGRESQL',
     storageKey: 'org-1/audio/asset-a.wav',
     checksumSha256: 'a'.repeat(64),
     byteSize: 46n,
@@ -77,6 +78,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     recordPlaybackLink: vi.fn<AudioStore['recordPlaybackLink']>(),
   } satisfies AudioStore;
   const objects = {
+    backend: 'POSTGRESQL' as const,
     putObject: vi.fn<AudioObjectStore['putObject']>(),
     deleteObject: vi.fn<AudioObjectStore['deleteObject']>(),
     getObject: vi.fn<AudioObjectStore['getObject']>(),
@@ -148,7 +150,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
       ...Object.values(objects),
       tts.listVoices,
       tts.synthesize,
-    ])
+    ].filter((value) => typeof value === 'function'))
       expect(operation).not.toHaveBeenCalled();
   }
   const routes = [
@@ -174,8 +176,11 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
         organizationId: 'org-1',
         actorUserId: 'user-1',
         source: 'RECORDING',
+        storageBackend: 'POSTGRESQL',
       }),
+      expect.objectContaining({ contentType: 'audio/wav', body: expect.any(Uint8Array) }),
     );
+    expect(objects.putObject).not.toHaveBeenCalled();
     const speech = await call('post', '/tts').send({
       name: 'Synthetic speech',
       text: 'Synthetic test',
@@ -185,7 +190,13 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     expect(speech.status, JSON.stringify(speech.body)).toBe(201);
     expect(tts.synthesize).toHaveBeenCalledWith({ text: 'Synthetic test', voice: 'Joanna' });
     expect(store.completeOperation).toHaveBeenLastCalledWith(
-      expect.objectContaining({ organizationId: 'org-1', actorUserId: 'user-1', source: 'TTS' }),
+      expect.objectContaining({
+        organizationId: 'org-1',
+        actorUserId: 'user-1',
+        source: 'TTS',
+        storageBackend: 'POSTGRESQL',
+      }),
+      expect.objectContaining({ contentType: 'audio/wav', body: expect.any(Uint8Array) }),
     );
     expect((await call('post', '/asset-a/playback-link')).status).toBe(201);
     expect(store.recordPlaybackLink).toHaveBeenCalledWith({
