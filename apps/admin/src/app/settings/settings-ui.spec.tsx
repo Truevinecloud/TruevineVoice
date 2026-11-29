@@ -12,11 +12,20 @@ describe('SettingsHeader', () => {
 });
 
 describe('SettingsNav', () => {
-  it('marks the active section and links both settings routes', () => {
+  it('marks the active section and links all settings routes', () => {
     const markup = renderToStaticMarkup(<SettingsNav current="payments" />);
     expect(markup).toContain('aria-current="page"');
-    expect(markup).toContain('/settings/payments');
     expect(markup).toContain('/settings');
+    expect(markup).toContain('/settings/payments');
+    expect(markup).toContain('/settings/voice-providers');
+    expect(markup).toContain('Voice Providers');
+  });
+
+  it('marks Voice Providers as the active section on its page', () => {
+    const markup = renderToStaticMarkup(<SettingsNav current="voice-providers" />);
+    expect(markup).toMatch(
+      /<a[^>]*aria-current="page"[^>]*href="\/settings\/voice-providers"/,
+    );
   });
 });
 
