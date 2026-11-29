@@ -111,11 +111,29 @@ function buildService(): {
   service: CampaignsService;
   store: FakeCampaignStore;
   audit: FakeAuditStore;
+  audioScopes: string[];
 } {
   const audit = new FakeAuditStore();
   const store = new FakeCampaignStore(audit);
   const contacts = { countEligibleForCampaign: async () => 3 };
-  return { service: new CampaignsService(store, contacts as never), store, audit };
+  const audioScopes: string[] = [];
+  const audio = {
+    async list(organizationId: string) {
+      audioScopes.push(organizationId);
+      return [
+        {
+          id: '10000000-0000-4000-8000-000000000002',
+          name: 'Ready audio',
+        },
+      ];
+    },
+  };
+  return {
+    service: new CampaignsService(store, contacts as never, audio as never),
+    store,
+    audit,
+    audioScopes,
+  };
 }
 
 async function expectAuthError(
@@ -287,6 +305,35 @@ describe('CampaignsService', () => {
         issues: [],
       });
       expect(store.scopedCalls.at(-1)).toBe(ORG);
+    });
+
+    it('rejects a draft whose selected audio asset is no longer in the tenant library', async () => {
+      const { service, store, audioScopes } = buildService();
+      store.campaigns.push({
+        organizationId: ORG,
+        id: 'stale-audio',
+        name: 'Stale audio',
+        status: 'DRAFT',
+        audioAssetId: '10000000-0000-4000-8000-000000000009',
+        scheduledAt: new Date(Date.now() + 10 * 60_000),
+        retryMaxAttempts: 2,
+        retryDelayMinutes: 20,
+        audienceGroupIds: ['10000000-0000-4000-8000-000000000001'],
+        createdById: ACTOR,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      await expect(service.preflight(ORG, 'stale-audio')).resolves.toMatchObject({
+        valid: false,
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'audio_unavailable',
+            message: 'The selected audio asset is no longer available. Choose another one.',
+          }),
+        ]),
+      });
+      expect(audioScopes.at(-1)).toBe(ORG);
     });
 
     it('reports missing preparation fields and never manufactures an audience', async () => {

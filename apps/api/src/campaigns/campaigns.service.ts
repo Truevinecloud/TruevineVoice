@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
 import { summarizeCampaignPricing, type CampaignPricing } from '@truevine/pricing';
+import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
 
 import {
@@ -48,6 +49,7 @@ export interface CampaignPreflightIssue {
   readonly code:
     | 'campaign_not_draft'
     | 'audio_required'
+    | 'audio_unavailable'
     | 'audience_required'
     | 'no_eligible_contacts'
     | 'schedule_required'
@@ -87,6 +89,7 @@ export class CampaignsService {
   constructor(
     @Inject(CAMPAIGN_STORE) private readonly campaigns: CampaignStore,
     @Inject(ContactsService) private readonly contacts: ContactsService,
+    @Inject(AudioService) private readonly audio: AudioService,
   ) {}
 
   /** Lists an organization's campaigns. */
@@ -223,6 +226,15 @@ export class CampaignsService {
     const eligibleContactCount = groupIds.length
       ? await this.contacts.countEligibleForCampaign(organizationId, groupIds)
       : 0;
+    // Re-read the tenant's current library. The store checked the asset when
+    // the draft was saved, but preflight must not approve an asset that has
+    // since become unavailable.
+    const availableAssets = campaign.audioAssetId
+      ? await this.audio.list(organizationId)
+      : [];
+    const audioAvailable =
+      campaign.audioAssetId !== null &&
+      availableAssets.some((asset) => asset.id === campaign.audioAssetId);
     const issues: CampaignPreflightIssue[] = [];
 
     if (campaign.status !== 'DRAFT' || campaign.emergencyStoppedAt) {
@@ -233,6 +245,11 @@ export class CampaignsService {
     }
     if (!campaign.audioAssetId) {
       issues.push({ code: 'audio_required', message: 'Select a message audio asset.' });
+    } else if (!audioAvailable) {
+      issues.push({
+        code: 'audio_unavailable',
+        message: 'The selected audio asset is no longer available. Choose another one.',
+      });
     }
     if (groupIds.length === 0 || groupIds.length > MAX_AUDIENCE_GROUPS) {
       issues.push({
