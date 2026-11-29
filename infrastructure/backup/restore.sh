@@ -85,6 +85,7 @@ restore_exit_cleanup() {
     cleanup_restore_resources || status=1
   fi
   release_work_dir || status=1
+  RESTORE_DB_PASSWORD=""
   return "$status"
 }
 trap restore_exit_cleanup EXIT
@@ -237,6 +238,8 @@ RUN_NONCE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 RUN_LABEL="truevine-restore-${BACKUP_TS}-$$-${RUN_NONCE}"
 CONTAINER="truevine-restore-${BACKUP_TS}-$$-${RUN_NONCE}"
 VOLUME="${CONTAINER}-vol"
+RESTORE_DB_PASSWORD=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+[ "${#RESTORE_DB_PASSWORD}" = 64 ] || die "$EXIT_PRECONDITION" "could not generate isolated restore credentials"
 
 # Never remove a resource merely because its name looks familiar. Ownership is
 # established only after Docker reports the exact run label and expected
@@ -312,7 +315,7 @@ volume_is_owned || die "$EXIT_VERIFY" "new restore volume ownership could not be
 RESTORE_CONTAINER_ID=$(docker run -d --name "$CONTAINER" --network none \
   --mount "type=volume,src=$VOLUME,dst=/var/lib/postgresql" \
   --label "truevine.restore.run=$RUN_LABEL" \
-  -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB="$PG_DB" \
+  -e POSTGRES_PASSWORD="$RESTORE_DB_PASSWORD" -e POSTGRES_DB="$PG_DB" \
   "$PG_IMAGE") || die "$EXIT_VERIFY" "could not start isolated restore container"
 RESTORE_CONTAINER_OWNED=1
 container_is_owned || die "$EXIT_VERIFY" "new restore container ownership or isolation could not be verified"
@@ -324,7 +327,7 @@ for _ in $(seq 1 90); do
   # while initialising, and pg_isready succeeds against it, so a restore could
   # start and then fail with "the database system is shutting down". Require a
   # real query to succeed instead.
-  if docker exec "$RESTORE_CONTAINER_ID" psql -U postgres -d "$PG_DB" -tAc 'SELECT 1' >/dev/null 2>&1; then
+  if docker exec -e "PGPASSWORD=$RESTORE_DB_PASSWORD" "$RESTORE_CONTAINER_ID" psql -U postgres -d "$PG_DB" -tAc 'SELECT 1' >/dev/null 2>&1; then
     ready=1; break
   fi
   sleep 1
@@ -343,7 +346,7 @@ restored=0
 restore_err=""
 restore_start=$(date +%s)
 for attempt in 1 2 3 4 5; do
-  if restore_err=$(docker exec "$RESTORE_CONTAINER_ID" pg_restore -U postgres -d "$PG_DB" \
+  if restore_err=$(docker exec -e "PGPASSWORD=$RESTORE_DB_PASSWORD" "$RESTORE_CONTAINER_ID" pg_restore -U postgres -d "$PG_DB" \
         --no-owner --no-privileges /tmp/restore.dump 2>&1); then
     restored=1; break
   fi
@@ -375,7 +378,7 @@ integrity_output="$BACKUP_WORK_DIR/$BACKUP_TS.integrity"
 integrity_start=$(date +%s)
 docker cp "$integrity_sql" "$RESTORE_CONTAINER_ID:/tmp/restore-integrity.sql" \
   || die "$EXIT_VERIFY" "could not stage integrity checks into the isolated instance"
-if ! docker exec "$RESTORE_CONTAINER_ID" psql -v ON_ERROR_STOP=1 -U postgres -d "$PG_DB" -tA -f /tmp/restore-integrity.sql \
+if ! docker exec -e "PGPASSWORD=$RESTORE_DB_PASSWORD" "$RESTORE_CONTAINER_ID" psql -v ON_ERROR_STOP=1 -U postgres -d "$PG_DB" -tA -f /tmp/restore-integrity.sql \
     > "$integrity_output" 2>/dev/null; then
   die "$EXIT_VERIFY" "application integrity validation failed to execute"
 fi
@@ -388,7 +391,7 @@ integrity_seconds=$((integrity_end - integrity_start))
 log "integrity validation duration: ${integrity_seconds}s"
 log "wallet projection, tenant ownership, campaign relationships and validated foreign keys passed"
 
-tables=$(docker exec "$RESTORE_CONTAINER_ID" psql -U postgres -d "$PG_DB" -tAc \
+tables=$(docker exec -e "PGPASSWORD=$RESTORE_DB_PASSWORD" "$RESTORE_CONTAINER_ID" psql -U postgres -d "$PG_DB" -tAc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" 2>/dev/null || echo 0)
 log "restore complete: $tables table(s) in the isolated instance"
 

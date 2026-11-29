@@ -281,6 +281,30 @@ describe('Fail-closed application integrity validation', () => {
     expect(integritySql).toContain("'W|ledger_projection|'");
     expect(integritySql).not.toMatch(/SELECT .*organization_id.*amount_minor FROM wallet_entries/);
   });
+
+  it('reconciles usage debits, reversals, reservations and payment credits fail closed', () => {
+    for (const finding of [
+      'usage_quote_event',
+      'usage_reversal_ledger',
+      'usage_ledger_orphan',
+      'payment_wallet_credit',
+      'reservation_state',
+      'reservation_attempt',
+      'call_initiation_attempt',
+      'incomplete_migration',
+      'invalid_public_index',
+    ]) {
+      expect(integritySql).toContain(`X|${finding}|`);
+    }
+    expect(integritySql).toContain("'W|migration_history|'");
+  });
+
+  it('uses a private generated password for the networkless restore database', () => {
+    expect(restore).toContain('RESTORE_DB_PASSWORD=$(od -An -N32 -tx1 /dev/urandom');
+    expect(restore).toContain('-e POSTGRES_PASSWORD="$RESTORE_DB_PASSWORD"');
+    expect(restore).toContain('--network none');
+    expect(restore).not.toContain('POSTGRES_HOST_AUTH_METHOD=trust');
+  });
 });
 
 describe('Schema and migration compatibility', () => {
