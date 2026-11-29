@@ -10,7 +10,9 @@ to the retained contact. Import cannot grant consent or clear suppression.
 
 The disposable PostgreSQL suite verifies concurrent replay of the same batch,
 rejection of a conflicting payload, durable suppression and tenant-scoped import
-lookup. Actual production imports are outside non-destructive verification.
+lookup. A serializable replay conflict rolls back the whole transaction and is
+retried as a bounded, idempotent operation; the committed batch report is reused.
+Actual production imports are outside non-destructive verification.
 
 ## Increment 1 — Contacts
 
