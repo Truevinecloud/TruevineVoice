@@ -34,11 +34,6 @@ function getBoolean(key: string, defaultValue: boolean): boolean {
   return value.toLowerCase() === 'true' || value === '1';
 }
 
-/** Gets a string from environment with a default. */
-function getString(key: string, defaultValue: string): string {
-  return process.env[key] ?? defaultValue;
-}
-
 /** Observability configuration loaded from environment. */
 export interface ObservabilityEnvConfig {
   /** Collection interval in milliseconds. */
@@ -142,11 +137,6 @@ export function loadObservabilityConfig(): ObservabilityEnvConfig {
     'OBSERVABILITY_ALERT_QUEUE_RETRY_RATE_HIGH': 'queue_retry_rate_high',
     'OBSERVABILITY_ALERT_QUEUE_TOTAL_RETRIES_HIGH': 'queue_total_retries_high',
   };
-
-  // Default rules as a map for easy lookup
-  const defaultRulesMap = new Map<string, AlertRule>();
-  // We'll import DEFAULT_ALERT_RULES from metrics.ts when needed
-  // For now, build custom rules from env
 
   for (const [envKey, ruleName] of Object.entries(thresholdEnvMap)) {
     const envValue = process.env[envKey];

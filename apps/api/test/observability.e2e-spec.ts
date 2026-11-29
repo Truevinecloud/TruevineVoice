@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateAll, createTracker } from '@truevine/shared/alert.js';
-import { DEFAULT_ALERT_RULES } from '@truevine/shared/metrics.js';
+import { createTracker, DEFAULT_ALERT_RULES, evaluateAll } from '@truevine/shared';
 
 describe('Observability E2E: Alert Evaluation', () => {
   const createSample = (value: number | undefined, status: 'ok' | 'degraded' | 'unknown' = 'ok') => ({
