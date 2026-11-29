@@ -37,8 +37,23 @@ Before restore, record the selected backup timestamp, manifest metadata, ciphert
 Run only after owner approval of the concrete selected backup and recovery VM:
 
 ```bash
-# On the dedicated recovery VM, from the exact deployed source release.
-cd /opt/truevinevoice/releases/<approved-release-sha>
+# On the owner-approved dedicated recovery VM. Use its approved read-only
+# GitHub authentication; do not put a token in the command, environment dump,
+# or evidence. The source checkout is pinned to the deployed release SHA.
+umask 077
+RELEASE_SHA='<approved-deployed-release-sha>'
+WORK_DIR="/var/tmp/truevine-w6-03-${RELEASE_SHA}"
+mkdir -m 700 "$WORK_DIR"
+git clone --filter=blob:none --no-checkout https://github.com/Truevinecloud/TruevineVoice.git "$WORK_DIR/source"
+git -C "$WORK_DIR/source" fetch --depth=1 origin "$RELEASE_SHA"
+git -C "$WORK_DIR/source" checkout --detach "$RELEASE_SHA"
+test "$(git -C "$WORK_DIR/source" rev-parse HEAD)" = "$RELEASE_SHA"
+cd "$WORK_DIR/source"
+
+# These approved off-server settings and the mode-600 key must already be
+# provisioned by the W1-10 owner; neither exists in the currently documented
+# production backup setup.
+set +x
 set -a
 . /etc/truevine/backup.env
 set +a
@@ -62,7 +77,7 @@ The explicit restore command must report the selected recovery point, checksum v
 
 Stop without reporting success if the backup or manifest is missing, the timestamp is invalid, the checksum or decryption fails, `pg_restore` fails, required application tables are absent, any integrity count is non-zero, resource isolation is uncertain, capacity is inadequate, or cleanup cannot verify ownership. Do not retry against production, restore into a production database, alter the restored records, or run provider/notification services.
 
-After the run, independently verify that no resources bearing the reported `truevine.restore.run` label remain on the recovery host, securely remove the approved recovery working directory and key material according to owner policy, and recheck production portal/API health without writing data. Record measured timestamps and durations, selected backup creation timestamp, checksum result, integrity result, cleanup evidence and any production health change.
+After the run, independently verify that no resources bearing the reported `truevine.restore.run` label remain on the recovery host, securely remove the approved recovery working directory (including its Git checkout) according to owner policy, and retain or destroy key material only under the owner-approved key custody procedure. Recheck production portal/API health without writing data. Record measured timestamps and durations, selected backup creation timestamp, checksum result, integrity result, cleanup evidence and any production health change.
 
 ## Acceptance status
 
