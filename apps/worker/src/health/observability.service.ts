@@ -24,11 +24,9 @@ import {
   AlertTrackerStore,
   DEFAULT_ALERT_RULES,
   HostResourceCollector,
-  NotificationService,
   PaymentFailureCounter,
   ProviderFailureCounter,
   ProviderMonitorRegistry,
-  StructuredLogNotifier,
   StructuredLogNotifierWithDelivery,
   createAlertRulesFromEnv,
   createAlertTrackerStore,
@@ -120,6 +118,14 @@ export class ObservabilityService
           if (sample.queueName === this.primaryQueueName) {
             result['queue.waiting'] = {
               value: sample.waiting,
+              status: sample.status,
+            };
+            result['queue.active'] = {
+              value: sample.active,
+              status: sample.status,
+            };
+            result['queue.delayed'] = {
+              value: sample.delayed,
               status: sample.status,
             };
             result['queue.failed'] = {

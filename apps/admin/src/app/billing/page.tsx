@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { ApiError, api } from '../../lib/api';
 import {
@@ -119,9 +119,12 @@ export default function BillingAdminPage() {
     setLoading(false);
   };
 
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void load();
+      void loadRef.current();
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);

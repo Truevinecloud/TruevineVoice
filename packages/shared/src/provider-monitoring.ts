@@ -5,9 +5,29 @@
  * Integrates with the existing provider error classification system.
  */
 
-import type { ProviderErrorClassification, TelephonyErrorKind } from '@truevine/telephony';
 import type { MetricCollector } from './observability.js';
 import type { MetricSamplePoint } from './observability.js';
+
+/**
+ * Provider-neutral error taxonomy mirrored structurally from
+ * `@truevine/telephony`. Shared must not depend on a provider package; callers
+ * pass their classified errors into these ports without leaking SDK types.
+ */
+export type ProviderErrorKind =
+  | 'invalid_request'
+  | 'unauthorized'
+  | 'rate_limited'
+  | 'provider_unavailable'
+  | 'not_found'
+  | 'unknown';
+
+/** Structural view of a provider error classification used for monitoring. */
+export interface ProviderErrorClassification {
+  readonly kind: ProviderErrorKind;
+  readonly retryable: boolean;
+  readonly retryAfterMs: number | undefined;
+  readonly summary: string;
+}
 
 /** Provider health status. */
 export type ProviderHealthStatus = 'healthy' | 'degraded' | 'unhealthy' | 'unknown';
@@ -18,7 +38,7 @@ export interface ProviderMetrics {
   readonly totalRequests: number;
   readonly successfulRequests: number;
   readonly failedRequests: number;
-  readonly errorsByKind: Readonly<Record<TelephonyErrorKind, number>>;
+  readonly errorsByKind: Readonly<Record<ProviderErrorKind, number>>;
   readonly lastError?: ProviderErrorClassification;
   readonly lastSuccessTimestamp?: string;
   readonly lastFailureTimestamp?: string;
@@ -47,7 +67,7 @@ export class ProviderMonitor {
   private totalRequests = 0;
   private successfulRequests = 0;
   private failedRequests = 0;
-  private errorsByKind: Record<TelephonyErrorKind, number> = {
+  private errorsByKind: Record<ProviderErrorKind, number> = {
     provider_unavailable: 0,
     rate_limited: 0,
     unauthorized: 0,
@@ -86,7 +106,8 @@ export class ProviderMonitor {
     this.consecutiveSuccesses = 0;
     this.lastFailureTimestamp = new Date().toISOString();
     this.lastError = classification;
-    this.errorsByKind[classification.kind] += 1;
+    const kind = classification.kind;
+    this.errorsByKind[kind] = (this.errorsByKind[kind] ?? 0) + 1;
   }
 
   /** Records a raw failure (for backward compatibility). */
@@ -115,7 +136,7 @@ export class ProviderMonitor {
       totalRequests: this.totalRequests,
       successfulRequests: this.successfulRequests,
       failedRequests: this.failedRequests,
-      errorsByKind: { ...this.errorsByKind } as Record<TelephonyErrorKind, number>,
+      errorsByKind: { ...this.errorsByKind } as Record<ProviderErrorKind, number>,
       lastError: this.lastError,
       lastSuccessTimestamp: this.lastSuccessTimestamp,
       lastFailureTimestamp: this.lastFailureTimestamp,
