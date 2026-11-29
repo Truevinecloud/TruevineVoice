@@ -169,17 +169,25 @@ CREATE TABLE IF NOT EXISTS gadget (id serial PRIMARY KEY, label text);
 CREATE TABLE organizations (id integer PRIMARY KEY);
 CREATE TABLE users (id integer PRIMARY KEY);
 CREATE TABLE memberships (organization_id integer, user_id integer);
+CREATE TABLE _prisma_migrations (migration_name text, checksum text, finished_at timestamptz, rolled_back_at timestamptz, applied_steps_count integer);
 CREATE TABLE wallet_entries (organization_id integer, id integer, amount_minor bigint, currency text, reference text, payment_intent_id integer);
 CREATE TABLE top_up_requests (organization_id integer, id integer, created_by_user_id integer);
-CREATE TABLE payment_intents (organization_id integer, id integer, currency text);
+CREATE TABLE payment_intents (organization_id integer, id integer, amount_minor bigint, currency text);
 CREATE TABLE payment_attempts (id integer, organization_id integer, payment_intent_id integer);
 CREATE TABLE payment_provider_events (id integer, organization_id integer, payment_intent_id integer);
-CREATE TABLE campaigns (organization_id integer, id integer, audio_organization_id integer, audio_asset_id integer);
+CREATE TABLE campaigns (organization_id integer, id integer, status text, audio_organization_id integer, audio_asset_id integer);
 CREATE TABLE campaign_recipients (organization_id integer, id integer, campaign_id integer, contact_id integer);
 CREATE TABLE campaign_executions (organization_id integer, id integer, campaign_id integer);
 CREATE TABLE call_attempts (organization_id integer, id integer, campaign_id integer, execution_id integer, recipient_id integer);
 CREATE TABLE call_operations (organization_id integer, attempt_id integer);
 CREATE TABLE call_events (organization_id integer, attempt_id integer);
+CREATE TABLE call_initiation_reconciliations (organization_id integer, attempt_id integer, status text, reconciliation_required boolean);
+CREATE TABLE campaign_dispatch_reservations (organization_id integer, id integer, attempt_id integer, amount_minor bigint, currency text, state text);
+CREATE TABLE voice_callback_bindings (source text, session_id text, organization_id integer, attempt_id integer);
+CREATE TABLE voice_callback_receipts (id integer, source text, session_id text, event_key text, status text);
+CREATE TABLE voice_usage_quotes (organization_id integer, id integer, attempt_id integer, source text, session_id text, customer_charge_minor bigint, currency text, pricing_version text);
+CREATE TABLE voice_usage_events (organization_id integer, id integer, attempt_id integer, source text, session_id text, receipt_event_key text, quote_id integer, debit_entry_id integer, customer_charge_minor bigint, currency text, pricing_version text, billed_seconds integer);
+CREATE TABLE voice_usage_reversals (organization_id integer, id integer, usage_event_id integer, credit_entry_id integer);
 CREATE TABLE sms_fallback_operations (organization_id integer, id integer, campaign_id integer, recipient_id integer, voice_attempt_id integer);
 CREATE TABLE contacts (organization_id integer, id integer);
 CREATE TABLE contact_groups (organization_id integer, id integer);
@@ -190,13 +198,17 @@ CREATE TABLE audio_asset_usage (organization_id integer, id integer, asset_id in
 INSERT INTO organizations VALUES (1);
 INSERT INTO users VALUES (1);
 INSERT INTO memberships VALUES (1, 1);
-INSERT INTO payment_intents VALUES (1, 1, 'UGX');
-INSERT INTO wallet_entries VALUES (1, 1, 500, 'UGX', 'fixture-credit', 1);
+INSERT INTO _prisma_migrations VALUES ('fixture_only_no_migration_executed', 'fixture-checksum', now(), NULL, 1);
+INSERT INTO payment_intents VALUES (1, 1, 500, 'UGX');
+INSERT INTO wallet_entries VALUES
+  (1, 1, 500, 'UGX', 'fixture-credit', 1),
+  (1, 2, -100, 'UGX', 'voice-usage:1:fixture', NULL),
+  (1, 3, 100, 'UGX', 'voice-usage-reversal:1:fixture', NULL);
 INSERT INTO top_up_requests VALUES (1, 1, 1);
 INSERT INTO payment_attempts VALUES (1, 1, 1);
 INSERT INTO payment_provider_events VALUES (1, 1, 1);
 INSERT INTO audio_assets VALUES (1, 1);
-INSERT INTO campaigns VALUES (1, 1, 1, 1);
+INSERT INTO campaigns VALUES (1, 1, 'DRAFT', 1, 1);
 INSERT INTO contacts VALUES (1, 1);
 INSERT INTO contact_groups VALUES (1, 1);
 INSERT INTO contact_group_members VALUES (1, 1, 1);
@@ -206,6 +218,13 @@ INSERT INTO campaign_executions VALUES (1, 1, 1);
 INSERT INTO call_attempts VALUES (1, 1, 1, 1, 1);
 INSERT INTO call_operations VALUES (1, 1);
 INSERT INTO call_events VALUES (1, 1);
+INSERT INTO call_initiation_reconciliations VALUES (1, 1, 'NOT_STARTED', true);
+INSERT INTO campaign_dispatch_reservations VALUES (1, 1, 1, 100, 'UGX', 'SETTLED');
+INSERT INTO voice_callback_bindings VALUES ('fixture', 'session-1', 1, 1);
+INSERT INTO voice_callback_receipts VALUES (1, 'fixture', 'session-1', 'event-1', 'processed');
+INSERT INTO voice_usage_quotes VALUES (1, 1, 1, 'fixture', 'session-1', 100, 'UGX', 'fixture-v1');
+INSERT INTO voice_usage_events VALUES (1, 1, 1, 'fixture', 'session-1', 'event-1', 1, 2, 100, 'UGX', 'fixture-v1', 10);
+INSERT INTO voice_usage_reversals VALUES (1, 1, 1, 3);
 INSERT INTO sms_fallback_operations VALUES (1, 1, 1, 1, 1);
 INSERT INTO audio_asset_usage VALUES (1, 1, 1, 1, 1);
 INSERT INTO widget(name) SELECT 'w' || g FROM generate_series(1, 250) g;
@@ -403,7 +422,7 @@ WRAPPER
   # The seeded database holds two data-volume fixtures and the application
   # integrity schema, so every restore must validate the synthetic tenant,
   # wallet and campaign relationships before reporting success.
-  case "$out" in *"23 table(s)"*) ok "restored instance reports all 23 seeded tables" ;; *) bad "unexpected table count in: $out" ;; esac
+  case "$out" in *"31 table(s)"*) ok "restored instance reports all 31 seeded tables" ;; *) bad "unexpected table count in: $out" ;; esac
   case "$out" in *"wallet projection, tenant ownership, campaign relationships"*) ok "application integrity checks ran" ;; *) bad "application integrity checks did not report success" ;; esac
   case "$out" in *"production untouched"*) ok "states production was untouched" ;; *) bad "missing safety statement" ;; esac
   [ "$(cat "$RESTORED_DATA_CHECK" 2>/dev/null)" = '250|40' ] \
