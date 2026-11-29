@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { messageFor, request, upload } from '../../../lib/api';
 import { EmptyState, SectionCard } from '../AppUI';
@@ -19,18 +19,35 @@ interface Voice {
   label: string;
   language: string;
 }
+interface VoiceInfo {
+  available: boolean;
+  storageAvailable: boolean;
+  voices: Voice[];
+}
 
-async function fetchLibrary(organizationId: string): Promise<{
-  assets: Asset[];
-  voiceInfo: { available: boolean; storageAvailable: boolean; voices: Voice[] };
-}> {
+// Mirrors the server contract in @truevine/audio. The API remains authoritative;
+// these checks give immediate, actionable feedback before a request is sent.
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
+const MAX_AUDIO_DURATION_MS = 5 * 60 * 1000;
+const MAX_TTS_CHARACTERS = 3000;
+const SUPPORTED_MIME_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav'];
+const PREFERRED_RECORDER_TYPES = [
+  'audio/webm;codecs=opus',
+  'audio/ogg;codecs=opus',
+  'audio/mp4',
+];
+
+async function fetchLibrary(organizationId: string): Promise<{ assets: Asset[]; voiceInfo: VoiceInfo }> {
   const [assets, voiceInfo] = await Promise.all([
     request<Asset[]>(`/organizations/${organizationId}/audio-assets`),
-    request<{ available: boolean; storageAvailable: boolean; voices: Voice[] }>(
-      `/organizations/${organizationId}/audio-assets/voices`,
-    ),
+    request<VoiceInfo>(`/organizations/${organizationId}/audio-assets/voices`),
   ]);
   return { assets, voiceInfo };
+}
+
+function formatDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
 export function AudioLibrary({
@@ -46,27 +63,100 @@ export function AudioLibrary({
   const [storageAvailable, setStorageAvailable] = useState(false);
   const [name, setName] = useState('');
   const [text, setText] = useState('');
+  const [language, setLanguage] = useState('');
   const [voice, setVoice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<'recording' | 'tts' | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [recording, setRecording] = useState(false);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+  const [recordedUrl, setRecordedUrlState] = useState<string | null>(null);
+  const [ttsPreview, setTtsPreview] = useState<{ id: string; name: string } | null>(null);
+  const [ttsAttemptFailed, setTtsAttemptFailed] = useState(false);
+
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
+  const timer = useRef<number | null>(null);
+  const keepRecording = useRef(false);
+  const recordingKey = useRef<string | null>(null);
+  const ttsKey = useRef<string | null>(null);
+  const recordedUrlRef = useRef<string | null>(null);
   const mounted = useRef(true);
+
+  const languages = useMemo(
+    () => [...new Set(voices.map((item) => item.language))].sort(),
+    [voices],
+  );
+  const filteredVoices = useMemo(
+    () => (language ? voices.filter((item) => item.language === language) : voices),
+    [voices, language],
+  );
+
+  function clearTimer(): void {
+    if (timer.current !== null) {
+      window.clearInterval(timer.current);
+      timer.current = null;
+    }
+  }
+
+  function setRecordedUrl(url: string | null): void {
+    if (recordedUrlRef.current === url) return;
+    if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
+    recordedUrlRef.current = url;
+    setRecordedUrlState(url);
+  }
+
+  function invalidateTtsRequest(): void {
+    ttsKey.current = null;
+    setTtsAttemptFailed(false);
+  }
+
+  function stopTracks(): void {
+    const instance = recorder.current;
+    instance?.stream.getTracks().forEach((track) => track.stop());
+  }
+
+  function releaseRecording(): void {
+    keepRecording.current = false;
+    clearTimer();
+    const instance = recorder.current;
+    if (instance) {
+      instance.onstop = null;
+      instance.onerror = null;
+      if (instance.state !== 'inactive') instance.stop();
+    }
+    stopTracks();
+    recorder.current = null;
+    chunks.current = [];
+    setRecordedUrl(null);
+    setRecordedBlob(null);
+    setRecording(false);
+    setElapsedMs(0);
+    recordingKey.current = null;
+  }
 
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      keepRecording.current = false;
+      if (timer.current !== null) window.clearInterval(timer.current);
+      timer.current = null;
       const instance = recorder.current;
       if (instance) {
-        // Leaving a workspace discards a recording; it must never auto-save on stop.
         instance.onstop = null;
+        instance.onerror = null;
         if (instance.state !== 'inactive') instance.stop();
         instance.stream.getTracks().forEach((track) => track.stop());
       }
+      recorder.current = null;
+      chunks.current = [];
+      if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
+      recordedUrlRef.current = null;
+      recordingKey.current = null;
     };
   }, []);
 
@@ -75,17 +165,20 @@ export function AudioLibrary({
     setError('');
     try {
       const { assets: items, voiceInfo } = await fetchLibrary(organizationId);
+      if (!mounted.current) return;
       setAssets(items);
       setVoices(voiceInfo.voices);
       setTtsAvailable(voiceInfo.available);
       setStorageAvailable(voiceInfo.storageAvailable);
-      if (!voice && voiceInfo.voices[0]) setVoice(voiceInfo.voices[0].id);
+      setLanguage((current) => current || voiceInfo.voices[0]?.language || '');
+      setVoice((current) => current || voiceInfo.voices[0]?.id || '');
     } catch (cause) {
-      setError(messageFor(cause));
+      if (mounted.current) setError(messageFor(cause));
     } finally {
-      setLoading(false);
+      if (mounted.current) setLoading(false);
     }
   }
+
   useEffect(() => {
     let active = true;
     void fetchLibrary(organizationId)
@@ -95,6 +188,7 @@ export function AudioLibrary({
         setVoices(voiceInfo.voices);
         setTtsAvailable(voiceInfo.available);
         setStorageAvailable(voiceInfo.storageAvailable);
+        setLanguage((current) => current || voiceInfo.voices[0]?.language || '');
         setVoice((current) => current || voiceInfo.voices[0]?.id || '');
       })
       .catch((cause: unknown) => {
@@ -109,7 +203,23 @@ export function AudioLibrary({
   }, [organizationId]);
 
   async function saveRecording(blob: Blob, suggestedName: string): Promise<void> {
+    const mimeType = blob.type.split(';', 1)[0]!.toLowerCase();
+    if (!SUPPORTED_MIME_TYPES.includes(mimeType)) {
+      setError('Choose a supported audio format: WebM, Ogg, MP4, MP3 or WAV.');
+      return;
+    }
+    if (blob.size === 0 || blob.size > MAX_AUDIO_BYTES) {
+      setError('Audio must be a non-empty file of 10 MiB or less.');
+      return;
+    }
+    if (elapsedMs > MAX_AUDIO_DURATION_MS) {
+      setError('Audio must be five minutes or shorter.');
+      return;
+    }
+
+    recordingKey.current ??= crypto.randomUUID();
     setBusy(true);
+    setBusyAction('recording');
     setError('');
     setNotice('');
     try {
@@ -117,78 +227,182 @@ export function AudioLibrary({
         `/organizations/${organizationId}/audio-assets/recordings`,
         blob,
         name.trim() || suggestedName,
-        crypto.randomUUID(),
+        recordingKey.current,
       );
+      if (!mounted.current) return;
       setNotice('Audio saved to this organization.');
       setName('');
+      recordingKey.current = null;
+      releaseRecording();
       await refresh();
     } catch (cause) {
-      setError(messageFor(cause));
+      if (mounted.current) setError(messageFor(cause));
     } finally {
-      setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
+  }
+
+  function discardRecording(): void {
+    releaseRecording();
+    setError('');
+    setNotice('Recording discarded. Nothing was saved.');
   }
 
   async function startRecording(): Promise<void> {
     setError('');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mounted.current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(
-        (type) => MediaRecorder.isTypeSupported(type),
+    setNotice('');
+    if (
+      typeof navigator.mediaDevices?.getUserMedia !== 'function' ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setError(
+        'This browser cannot record microphone audio. Use a current desktop or mobile browser, or choose an audio file instead.',
       );
-      const instance = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
-      chunks.current = [];
-      instance.ondataavailable = (event) => {
-        if (event.data.size) chunks.current.push(event.data);
-      };
-      instance.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const blob = new Blob(chunks.current, { type: instance.mimeType });
-        void saveRecording(blob, `Recording ${new Date().toISOString()}`);
-      };
-      recorder.current = instance;
-      instance.start();
-      setRecording(true);
+      return;
+    }
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       setError(
-        'Microphone access is unavailable. Allow microphone access or choose an audio file.',
+        'Microphone permission was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.',
       );
+      return;
     }
+    if (!mounted.current) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    const mimeType = PREFERRED_RECORDER_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
+    if (!mimeType) {
+      stream.getTracks().forEach((track) => track.stop());
+      setError(
+        'This browser cannot record a supported audio format. Use a browser that records WebM, Ogg or MP4 audio, or choose a supported audio file.',
+      );
+      return;
+    }
+
+    const instance = new MediaRecorder(stream, { mimeType });
+    chunks.current = [];
+    keepRecording.current = false;
+    recordingKey.current = crypto.randomUUID();
+    setRecordedBlob(null);
+    setRecordedUrl(null);
+
+    instance.ondataavailable = (event) => {
+      if (event.data.size) chunks.current.push(event.data);
+    };
+    instance.onerror = () => {
+      clearTimer();
+      stream.getTracks().forEach((track) => track.stop());
+      recorder.current = null;
+      if (!mounted.current) return;
+      setRecording(false);
+      setRecordedBlob(null);
+      setError('Recording was interrupted. Discard it and try again.');
+    };
+    instance.onstop = () => {
+      clearTimer();
+      stream.getTracks().forEach((track) => track.stop());
+      const keep = keepRecording.current;
+      keepRecording.current = false;
+      if (!mounted.current || !keep) return;
+      const blob = new Blob(chunks.current, { type: instance.mimeType });
+      chunks.current = [];
+      if (blob.size === 0) {
+        setError('No audio was captured. Record again.');
+        setRecording(false);
+        return;
+      }
+      if (blob.size > MAX_AUDIO_BYTES) {
+        setError('This recording exceeds the 10 MiB limit. Record a shorter clip.');
+        setRecording(false);
+        recordingKey.current = null;
+        return;
+      }
+      setRecordedBlob(blob);
+      setRecordedUrl(typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : null);
+      setRecording(false);
+    };
+
+    recorder.current = instance;
+    const startedAt = Date.now();
+    setElapsedMs(0);
+    clearTimer();
+    timer.current = window.setInterval(() => {
+      if (mounted.current) setElapsedMs(Date.now() - startedAt);
+    }, 250);
+    instance.start();
+    setRecording(true);
+  }
+
+  function stopRecording(): void {
+    const instance = recorder.current;
+    if (!instance || instance.state === 'inactive') return;
+    keepRecording.current = true;
+    instance.stop();
+  }
+
+  async function reRecord(): Promise<void> {
+    discardRecording();
+    await startRecording();
   }
 
   async function synthesize(): Promise<void> {
+    if (!name.trim() || !text.trim() || !voice) return;
+    ttsKey.current ??= crypto.randomUUID();
     setBusy(true);
+    setBusyAction('tts');
     setError('');
     setNotice('');
+    setTtsAttemptFailed(false);
     try {
-      await request(`/organizations/${organizationId}/audio-assets/tts`, {
-        method: 'POST',
-        headers: { 'idempotency-key': crypto.randomUUID() },
-        body: { name: name.trim(), text, voice },
-      });
+      const result = await request<{ id: string; name: string }>(
+        `/organizations/${organizationId}/audio-assets/tts`,
+        {
+          method: 'POST',
+          headers: { 'idempotency-key': ttsKey.current },
+          body: { name: name.trim(), text, voice },
+        },
+      );
+      if (!mounted.current) return;
       setNotice('Generated audio saved to this organization.');
+      setTtsPreview(result);
       setName('');
       setText('');
+      ttsKey.current = null;
       await refresh();
     } catch (cause) {
+      if (!mounted.current) return;
       setError(messageFor(cause));
+      setTtsAttemptFailed(true);
     } finally {
-      setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
     }
+  }
+
+  function startNewTtsRequest(): void {
+    ttsKey.current = null;
+    setTtsAttemptFailed(false);
+    setError('');
+    setNotice('Ready for a new generation request.');
   }
 
   async function play(asset: Asset): Promise<void> {
     setError('');
     try {
-      const result = await request<{ url: string }>(
-        `/organizations/${organizationId}/audio-assets/${asset.id}/playback-link`,
-        { method: 'POST', body: {} },
+      // The authorized content route is the single playback boundary and records
+      // usage once. Do not also request a playback link for the same play.
+      const audio = new Audio(
+        `/organizations/${organizationId}/audio-assets/${asset.id}/content`,
       );
-      const audio = new Audio(result.url);
       await audio.play();
     } catch (cause) {
       setError(messageFor(cause));
@@ -222,14 +436,14 @@ export function AudioLibrary({
         <>
           {!storageAvailable && (
             <p className="notice notice-info" role="status">
-              Audio storage is not configured for this environment. Recording, uploads and
-              generated audio are unavailable until an administrator configures secure storage.
-              Nothing on this page activates a paid provider.
+              Secure audio storage is not configured for this environment. Recording, uploads and
+              generated audio are unavailable until an administrator configures a private storage
+              backend. Nothing on this page activates a paid provider.
             </p>
           )}
           <SectionCard
             title="Record or upload"
-            description="Create an organization audio asset. Secure storage must be configured before recording is enabled."
+            description="Create an organization audio asset. Recordings stay private until you choose Save."
           >
             <div className="field">
               <label htmlFor="audio-asset-name">Asset name</label>
@@ -237,35 +451,68 @@ export function AudioLibrary({
                 id="audio-asset-name"
                 value={name}
                 maxLength={120}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  invalidateTtsRequest();
+                }}
                 disabled={busy || !storageAvailable}
               />
+              <span className="field-hint">Optional for a recording; a timestamped name is used if blank.</span>
             </div>
-            <div className="button-row">
-              {!recording ? (
+            <div className="audio-actions">
+              {!recording && !recordedBlob ? (
                 <button
                   type="button"
-                  disabled={busy || !storageAvailable || typeof MediaRecorder === 'undefined'}
+                  disabled={busy || !storageAvailable}
                   onClick={() => void startRecording()}
                 >
                   Start recording
                 </button>
+              ) : recording ? (
+                <>
+                  <button type="button" onClick={stopRecording}>
+                    Stop recording
+                  </button>
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    onClick={discardRecording}
+                  >
+                    Discard
+                  </button>
+                </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    recorder.current?.stop();
-                    setRecording(false);
-                  }}
-                >
-                  Stop and save recording
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void saveRecording(recordedBlob!, name.trim() || `Recording ${new Date().toISOString()}`)}
+                    disabled={busy || !recordedBlob}
+                  >
+                    Save recording
+                  </button>
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void reRecord()}
+                  >
+                    Re-record
+                  </button>
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    disabled={busy}
+                    onClick={discardRecording}
+                  >
+                    Discard
+                  </button>
+                </>
               )}
               <label className="file-picker">
                 <span>Or choose an audio file</span>
                 <input
                   type="file"
-                  accept="audio/*"
+                  accept={SUPPORTED_MIME_TYPES.join(',')}
                   disabled={busy || !storageAvailable}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -274,22 +521,35 @@ export function AudioLibrary({
                 />
               </label>
             </div>
-            {!storageAvailable && (
-              <p className="field-hint">
-                The recording and upload controls stay disabled because there is nowhere to store the
-                file yet.
+            {recording && (
+              <p className="recording-meter" role="status" aria-live="polite">
+                Recording… {formatDuration(elapsedMs)}. Maximum five minutes.
               </p>
             )}
-            {recording && <p role="status">Recording. Stop to upload and save.</p>}
+            {busyAction === 'recording' && (
+              <p role="status">Saving recording… Do not close this page.</p>
+            )}
+            {recordedUrl && (
+              <div className="audio-preview">
+                <p className="field-hint">Preview before saving:</p>
+                <audio controls preload="metadata" src={recordedUrl} aria-label="Recording preview" />
+              </div>
+            )}
+            <p className="field-hint">
+              Supported formats: WebM, Ogg, MP4, MP3 and WAV. Maximum 10 MiB and five minutes. The
+              server validates the file bytes and storage quota before saving.
+            </p>
           </SectionCard>
           <SectionCard
             title="Generate speech"
             description="Use the configured text-to-speech provider to create a reusable audio asset."
           >
             {!ttsAvailable ? (
-              <p className="notice notice-info">
-                Text to speech is not configured for this environment. No generated audio can be
-                created, and this page does not contact a provider.
+              <p className="notice notice-info" role="status">
+                Text to speech is not configured for this environment. Set{' '}
+                <code>AUDIO_TTS_REGION</code> and approved provider credentials on the server to
+                enable it. No generated audio can be created and this page does not contact a
+                provider.
               </p>
             ) : (
               <>
@@ -298,40 +558,113 @@ export function AudioLibrary({
                   <textarea
                     id="audio-tts-text"
                     value={text}
-                    maxLength={3000}
-                    onChange={(event) => setText(event.target.value)}
+                    maxLength={MAX_TTS_CHARACTERS}
+                    onChange={(event) => {
+                      setText(event.target.value);
+                      invalidateTtsRequest();
+                    }}
                     disabled={busy || !storageAvailable}
                   />
+                  <span className="field-hint" aria-live="polite">
+                    {text.length}/{MAX_TTS_CHARACTERS} characters
+                  </span>
                 </div>
+                {languages.length > 0 && (
+                  <div className="field">
+                    <label htmlFor="audio-tts-language">Language</label>
+                    <select
+                      id="audio-tts-language"
+                      value={language}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        setLanguage(next);
+                        setVoice(voices.find((item) => item.language === next)?.id ?? '');
+                        invalidateTtsRequest();
+                      }}
+                      disabled={busy || !storageAvailable}
+                    >
+                      {languages.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="field">
                   <label htmlFor="audio-tts-voice">Voice</label>
                   <select
                     id="audio-tts-voice"
                     value={voice}
-                    onChange={(event) => setVoice(event.target.value)}
+                    onChange={(event) => {
+                      setVoice(event.target.value);
+                      invalidateTtsRequest();
+                    }}
                     disabled={busy || !storageAvailable}
                   >
-                    {voices.map((item) => (
+                    {filteredVoices.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.label} · {item.language}
                       </option>
                     ))}
                   </select>
                 </div>
-                <button
-                  type="button"
-                  disabled={
-                    busy ||
-                    !storageAvailable ||
-                    !ttsAvailable ||
-                    !text.trim() ||
-                    !name.trim() ||
-                    !voice
-                  }
-                  onClick={() => void synthesize()}
-                >
-                  Generate and save
-                </button>
+                <div className="audio-actions">
+                  <button
+                    type="button"
+                    disabled={
+                      busy || !storageAvailable || !ttsAvailable || !text.trim() || !name.trim() || !voice
+                    }
+                    onClick={() => void synthesize()}
+                  >
+                    Generate and save
+                  </button>
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    disabled={busy || !text}
+                    onClick={() => {
+                      setText('');
+                      invalidateTtsRequest();
+                      setError('');
+                      setNotice('');
+                    }}
+                  >
+                    Clear text
+                  </button>
+                  {ttsAttemptFailed && (
+                    <>
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void synthesize()}
+                      >
+                        Retry same request
+                      </button>
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        disabled={busy}
+                        onClick={startNewTtsRequest}
+                      >
+                        Start new request
+                      </button>
+                    </>
+                  )}
+                </div>
+                {busyAction === 'tts' && <p role="status">Generating speech… Do not close this page.</p>}
+                {ttsPreview && (
+                  <div className="audio-preview">
+                    <p className="field-hint">Preview the generated audio:</p>
+                    <audio
+                      controls
+                      preload="none"
+                      src={`/organizations/${organizationId}/audio-assets/${ttsPreview.id}/content`}
+                      aria-label={`Generated audio preview: ${ttsPreview.name}`}
+                    />
+                  </div>
+                )}
               </>
             )}
           </SectionCard>

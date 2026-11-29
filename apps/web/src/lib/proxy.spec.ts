@@ -37,6 +37,7 @@ describe('proxy allowlist', () => {
       'POST /organizations/abc/audio-assets/recordings',
       'POST /organizations/abc/audio-assets/tts',
       'POST /organizations/abc/audio-assets/asset-id/playback-link',
+      'GET /organizations/abc/audio-assets/asset-id/content',
       'GET /organizations/abc/campaigns',
       'POST /organizations/abc/campaigns',
       'GET /organizations/abc/campaigns/campaign-id',
@@ -86,6 +87,7 @@ describe('proxy allowlist', () => {
       'DELETE /organizations/abc/audio-assets/asset-id',
       'PUT /organizations/abc/audio-assets/asset-id/playback-link',
       'POST /organizations/abc/audio-assets/asset-id/extra',
+      'POST /organizations/abc/audio-assets/asset-id/content',
       'GET /organizations/abc/members/def/permissions',
       // Campaign routing stays exact and method-qualified.
       'DELETE /organizations/abc/campaigns',

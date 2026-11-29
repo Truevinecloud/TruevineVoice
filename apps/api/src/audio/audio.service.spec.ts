@@ -119,6 +119,25 @@ describe('AudioService', () => {
     expect(store.beginOperation).not.toHaveBeenCalled();
   });
 
+  it('does not call a paid TTS provider again for a durably failed idempotency key', async () => {
+    store.beginOperation.mockResolvedValue({ state: 'FAILED' });
+    const service = new AudioService(store, objects, tts);
+
+    await expect(
+      service.synthesize({
+        organizationId: 'org',
+        actorUserId: 'user',
+        idempotencyKey: 'tts-0000002',
+        name: 'script',
+        text: 'Hello there',
+        voice: 'Joanna',
+      }),
+    ).rejects.toMatchObject({ code: 'audio_provider_unavailable' });
+
+    expect(tts.synthesize).not.toHaveBeenCalled();
+    expect(store.completeOperation).not.toHaveBeenCalled();
+  });
+
   it('reports provider availability without exposing configuration details', () => {
     expect(new AudioService(store, null, null).voices()).toEqual({
       available: false,
