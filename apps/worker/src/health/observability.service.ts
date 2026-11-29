@@ -120,6 +120,14 @@ export class ObservabilityService
               value: sample.waiting,
               status: sample.status,
             };
+            result['queue.active'] = {
+              value: sample.active,
+              status: sample.status,
+            };
+            result['queue.delayed'] = {
+              value: sample.delayed,
+              status: sample.status,
+            };
             result['queue.failed'] = {
               value: sample.failed,
               status: sample.status,

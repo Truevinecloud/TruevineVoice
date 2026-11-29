@@ -9,7 +9,7 @@ import {
 function firstEvaluation(result: {
   readonly evaluations: Readonly<AlertEvaluation[]>;
 }): AlertEvaluation {
-  const evaluation = firstEvaluation(result);
+  const evaluation = result.evaluations[0];
   if (!evaluation) throw new Error('Expected at least one alert evaluation');
   return evaluation;
 }
