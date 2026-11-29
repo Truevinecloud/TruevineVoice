@@ -8,12 +8,16 @@
  */
 
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { HealthReport } from '@truevine/shared';
 
 import { FakeAuditStore } from '../../test/fakes/auth.fakes.js';
 import { HealthService } from '../health/health.service.js';
+import {
+  VoiceProvidersService,
+  type VoiceProviderDiagnostic,
+} from '../voice-providers/voice-providers.service.js';
 
 import type {
   TechnicalAuditEventRecord,
@@ -35,6 +39,45 @@ class FakeTechnicalStore implements TechnicalStore {
     this.lastAudit = input;
     return this.events;
   }
+}
+
+/** Stored-fact provider diagnostics; no provider call is possible through it. */
+class FakeVoiceProvidersService {
+  diagnostics = vi.fn(async (): Promise<readonly VoiceProviderDiagnostic[] | null> => [
+    {
+      environment: 'SANDBOX',
+      configured: false,
+      enabled: false,
+      ready: false,
+      reasons: [{ code: 'NOT_CONFIGURED', message: 'Save the provider configuration first.' }],
+    },
+    {
+      environment: 'PRODUCTION',
+      configured: false,
+      enabled: false,
+      ready: false,
+      reasons: [{ code: 'NOT_CONFIGURED', message: 'Save the provider configuration first.' }],
+    },
+  ]);
+  readiness = vi.fn(async (environment: string) => ({
+    ready: false,
+    configured: false,
+    keyDecryptable: false,
+    verified: false,
+    verificationTimePresent: false,
+    voiceNumberValid: false,
+    enabled: false,
+    productionAuthorized: environment !== 'PRODUCTION',
+    emergencyStop: false,
+    reasons: [{ code: 'NOT_CONFIGURED' as const, message: 'Save the provider configuration first.' }],
+  }));
+  history = vi.fn(async () => []);
+  list = vi.fn(async () => []);
+  save = vi.fn(async () => undefined);
+  testConnection = vi.fn(async () => undefined);
+  activate = vi.fn(async () => undefined);
+  rotate = vi.fn(async () => undefined);
+  reencrypt = vi.fn(async () => undefined);
 }
 
 /** A health service whose probe outcome the test controls. */
@@ -74,14 +117,27 @@ function anAuditEvent(
   };
 }
 
+function fakeProviders(): VoiceProvidersService {
+  return new FakeVoiceProvidersService() as unknown as VoiceProvidersService;
+}
+
 function buildService(): {
   service: TechnicalService;
   store: FakeTechnicalStore;
   audit: FakeAuditStore;
+  providers: FakeVoiceProvidersService;
 } {
   const store = new FakeTechnicalStore();
   const audit = new FakeAuditStore();
-  return { service: new TechnicalService(aHealthService(), store, audit), store, audit };
+  const providers = new FakeVoiceProvidersService();
+  return {
+    service: new TechnicalService(
+      aHealthService(), store, audit, providers as unknown as VoiceProvidersService,
+    ),
+    store,
+    audit,
+    providers,
+  };
 }
 
 async function expectError(
@@ -108,7 +164,13 @@ describe('TechnicalService overview', () => {
 
     expect(result.application.status).toBe('ok');
     expect(result.application.dependencies.postgres?.status).toBe('up');
-    expect(result.subsystems.voiceProvider.status).toBe('not_integrated');
+    expect(result.subsystems.voiceProvider).toMatchObject({
+      status: 'not_ready',
+      configured: false,
+      enabled: false,
+      ready: false,
+      reasons: [expect.objectContaining({ code: 'NOT_CONFIGURED' })],
+    });
     expect(result.subsystems.queues.status).toBe('not_integrated');
     expect(result.subsystems.logStorage.status).toBe('not_configured');
     expect(result.notAvailable).toContain('log_storage');
@@ -117,21 +179,50 @@ describe('TechnicalService overview', () => {
     ]);
   });
 
-  it('does not claim an empty subsystem means "none exist"', async () => {
+  it('states that provider status is stored-fact only, not live availability', async () => {
     const { service } = buildService();
 
     const result = await service.overview(ACTOR);
 
-    // The detail string is the difference between "there are no providers" and
-    // "no provider integration is configured yet".
-    expect(result.subsystems.voiceProvider.detail).toMatch(/no voice provider integration/i);
+    expect(result.subsystems.voiceProvider.detail).toMatch(/no live provider call/i);
+    expect(result.subsystems.voiceProvider.environments).toHaveLength(2);
     expect(result.notAvailable).toContain('log_storage');
+  });
+
+  it('reports a ready environment from diagnostics without calling a provider', async () => {
+    const { service, providers } = buildService();
+    providers.diagnostics.mockResolvedValueOnce([{
+      environment: 'SANDBOX',
+      configured: true,
+      enabled: true,
+      ready: true,
+      reasons: [],
+    }]);
+
+    const result = await service.overview(ACTOR);
+
+    expect(result.subsystems.voiceProvider).toMatchObject({ status: 'ready', ready: true });
+    expect(result.subsystems.voiceProvider.detail).toMatch(/no live provider call/i);
+  });
+
+  it('reports unreadable provider facts as not ready with an explicit reason', async () => {
+    const { service, providers } = buildService();
+    providers.diagnostics.mockResolvedValueOnce(null);
+
+    const result = await service.overview(ACTOR);
+
+    expect(result.subsystems.voiceProvider.status).toBe('not_ready');
+    expect(result.subsystems.voiceProvider.reasons).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'PROVIDER_STATUS_UNAVAILABLE' }),
+      ]),
+    );
   });
 
   it('surfaces a degraded application without failing the request', async () => {
     const store = new FakeTechnicalStore();
     const audit = new FakeAuditStore();
-    const service = new TechnicalService(aHealthService('degraded'), store, audit);
+    const service = new TechnicalService(aHealthService('degraded'), store, audit, fakeProviders());
 
     const result = await service.overview(ACTOR);
 
@@ -143,14 +234,21 @@ describe('TechnicalService overview', () => {
 });
 
 describe('TechnicalService providers and queues', () => {
-  it('names Africa\u2019s Talking as declared but not integrated', async () => {
+  it('reports Africa’s Talking readiness from stored facts', async () => {
     const { service, audit } = buildService();
 
     const result = await service.providers(ACTOR);
 
     expect(result.providers).toEqual([
-      expect.objectContaining({ name: 'africas_talking_voice', status: 'not_integrated' }),
+      expect.objectContaining({
+        name: 'africas_talking_voice',
+        status: 'not_ready',
+        environments: expect.arrayContaining([
+          expect.objectContaining({ environment: 'SANDBOX', ready: false }),
+        ]),
+      }),
     ]);
+    expect(result.providers[0]?.detail).toMatch(/no live provider call/i);
     expect(audit.identityEvents.map((event) => event.action)).toEqual([
       'platform.technical.providers_viewed',
     ]);
@@ -324,7 +422,7 @@ describe('TechnicalService audit trail', () => {
         error: { code: 'audit_cursor_not_found', message: 'gone' },
       });
     };
-    const service = new TechnicalService(aHealthService(), store, new FakeAuditStore());
+    const service = new TechnicalService(aHealthService(), store, new FakeAuditStore(), fakeProviders());
 
     await expectError(
       service.auditTrail(ACTOR, { cursor: 'identity:10000000-0000-4000-8000-000000000001' }),
@@ -342,7 +440,7 @@ describe('TechnicalService audit is fail-closed', () => {
     audit.recordIdentity = async () => {
       throw new Error('audit unavailable');
     };
-    const service = new TechnicalService(aHealthService(), store, audit);
+    const service = new TechnicalService(aHealthService(), store, audit, fakeProviders());
 
     await expect(service.auditTrail(ACTOR, {})).rejects.toThrow('audit unavailable');
   });
@@ -350,7 +448,7 @@ describe('TechnicalService audit is fail-closed', () => {
   it('refuses to write credential-shaped metadata', async () => {
     const store = new FakeTechnicalStore();
     const audit = new FakeAuditStore();
-    const service = new TechnicalService(aHealthService(), store, audit);
+    const service = new TechnicalService(aHealthService(), store, audit, fakeProviders());
     // The service only ever builds its own metadata, so this asserts the guard
     // is wired rather than reachable from a caller - by driving the private
     // path through a subclass that overrides the action metadata.

@@ -722,13 +722,17 @@ hard-pins the vulnerable `1.9.0`.
 
 Not implemented in this step, by design:
 
-- **Product functionality:** Contacts, Campaigns, Wallet, Billing, Voice,
-  SMS, WhatsApp, RBAC, authentication, admin functionality.
-- **Africa's Talking adapter:** will be the first Voice provider, behind the
-  `@truevine/telephony` interface. Not started. The `VoicePort` interface and a
-  deterministic fake adapter exist; the Africa's Talking adapter, the webhook
-  endpoint and callback signature verification are deferred. See
-  [ADR 0017](./docs/adr/0017-provider-neutral-telephony-port-and-call-domain.md).
+- **Product functionality:** Contacts, Campaigns, Wallet, Billing, SMS, WhatsApp
+  and live Voice call dispatch remain outside this change. Platform Owner
+  voice-provider governance is implemented; it does not enable live calls.
+- **Africa's Talking adapter:** the provider-neutral `VoicePort`, a deterministic
+  fake adapter, the Africa's Talking REST call adapter, callback receipt ingestion
+  and encrypted platform credential configuration all exist behind interfaces.
+  Runtime dispatch from stored configuration is opt-in and off by default, and
+  live calls, provider activation and billing remain separately authorized. See
+  [ADR 0017](./docs/adr/0017-provider-neutral-telephony-port-and-call-domain.md),
+  [ADR 0029](./docs/adr/0029-voice-provider-activation-governance.md) and
+  [ADR 0030](./docs/adr/0030-voice-provider-credential-lifecycle.md).
 - **Call persistence and durable idempotency:** the pure `Call` entity and its
   state machine exist in `@truevine/domain`, but no `Call` database model,
   worker dispatch or idempotency-key uniqueness/replay does. Those belong to a

@@ -1,5 +1,5 @@
-import { FakeVoiceAdapter } from '@truevine/telephony';
 import { Test } from '@nestjs/testing';
+import { FakeVoiceAdapter, VOICE_CREDENTIAL_KEY } from '@truevine/telephony';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
@@ -11,6 +11,12 @@ import { QueueMetricsService } from './health/queue-metrics.service.js';
 import { WorkerReadinessService } from './health/worker-readiness.service.js';
 import { DISPATCH_COST_POLICY, type DispatchCostPolicy } from './reliability/dispatch-cost-policy.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
+import {
+  VOICE_EMERGENCY_STOP,
+  VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
+  VOICE_RUNTIME_CONFIG_ENABLED,
+  VOICE_RUNTIME_ENVIRONMENT,
+} from './voice-providers/voice-runtime.tokens.js';
 
 const bullmq = vi.hoisted(() => ({
   queues: [] as string[],
@@ -47,6 +53,11 @@ describe('AppModule fail-closed registration', () => {
     vi.stubEnv('AT_VOICE_PROVIDER', '');
     vi.stubEnv('VOICE_CALLBACK_DATABASE_URL', '');
     vi.stubEnv('VOICE_USAGE_BILLING_AUTHORIZED', '');
+    vi.stubEnv('VOICE_RUNTIME_CONFIG_ENABLED', '');
+    vi.stubEnv('VOICE_PROVIDER_ENVIRONMENT', '');
+    vi.stubEnv('VOICE_PRODUCTION_ACTIVATION_AUTHORIZED', '');
+    vi.stubEnv('VOICE_EMERGENCY_STOP', '');
+    vi.stubEnv('VOICE_CREDENTIAL_ENCRYPTION_KEY', '');
   });
 
   afterEach(() => {
@@ -89,6 +100,11 @@ describe('AppModule fail-closed registration', () => {
     expect(app.get(CALLBACK_SETTLEMENT, { strict: false })).toBeUndefined();
     expect(app.get(CALLBACK_JOB_RUNNER, { strict: false })).toBeUndefined();
     expect(app.get(CALLBACK_SOURCE, { strict: false })).toBe('fake');
+    expect(app.get(VOICE_RUNTIME_CONFIG_ENABLED, { strict: false })).toBe(false);
+    expect(app.get(VOICE_RUNTIME_ENVIRONMENT, { strict: false })).toBe('SANDBOX');
+    expect(app.get(VOICE_PRODUCTION_ACTIVATION_AUTHORIZED, { strict: false })).toBe(false);
+    expect(app.get(VOICE_EMERGENCY_STOP, { strict: false })).toBe(false);
+    expect(app.get(VOICE_CREDENTIAL_KEY, { strict: false })).toBeNull();
 
     const policy = app.get<DispatchCostPolicy>(DISPATCH_COST_POLICY, { strict: false });
     await expect(
@@ -136,5 +152,47 @@ describe('AppModule fail-closed registration', () => {
     await expect(builder.compile()).rejects.toThrow(
       'AT_VOICE_PROVIDER=true requires AT_USERNAME, AT_API_KEY, AT_VOICE_NUMBER and AT_ENVIRONMENT.',
     );
+  });
+
+  it('does not crash boot when the stored-configuration key is malformed but the gate is off', async () => {
+    vi.stubEnv('VOICE_CREDENTIAL_ENCRYPTION_KEY', 'definitely-not-a-32-byte-key');
+
+    const database = {
+      $queryRaw: vi.fn(async () => []),
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(database)),
+      $disconnect: vi.fn(async () => undefined),
+    };
+    const redis = {
+      ping: vi.fn(async () => 'PONG'),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    };
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DATABASE_CLIENT)
+      .useValue(database)
+      .overrideProvider(REDIS_CLIENT)
+      .useValue(redis)
+      .overrideProvider(WorkerReadinessService)
+      .useValue({ onApplicationBootstrap: vi.fn(), onModuleDestroy: vi.fn() })
+      .overrideProvider(QueueMetricsService)
+      .useValue({ initialize: vi.fn(async () => undefined), collect: vi.fn(async () => []) })
+      .overrideProvider(CampaignCallInitiationService)
+      .useValue({ initiate: vi.fn(async () => ({ status: 'initiated' })) })
+      .compile();
+
+    const app = testingModule;
+    await app.init();
+
+    expect(app.get(VOICE_CREDENTIAL_KEY, { strict: false })).toBeNull();
+    expect(app.get(VOICE_RUNTIME_CONFIG_ENABLED, { strict: false })).toBe(false);
+    expect(app.get(VOICE_PORT, { strict: false })).toBeInstanceOf(FakeVoiceAdapter);
+    expect(database.$queryRaw).not.toHaveBeenCalled();
+    expect(bullmq.workers).toEqual([]);
+
+    await app.close();
+    expect(redis.disconnect).toHaveBeenCalledTimes(1);
+    expect(database.$disconnect).toHaveBeenCalledTimes(1);
   });
 });

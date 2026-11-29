@@ -1,10 +1,13 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { VOICE_CREDENTIAL_KEY } from '@truevine/telephony';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
 import {
   VoiceProvidersService,
-  VOICE_KEY,
+  VOICE_CREDENTIAL_KEY_PREVIOUS,
+  VOICE_EMERGENCY_STOP,
+  VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
 } from './voice-providers/voice-providers.service.js';
 import { SMS_PORT } from './sms/sms-tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
@@ -18,6 +21,9 @@ const MANAGED_ENV = [
   'EMAIL_TRANSPORT',
   'AT_CALLBACK_API_KEY',
   'VOICE_CREDENTIAL_ENCRYPTION_KEY',
+  'VOICE_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS',
+  'VOICE_PRODUCTION_ACTIVATION_AUTHORIZED',
+  'VOICE_EMERGENCY_STOP',
   'W504_SMS_FALLBACK_ENABLED',
   'W504_SMS_BILLING_AUTHORIZED',
   'W502_SYNTHETIC_PAYMENTS_ENABLED',
@@ -79,7 +85,10 @@ describe('API startup with all commercial providers disabled', () => {
 
       await moduleRef.init();
 
-      expect(moduleRef.get<Buffer | null>(VOICE_KEY, { strict: false })).toBeNull();
+      expect(moduleRef.get<Buffer | null>(VOICE_CREDENTIAL_KEY, { strict: false })).toBeNull();
+      expect(moduleRef.get<Buffer | null>(VOICE_CREDENTIAL_KEY_PREVIOUS, { strict: false })).toBeNull();
+      expect(moduleRef.get<boolean>(VOICE_PRODUCTION_ACTIVATION_AUTHORIZED, { strict: false })).toBe(false);
+      expect(moduleRef.get<boolean>(VOICE_EMERGENCY_STOP, { strict: false })).toBe(false);
       expect(moduleRef.get<string | null>('AT_CALLBACK_API_KEY', { strict: false })).toBeNull();
       expect(moduleRef.get(VoiceProvidersService, { strict: false })).toBeInstanceOf(
         VoiceProvidersService,

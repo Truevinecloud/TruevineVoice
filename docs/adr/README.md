@@ -26,7 +26,9 @@ Naming: `NNNN-short-kebab-title.md`, numbered sequentially and never reused.
 | [0024](./0024-payment-provider-credential-configuration.md)       | Payment-provider credential configuration            | Proposed; production approval withheld                    |
 | [0026](./0026-fail-closed-worker-commercial-registration.md)      | Fail-closed worker commercial registration           | Accepted for implementation; production activation approval withheld |
 | [0027](./0027-fail-closed-api-provider-wiring.md)                 | Fail-closed API provider wiring                      | Accepted for implementation; provider activation withheld |
-| [0028](./0028-admin-voice-provider-configuration.md)              | Narrow Admin access to voice-provider configuration  | Accepted for implementation; activation withheld           |
+| [0028](./0028-admin-voice-provider-configuration.md)              | Narrow Admin access to voice-provider configuration  | Accepted; activation later governed by [0029](./0029-voice-provider-activation-governance.md) |
+| [0029](./0029-voice-provider-activation-governance.md)            | Platform Owner voice-provider activation governance  | Accepted for implementation; production gate opt-in         |
+| [0030](./0030-voice-provider-credential-lifecycle.md)             | Voice credential rotation and re-encryption lifecycle | Accepted for implementation                                |
 
 ## When to write an ADR
 

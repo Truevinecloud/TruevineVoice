@@ -1,16 +1,45 @@
-import { AfricaTalkingVoiceAdapter, CALLBACK_SOURCES, FakeVoiceAdapter } from '@truevine/telephony';
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import {
+  AfricaTalkingVoiceAdapter,
+  CALLBACK_SOURCES,
+  FakeVoiceAdapter,
+  type VoicePort,
+} from '@truevine/telephony';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   FailClosedDispatchCostPolicy,
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
+import { VoiceRuntimeModule } from '../voice-providers/voice-runtime.module.js';
+import { VoiceRuntimeService } from '../voice-providers/voice-runtime.service.js';
+import { VOICE_RUNTIME_CONFIG_ENABLED } from '../voice-providers/voice-runtime.tokens.js';
 import {
+  CampaignExecutionModule,
   loadCallbackSource,
   loadDispatchCostPolicy,
   loadExecutionMode,
+  loadRuntimeCallbackSource,
   loadVoiceAdapter,
+  loadVoicePort,
 } from './campaign-execution.module.js';
+import { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
+
+interface FactoryProvider {
+  readonly provide?: unknown;
+  readonly inject?: readonly unknown[];
+  readonly useFactory?: (...args: unknown[]) => unknown;
+}
+
+function providerOf(token: unknown): FactoryProvider {
+  const providers = Reflect.getMetadata(
+    MODULE_METADATA.PROVIDERS,
+    CampaignExecutionModule,
+  ) as readonly FactoryProvider[] | undefined;
+  const provider = providers?.find((entry) => entry.provide === token);
+  if (!provider?.useFactory) throw new Error(`Missing factory provider for ${String(token)}`);
+  return provider;
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -87,5 +116,88 @@ describe('voice adapter selection', () => {
 
   it('constructs the provider adapter only with a complete credential set', () => {
     expect(loadVoiceAdapter(completeProviderEnv)).toBeInstanceOf(AfricaTalkingVoiceAdapter);
+  });
+});
+
+describe('stored-config runtime integration', () => {
+  function runtimeWith(adapter: VoicePort) {
+    const requireAdapter = vi.fn(async () => adapter);
+    return { runtime: { requireAdapter } as unknown as VoiceRuntimeService, requireAdapter };
+  }
+
+  function sentinelAdapter(): VoicePort {
+    return {
+      initiateCall: vi.fn(async () => ({ callId: 'call', state: 'DIALING', replayed: false })),
+      hangUp: vi.fn(async () => ({ callId: 'call', state: 'COMPLETED' })),
+      fetchCallStatus: vi.fn(async () => ({ callId: 'call', state: 'DIALING' })),
+    } as unknown as VoicePort;
+  }
+
+  it('uses the runtime adapter and Africa\u2019s Talking callback source when enabled', async () => {
+    const adapter = sentinelAdapter();
+    const { runtime, requireAdapter } = runtimeWith(adapter);
+
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      CampaignExecutionModule,
+    ) as readonly unknown[];
+    expect(imports).toContain(VoiceRuntimeModule);
+
+    const voiceProvider = providerOf(VOICE_PORT);
+    expect(voiceProvider.inject).toEqual([VOICE_RUNTIME_CONFIG_ENABLED, VoiceRuntimeService]);
+    expect(await voiceProvider.useFactory?.(true, runtime)).toBe(adapter);
+    expect(requireAdapter).toHaveBeenCalledTimes(1);
+
+    const callbackProvider = providerOf(CALLBACK_SOURCE);
+    expect(callbackProvider.inject).toEqual([VOICE_RUNTIME_CONFIG_ENABLED]);
+    expect(callbackProvider.useFactory?.(true)).toBe(CALLBACK_SOURCES.africasTalking);
+  });
+
+  it('preserves the legacy fake and AT_* selection when the runtime gate is off', async () => {
+    const { runtime, requireAdapter } = runtimeWith(sentinelAdapter());
+    const voiceProvider = providerOf(VOICE_PORT);
+    const callbackProvider = providerOf(CALLBACK_SOURCE);
+
+    expect(await voiceProvider.useFactory?.(false, runtime, {})).toBeInstanceOf(FakeVoiceAdapter);
+    expect(
+      await voiceProvider.useFactory?.(false, runtime, {
+        AT_VOICE_PROVIDER: 'true',
+        AT_USERNAME: 'synthetic-user',
+        AT_API_KEY: 'synthetic-key',
+        AT_VOICE_NUMBER: '+256700000000',
+        AT_ENVIRONMENT: 'SANDBOX',
+      }),
+    ).toBeInstanceOf(AfricaTalkingVoiceAdapter);
+    expect(requireAdapter).not.toHaveBeenCalled();
+
+    expect(callbackProvider.useFactory?.(false, {})).toBe(CALLBACK_SOURCES.fake);
+    expect(callbackProvider.useFactory?.(false, { AT_VOICE_PROVIDER: 'true' })).toBe(
+      CALLBACK_SOURCES.africasTalking,
+    );
+    expect(loadRuntimeCallbackSource(false, {})).toBe(CALLBACK_SOURCES.fake);
+    expect(loadRuntimeCallbackSource(false, { AT_VOICE_PROVIDER: 'true' })).toBe(
+      CALLBACK_SOURCES.africasTalking,
+    );
+  });
+
+  it('returns the runtime adapter unwrapped, with no automatic retry wrapper', async () => {
+    const adapter = sentinelAdapter();
+    const { runtime } = runtimeWith(adapter);
+    const voiceProvider = providerOf(VOICE_PORT);
+
+    expect(await loadVoicePort(true, runtime, {})).toBe(adapter);
+    expect(await voiceProvider.useFactory?.(true, runtime)).toBe(adapter);
+  });
+
+  it('keeps production execution hard-disabled even when runtime is ready', () => {
+    expect(
+      loadExecutionMode({
+        NODE_ENV: 'production',
+        CAMPAIGN_EXECUTION_MODE: 'local',
+        VOICE_RUNTIME_CONFIG_ENABLED: 'true',
+        VOICE_PROVIDER_ENVIRONMENT: 'PRODUCTION',
+        VOICE_PRODUCTION_ACTIVATION_AUTHORIZED: 'true',
+      }),
+    ).toBe('disabled');
   });
 });
