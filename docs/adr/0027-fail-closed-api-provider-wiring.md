@@ -36,7 +36,9 @@ All registered paths are fail-closed:
   outside production with an explicit opt-in; production remains unavailable even
   if the opt-in flag is present.
 - Metrics remain a read-only platform-operations endpoint behind the existing
-  session and platform guards. The admin proxy allowlist is unchanged.
+  session and platform guards. The admin proxy allowlist is unchanged by this
+  ADR; ADR 0028 later allows only the Voice Providers list, save, and connection
+  routes.
 
 No provider is activated by this decision, and no production secret, account, or
 configuration value is introduced.

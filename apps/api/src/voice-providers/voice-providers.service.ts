@@ -147,14 +147,19 @@ export class VoiceProvidersService {
       target.searchParams.set('username', current.username);
       const response = await this.request(target, {
         method: 'GET',
-        headers: { accept: 'application/json', apikey: decryptKey(key, environment, current.ciphertext) },
+        headers: { accept: 'application/json', apiKey: decryptKey(key, environment, current.ciphertext) },
         redirect: 'error',
         signal: AbortSignal.timeout(5_000),
       });
       if (response.status === 401 || response.status === 403) result = 'rejected';
       if (response.status === 200) {
-        const data = (await response.json()) as { UserData?: { balance?: unknown } };
-        if (typeof data?.UserData?.balance === 'string') result = 'verified';
+        const data = (await response.json()) as {
+          userData?: { balance?: unknown };
+          UserData?: { balance?: unknown };
+        };
+        // Africa's Talking documents `userData`; earlier fixtures used `UserData`.
+        const balance = data?.userData?.balance ?? data?.UserData?.balance;
+        if (typeof balance === 'string') result = 'verified';
       } else {
         await response.body?.cancel();
       }
