@@ -138,23 +138,20 @@ export class PrismaAudioStore implements AudioStore {
           throw audioOperationConflict();
         }
 
-        // Metadata and bytes must become visible together. PostgreSQL stores the
-        // blob in this transaction; S3 has already written the object before this
-        // call and is compensated by the service if it fails.
+        // Validate the durable bytes before creating their metadata row. S3 has
+        // already written the object before this call and is compensated by the
+        // service if metadata cannot commit.
         if (input.storageBackend === 'POSTGRESQL') {
           if (!bytes) throw audioProviderUnavailable();
           if (this.sha256(bytes.body) !== input.checksumSha256) {
             throw invalidAudio('Audio checksum mismatch.');
           }
-          await this.postgres.putObjectInTransaction(tx, {
-            key: input.storageKey,
-            body: bytes.body,
-            contentType: bytes.contentType,
-          });
         } else if (bytes) {
           throw audioProviderUnavailable();
         }
 
+        // The asset row satisfies the blob's tenant-scoped foreign key. Nothing
+        // is visible outside this transaction until the blob is also committed.
         const asset = await tx.audioAsset.create({
           data: {
             organizationId: input.organizationId,
@@ -173,6 +170,14 @@ export class PrismaAudioStore implements AudioStore {
             storageBackend: input.storageBackend,
           },
         });
+
+        if (bytes) {
+          await this.postgres.putObjectInTransaction(tx, {
+            key: input.storageKey,
+            body: bytes.body,
+            contentType: bytes.contentType,
+          });
+        }
         await tx.audioAssetUsage.create({
           data: {
             organizationId: input.organizationId,

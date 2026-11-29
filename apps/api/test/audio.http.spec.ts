@@ -150,7 +150,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
       ...Object.values(objects),
       tts.listVoices,
       tts.synthesize,
-    ])
+    ].filter((value) => typeof value === 'function'))
       expect(operation).not.toHaveBeenCalled();
   }
   const routes = [

@@ -193,10 +193,6 @@ export function audioProviderUnavailable(): AuthError {
   );
 }
 
-export function audioQuotaExceeded(message: string): AuthError {
-  return new AuthError('audio_quota_exceeded', message, 413);
-}
-
 export function assignmentFailed(): AuthError {
   return new AuthError('assignment_failed', 'Failed to assign the role.', 400);
 }

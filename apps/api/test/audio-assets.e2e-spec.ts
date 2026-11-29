@@ -192,6 +192,8 @@ describe('audio PostgreSQL constraints', () => {
     const store = new PrismaAudioStore(database, new PostgresqlAudioStorage(database, quota));
     const operationKey = `quota-${run}`;
     const assetId = randomUUID();
+    const bytes = Uint8Array.from([1, 2, 3, 4]);
+    const checksum = createHash('sha256').update(bytes).digest('hex');
     await database.organizationAudioQuota.create({
       data: { organizationId: organizationB, maxSingleFileBytes: 2n },
     });
@@ -215,8 +217,8 @@ describe('audio PostgreSQL constraints', () => {
           source: 'RECORDING',
           mimeType: 'audio/wav',
           storageKey: `${organizationB}/audio/${assetId}.wav`,
-          checksumSha256: 'c'.repeat(64),
-          byteSize: 4,
+          checksumSha256: checksum,
+          byteSize: bytes.byteLength,
           durationMs: null,
           ttsProvider: null,
           ttsVoice: null,
@@ -225,7 +227,7 @@ describe('audio PostgreSQL constraints', () => {
           requestFingerprint: 'b'.repeat(64),
           storageBackend: 'POSTGRESQL',
         },
-        { body: Uint8Array.from([1, 2, 3, 4]), contentType: 'audio/wav' },
+        { body: bytes, contentType: 'audio/wav' },
       ),
     ).rejects.toMatchObject({ code: 'audio_quota_exceeded', status: 413 });
 
