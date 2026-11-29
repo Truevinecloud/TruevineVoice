@@ -31,6 +31,7 @@ import {
   invalidCredentials,
   isSafeAuditMetadata,
   passwordTooWeak,
+  sessionInvalid,
 } from '@truevine/auth';
 import { checkPassword, hashPassword, verifyPassword } from '@truevine/auth/passwords';
 import { passwordResetMessage, type EmailSender } from '@truevine/messaging';
@@ -354,6 +355,10 @@ export class AuthService {
   /** Records acceptance of the current terms version. */
   async acceptTerms(userId: string, termsVersion: string, ipPrefix: string | null): Promise<void> {
     return this.transactions.run(async (stores) => {
+      await stores.lockUser(userId);
+      const user = await stores.auth.findUserById(userId);
+      if (user?.status !== 'ACTIVE') throw sessionInvalid('session_revoked');
+
       const scoped = new AuthService(
         stores.auth,
         stores.audit,
