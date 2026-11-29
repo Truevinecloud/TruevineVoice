@@ -62,8 +62,8 @@ describe('isolated restore integration workflow', () => {
       'for command in verify-restore verify-volume; do run_case "$command" failure',
     );
     expect(script).toContain('TABLE DATA public ');
-    expect(script).toContain('= 60 ]');
-    expect(script).toContain('archive declares 30 public table(s)');
+    expect(script).toContain('= 74 ]');
+    expect(script).toContain('archive declares 37 public table(s)');
     expect(script).toContain('--exclude-schema=failure_fixture');
     expect(script).toContain('schema "failure_fixture" does not exist');
     expect(script).toContain('[ "$rc" = 1 ]');
