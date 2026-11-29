@@ -51,6 +51,11 @@ SELECT 'I|campaign_status|' || status || '|' || count(*)
   FROM campaigns GROUP BY status ORDER BY status;
 SELECT 'I|reservation_state|' || state || '|' || count(*)
   FROM campaign_dispatch_reservations GROUP BY state ORDER BY state;
+SELECT 'I|public_index_count|' || count(*) FROM pg_index i
+  JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+  WHERE n.nspname = 'public';
+SELECT 'I|public_foreign_key_count|' || count(*) FROM pg_constraint
+  WHERE connamespace = 'public'::regnamespace AND contype = 'f';
 
 -- Billing integrity follows the immutable usage/ledger relationships in the
 -- deployed schema. Amounts are compared as PostgreSQL BIGINT values.

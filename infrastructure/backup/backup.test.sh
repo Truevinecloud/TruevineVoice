@@ -424,6 +424,9 @@ WRAPPER
   # wallet and campaign relationships before reporting success.
   case "$out" in *"31 table(s)"*) ok "restored instance reports all 31 seeded tables" ;; *) bad "unexpected table count in: $out" ;; esac
   case "$out" in *"wallet projection, tenant ownership, campaign relationships"*) ok "application integrity checks ran" ;; *) bad "application integrity checks did not report success" ;; esac
+  case "$out" in *"restore evidence: R|voice_usage_events|1"*) ok "sanitized usage counts were retained" ;; *) bad "missing aggregate restore evidence" ;; esac
+  case "$out" in *"restore evidence: W|migration_history|"*) ok "migration history digest was retained" ;; *) bad "missing migration history evidence" ;; esac
+  case "$out" in *"restore evidence: X|invalid_public_index|0"*) ok "index validity evidence was retained" ;; *) bad "missing index validity evidence" ;; esac
   case "$out" in *"production untouched"*) ok "states production was untouched" ;; *) bad "missing safety statement" ;; esac
   [ "$(cat "$RESTORED_DATA_CHECK" 2>/dev/null)" = '250|40' ] \
     && ok "restored synthetic database contains all 250 widgets and 40 gadgets" \

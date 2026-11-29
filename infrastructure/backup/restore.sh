@@ -386,6 +386,14 @@ integrity_findings=$(awk -F'|' '($1 == "TI" || $1 == "X") && ($NF + 0) > 0 { pri
 if [ -n "$integrity_findings" ]; then
   die "$EXIT_VERIFY" "application integrity validation failed (${integrity_findings})"
 fi
+# Preserve only privacy-safe aggregate evidence. The SQL also emits detailed
+# FK definitions for internal verifier fingerprints; those are not copied to
+# CI/terminal logs. This allow-list contains only counts, states, and digests.
+while IFS= read -r evidence_line; do
+  case "$evidence_line" in
+    R\|*|W\|*|I\|*|X\|*|TI\|*) log "restore evidence: $evidence_line" ;;
+  esac
+done < "$integrity_output"
 integrity_end=$(date +%s)
 integrity_seconds=$((integrity_end - integrity_start))
 log "integrity validation duration: ${integrity_seconds}s"
