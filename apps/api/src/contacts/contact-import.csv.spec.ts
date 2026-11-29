@@ -28,4 +28,21 @@ describe('contact CSV import', () => {
     expect(parsed.rows[1]?.rejectionCode).toBe('duplicate_phone_in_batch');
     expect(() => parseContactImportBatch('phone,name\n0772123456,"Ada', {})).toThrow();
   });
+
+  it('accepts a quoted Excel header with a UTF-8 BOM', () => {
+    const batch = parseContactImportBatch('\uFEFF"phone","name"\r\n0772123456,Ada', {});
+    expect(batch.rows[0]).toMatchObject({ phoneE164: '+256772123456', name: 'Ada' });
+  });
+
+  it('skips invalid rows when deduplicating and preserves opt-outs on valid duplicates', () => {
+    const batch = parseContactImportBatch(
+      'phone,name,email,consent\n0772123456,Invalid,bad-email,\n+256772123456,First,first@example.invalid,\n0772123456,Later,,opted_out',
+      {},
+    );
+    expect(batch.rows).toMatchObject([
+      { rejectionCode: 'invalid_email' },
+      { name: 'First', applySuppression: true },
+      { rejectionCode: 'duplicate_phone_in_batch' },
+    ]);
+  });
 });

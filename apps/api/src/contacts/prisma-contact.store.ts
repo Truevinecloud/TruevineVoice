@@ -34,6 +34,7 @@ type Row = {
   updatedAt: Date;
   groupLinks: { group: ContactGroupRecord }[];
 };
+const IMPORT_BATCH_ATTEMPTS = 3;
 const view = (row: Row): ContactRecord => ({
   organizationId: row.organizationId,
   id: row.id,
@@ -575,7 +576,9 @@ export class PrismaContactStore implements ContactStore {
     return row ? importView(row) : undefined;
   }
   async processImportBatch(i: ProcessImportBatchInput) {
-    return this.prisma.$transaction(
+    // SERIALIZABLE replay conflicts are rolled back. Retry the whole idempotent
+    // transaction so the batch uniqueness check can return the committed report.
+    const run = () => this.prisma.$transaction(
       async (tx) => {
         await authorizeTenantWrite(tx, i.organizationId, i.actorUserId, 'contact:import');
         const imp = await tx.contactImport.findUnique({
@@ -819,6 +822,17 @@ export class PrismaContactStore implements ContactStore {
       },
       { isolationLevel: 'Serializable' },
     );
+    let attempt = 0;
+    while (attempt < IMPORT_BATCH_ATTEMPTS) {
+      attempt++;
+      try {
+        return await run();
+      } catch (error) {
+        if ((error as { code?: string }).code !== 'P2034' || attempt === IMPORT_BATCH_ATTEMPTS)
+          throw error;
+      }
+    }
+    throw new Error('import_batch_retry_exhausted');
   }
   async completeImport(i: { organizationId: string; actorUserId: string; importId: string }) {
     return this.prisma.$transaction(async (tx) => {
