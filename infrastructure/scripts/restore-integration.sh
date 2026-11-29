@@ -102,19 +102,26 @@ docker exec -i "$fixture" psql -v ON_ERROR_STOP=1 -U truevine -d truevine_voice 
 CREATE TYPE public.fixture_state AS ENUM ('ready', 'done');
 CREATE TABLE public.organizations (id integer PRIMARY KEY, state public.fixture_state NOT NULL);
 CREATE TABLE public.memberships (organization_id integer REFERENCES public.organizations(id), user_id integer, PRIMARY KEY (organization_id, user_id));
-CREATE TABLE public._prisma_migrations (migration_name text, finished_at timestamptz, rolled_back_at timestamptz, applied_steps_count integer);
+CREATE TABLE public._prisma_migrations (migration_name text, checksum text, finished_at timestamptz, rolled_back_at timestamptz, applied_steps_count integer);
 CREATE TABLE public.users (id integer PRIMARY KEY);
 CREATE TABLE public.wallet_entries (organization_id integer, id integer, amount_minor bigint, currency text, reference text, payment_intent_id integer);
 CREATE TABLE public.top_up_requests (organization_id integer, id integer, created_by_user_id integer);
-CREATE TABLE public.payment_intents (organization_id integer, id integer, currency text);
+CREATE TABLE public.payment_intents (organization_id integer, id integer, amount_minor bigint, currency text);
 CREATE TABLE public.payment_attempts (id integer, organization_id integer, payment_intent_id integer);
 CREATE TABLE public.payment_provider_events (id integer, organization_id integer, payment_intent_id integer);
-CREATE TABLE public.campaigns (organization_id integer, id integer, audio_organization_id integer, audio_asset_id integer);
+CREATE TABLE public.campaigns (organization_id integer, id integer, status text, audio_organization_id integer, audio_asset_id integer);
 CREATE TABLE public.campaign_recipients (organization_id integer, id integer, campaign_id integer, contact_id integer);
 CREATE TABLE public.campaign_executions (organization_id integer, id integer, campaign_id integer);
 CREATE TABLE public.call_attempts (organization_id integer, id integer, campaign_id integer, execution_id integer, recipient_id integer);
 CREATE TABLE public.call_operations (organization_id integer, attempt_id integer);
 CREATE TABLE public.call_events (organization_id integer, attempt_id integer);
+CREATE TABLE public.call_initiation_reconciliations (organization_id integer, attempt_id integer, status text, reconciliation_required boolean);
+CREATE TABLE public.campaign_dispatch_reservations (organization_id integer, id integer, attempt_id integer, amount_minor bigint, currency text, state text);
+CREATE TABLE public.voice_callback_bindings (source text, session_id text, organization_id integer, attempt_id integer);
+CREATE TABLE public.voice_callback_receipts (id integer, source text, session_id text, event_key text, status text);
+CREATE TABLE public.voice_usage_quotes (organization_id integer, id integer, attempt_id integer, source text, session_id text, customer_charge_minor bigint, currency text, pricing_version text);
+CREATE TABLE public.voice_usage_events (organization_id integer, id integer, attempt_id integer, source text, session_id text, receipt_event_key text, quote_id integer, debit_entry_id integer, customer_charge_minor bigint, currency text, pricing_version text, billed_seconds integer);
+CREATE TABLE public.voice_usage_reversals (organization_id integer, id integer, usage_event_id integer, credit_entry_id integer);
 CREATE TABLE public.sms_fallback_operations (organization_id integer, id integer, campaign_id integer, recipient_id integer, voice_attempt_id integer);
 CREATE TABLE public.contacts (organization_id integer, id integer);
 CREATE TABLE public.contact_groups (organization_id integer, id integer);
@@ -124,21 +131,31 @@ CREATE TABLE public.audio_assets (organization_id integer, id integer);
 CREATE TABLE public.audio_asset_usage (organization_id integer, id integer, asset_id integer, actor_user_id integer, campaign_id integer);
 INSERT INTO public.organizations VALUES (1, 'ready');
 INSERT INTO public.memberships VALUES (1, 1);
-INSERT INTO public._prisma_migrations VALUES ('fixture_only_no_migration_executed', NULL, NULL, 0);
+INSERT INTO public._prisma_migrations VALUES ('fixture_only_no_migration_executed', 'fixture-checksum', now(), NULL, 1);
 INSERT INTO public.users VALUES (1);
-INSERT INTO public.wallet_entries VALUES (1, 1, 500, 'UGX', 'fixture-credit', 1);
+INSERT INTO public.wallet_entries VALUES
+  (1, 1, 500, 'UGX', 'fixture-credit', 1),
+  (1, 2, -100, 'UGX', 'voice-usage:1:fixture', NULL),
+  (1, 3, 100, 'UGX', 'voice-usage-reversal:1:fixture', NULL);
 INSERT INTO public.top_up_requests VALUES (1, 1, 1);
-INSERT INTO public.payment_intents VALUES (1, 1, 'UGX');
+INSERT INTO public.payment_intents VALUES (1, 1, 500, 'UGX');
 INSERT INTO public.payment_attempts VALUES (1, 1, 1);
 INSERT INTO public.payment_provider_events VALUES (1, 1, 1);
 INSERT INTO public.audio_assets VALUES (1, 1);
-INSERT INTO public.campaigns VALUES (1, 1, 1, 1);
+INSERT INTO public.campaigns VALUES (1, 1, 'DRAFT', 1, 1);
 INSERT INTO public.contacts VALUES (1, 1);
 INSERT INTO public.campaign_recipients VALUES (1, 1, 1, 1);
 INSERT INTO public.campaign_executions VALUES (1, 1, 1);
 INSERT INTO public.call_attempts VALUES (1, 1, 1, 1, 1);
 INSERT INTO public.call_operations VALUES (1, 1);
 INSERT INTO public.call_events VALUES (1, 1);
+INSERT INTO public.call_initiation_reconciliations VALUES (1, 1, 'NOT_STARTED', true);
+INSERT INTO public.campaign_dispatch_reservations VALUES (1, 1, 1, 100, 'UGX', 'SETTLED');
+INSERT INTO public.voice_callback_bindings VALUES ('fixture', 'session-1', 1, 1);
+INSERT INTO public.voice_callback_receipts VALUES (1, 'fixture', 'session-1', 'event-1', 'processed');
+INSERT INTO public.voice_usage_quotes VALUES (1, 1, 1, 'fixture', 'session-1', 100, 'UGX', 'fixture-v1');
+INSERT INTO public.voice_usage_events VALUES (1, 1, 1, 'fixture', 'session-1', 'event-1', 1, 2, 100, 'UGX', 'fixture-v1', 10);
+INSERT INTO public.voice_usage_reversals VALUES (1, 1, 1, 3);
 INSERT INTO public.sms_fallback_operations VALUES (1, 1, 1, 1, 1);
 INSERT INTO public.contact_groups VALUES (1, 1);
 INSERT INTO public.contact_group_members VALUES (1, 1, 1);
@@ -172,9 +189,9 @@ check_archive() {
   docker exec -i "$fixture" pg_restore --list < "$backup" > "$toc"
   # Independent fixture expectations; the actual corrected parser runs inside
   # db-verify.sh. Include a private table and public view to exercise its scope.
-  [ "$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ TABLE public ' "$toc")" = 30 ] || die 'expected 30 public definitions'
-  [ "$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA public ' "$toc")" = 30 ] || die 'expected 30 public data entries'
-  [ "$(grep -cE ' TABLE( DATA)? public ' "$toc")" = 60 ] || die 'fixture does not reproduce double counting'
+  [ "$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ TABLE public ' "$toc")" = 37 ] || die 'expected 37 public definitions'
+  [ "$(grep -cE '^[0-9]+; [0-9]+ [0-9]+ TABLE DATA public ' "$toc")" = 37 ] || die 'expected 37 public data entries'
+  [ "$(grep -cE ' TABLE( DATA)? public ' "$toc")" = 74 ] || die 'fixture does not reproduce double counting'
 }
 
 run_case() {
@@ -183,10 +200,10 @@ run_case() {
   # successful and failed restores. Do not replace Docker or script functions.
   bash "$script" "$command" "$backup" > "$log" 2>&1 || rc=$?
   cat "$log"
-  grep -Fq 'archive declares 30 public table(s)' "$log" || die 'incorrect archive table count'
+  grep -Fq 'archive declares 37 public table(s)' "$log" || die 'incorrect archive table count'
   if [ "$outcome" = success ]; then
     [ "$rc" = 0 ] || die "$command unexpectedly failed ($rc)"
-    grep -Fq 'restored database holds at least the 30 table(s)' "$log" || die 'schema verification did not run'
+    grep -Fq 'restored database holds at least the 37 table(s)' "$log" || die 'schema verification did not run'
     grep -Fq 'RESULT: PASS' "$log" || die 'missing successful result'
     grep -Fq 'R|organizations|1' "$log" || {
       # verify-volume prints hashes instead of fingerprint rows.
@@ -219,6 +236,16 @@ check_archive "$work/integrity.dump"
 run_case verify-restore failure "$work/integrity.dump" integrity
 docker exec "$fixture" psql -v ON_ERROR_STOP=1 -U truevine -d truevine_voice -c \
   "DELETE FROM public.wallet_entries WHERE reference = 'fixture-orphan';" >/dev/null
+
+# A debit whose immutable usage evidence no longer matches the settled quote
+# must also fail acceptance, even when all tenant owners still exist.
+docker exec "$fixture" psql -v ON_ERROR_STOP=1 -U truevine -d truevine_voice -c \
+  "UPDATE public.voice_usage_events SET customer_charge_minor = 101 WHERE id = 1;" >/dev/null
+docker exec "$fixture" pg_dump -U truevine -d truevine_voice -Fc > "$work/usage-integrity.dump"
+check_archive "$work/usage-integrity.dump"
+run_case verify-restore failure "$work/usage-integrity.dump" integrity
+docker exec "$fixture" psql -v ON_ERROR_STOP=1 -U truevine -d truevine_voice -c \
+  "UPDATE public.voice_usage_events SET customer_charge_minor = 100 WHERE id = 1;" >/dev/null
 
 # A valid archive with an intentionally omitted dependency causes a real
 # CREATE TABLE error after the target container and volume have been created.
