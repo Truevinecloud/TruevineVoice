@@ -21,11 +21,18 @@ import {
 
 import {
   AlertEvaluationService,
+  AlertTrackerStore,
   DEFAULT_ALERT_RULES,
   HostResourceCollector,
+  NotificationService,
   PaymentFailureCounter,
   ProviderFailureCounter,
+  ProviderMonitorRegistry,
   StructuredLogNotifier,
+  StructuredLogNotifierWithDelivery,
+  createAlertRulesFromEnv,
+  createAlertTrackerStore,
+  createNotificationServiceFromEnv,
   type MetricCollector,
 } from '@truevine/shared';
 
@@ -41,8 +48,10 @@ const DEFAULT_COLLECTION_INTERVAL_MS = 30_000;
 /**
  * NestJS observability service for the worker.
  *
- * Wires together queue metrics, host resources, failure counters, alert
- * evaluation, and structured-log notification.
+ * Wires together queue metrics, host resources, provider metrics, failure
+ * counters, alert evaluation, and structured-log notification with optional
+ * webhook/email delivery. Uses Redis-backed tracker store for multi-instance
+ * deduplication.
  */
 @Injectable()
 export class ObservabilityService
@@ -52,11 +61,13 @@ export class ObservabilityService
   private readonly service: AlertEvaluationService;
   private readonly providerFailures: ProviderFailureCounter;
   private readonly paymentFailures: PaymentFailureCounter;
+  private readonly trackerStore: AlertTrackerStore;
 
   constructor(
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(QueueMetricsService) private readonly queueMetrics: QueueMetricsService,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Inject(ProviderMonitorRegistry) private readonly providerRegistry: ProviderMonitorRegistry,
   ) {
     const collectors: MetricCollector[] = [
       new HostResourceCollector(),
@@ -75,12 +86,32 @@ export class ObservabilityService
             value: sample.waiting,
             status: sample.status,
           };
+          result[`${prefix}.active`] = {
+            value: sample.active,
+            status: sample.status,
+          };
+          result[`${prefix}.delayed`] = {
+            value: sample.delayed,
+            status: sample.status,
+          };
           result[`${prefix}.failed`] = {
             value: sample.failed,
             status: sample.status,
           };
           result[`${prefix}.oldestWaitingAgeMs`] = {
             value: sample.oldestWaitingAgeMs,
+            status: sample.status,
+          };
+          result[`${prefix}.stalled`] = {
+            value: sample.stalled,
+            status: sample.status,
+          };
+          result[`${prefix}.retried`] = {
+            value: sample.retried,
+            status: sample.status,
+          };
+          result[`${prefix}.totalRetryAttempts`] = {
+            value: sample.totalRetryAttempts,
             status: sample.status,
           };
 
@@ -99,12 +130,27 @@ export class ObservabilityService
               value: sample.oldestWaitingAgeMs,
               status: sample.status,
             };
+            result['queue.stalled'] = {
+              value: sample.stalled,
+              status: sample.status,
+            };
+            result['queue.retried'] = {
+              value: sample.retried,
+              status: sample.status,
+            };
+            result['queue.totalRetryAttempts'] = {
+              value: sample.totalRetryAttempts,
+              status: sample.status,
+            };
           }
         }
 
         return result;
       },
     });
+
+    // Provider metrics collector
+    collectors.push(this.providerRegistry.createCollector());
 
     this.providerFailures = new ProviderFailureCounter();
     this.paymentFailures = new PaymentFailureCounter();
@@ -134,13 +180,26 @@ export class ObservabilityService
     const collectionIntervalMs =
       config.observabilityIntervalMs ?? DEFAULT_COLLECTION_INTERVAL_MS;
 
+    // Build notifier: structured log + optional webhook/email delivery
+    const notificationService = createNotificationServiceFromEnv();
+    const notifier = new StructuredLogNotifierWithDelivery(notificationService);
+
+    // Build Redis-backed tracker store for multi-instance deduplication
+    this.trackerStore = createAlertTrackerStore(redis, {
+      enabled: config.environment !== 'test',
+    });
+
+    // Build alert rules from environment configuration
+    const alertRules = createAlertRulesFromEnv(DEFAULT_ALERT_RULES);
+
     this.service = new AlertEvaluationService(
       {
         collectionIntervalMs,
-        rules: DEFAULT_ALERT_RULES,
+        rules: alertRules,
       },
       collectors,
-      new StructuredLogNotifier(),
+      notifier,
+      this.trackerStore,
     );
   }
 
@@ -171,6 +230,11 @@ export class ObservabilityService
     this.paymentFailures.record();
   }
 
+  /** Get the provider monitor registry for recording provider outcomes. */
+  get providerMonitorRegistry(): ProviderMonitorRegistry {
+    return this.providerRegistry;
+  }
+
   async onModuleInit(): Promise<void> {
     try {
       await this.queueMetrics.initialize();
@@ -179,14 +243,14 @@ export class ObservabilityService
         `queue metrics initialization failed: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-    this.service.start();
+    await this.service.start();
     this.logger.log(
       `observability started (intervalMs=${this.config.observabilityIntervalMs ?? DEFAULT_COLLECTION_INTERVAL_MS})`,
     );
   }
 
-  onModuleDestroy(): void {
-    this.service.stop();
+  async onModuleDestroy(): Promise<void> {
+    await this.service.stop();
     this.logger.log('observability stopped');
   }
 

@@ -9,6 +9,7 @@ import type { HealthReport } from '@truevine/shared';
 import { auditJustification, type PlatformRole } from '@truevine/auth';
 
 import { HealthService } from '../health/health.service.js';
+import { ObservabilityService } from '../observability/observability.service.js';
 import { EMERGENCY_STOP_REASON_CODES, type CampaignOperationRecord } from './operations.store.js';
 import { OPERATIONS_STORE } from './tokens.js';
 import type { OperationsStore } from './operations.store.js';
@@ -18,6 +19,7 @@ export class OperationsService {
   constructor(
     @Inject(OPERATIONS_STORE) private readonly operations: OperationsStore,
     @Inject(HealthService) private readonly health: HealthService,
+    @Inject(ObservabilityService) private readonly observability: ObservabilityService,
   ) {}
 
   async listOrganizations() {
@@ -41,6 +43,11 @@ export class OperationsService {
       application: await this.health.check(),
       voiceProvider: { status: 'not_integrated', activeCalls: null },
     };
+  }
+
+  /** Returns current observability metrics and alert state. */
+  async metrics() {
+    return this.observability.state;
   }
 
   operatorContext(platformRole: PlatformRole | null) {

@@ -49,6 +49,13 @@ export class OperationsController {
     return this.operations.healthReport();
   }
 
+  @Get('metrics')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:operations:read')
+  metrics() {
+    return this.operations.metrics();
+  }
+
   @Post('organizations/:organizationId/campaigns/:campaignId/emergency-stop')
   @HttpCode(HttpStatus.OK)
   @UseGuards(SessionGuard, PlatformGuard, CsrfGuard)

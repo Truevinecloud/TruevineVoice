@@ -6,11 +6,9 @@
  * no HTTP framework. All reads are read-only: collection never mutates
  * queue state, payment state, or provider state.
  *
- * Alert state is held in memory only. It does not survive process restarts,
- * and multiple application instances running this service independently may
- * each emit notifications for the same condition. A production deployment
- * should externalize alert state (e.g., Redis) and deduplicate notifications
- * before delivery.
+ * Alert state can be persisted to Redis for multi-instance deduplication.
+ * When a tracker store is provided, trackers are loaded on start and saved
+ * after each evaluation cycle.
  */
 
 import type {
@@ -22,6 +20,7 @@ import type {
 } from './metrics.js';
 import { evaluateAll, type AlertRuleTracker } from './alert.js';
 import { sampleHostResources } from './resources.js';
+import type { AlertTrackerStore } from './alert-tracker-store.js';
 
 /** A single metric sample in the flat namespace used by alert rules. */
 export interface MetricSamplePoint {
@@ -187,43 +186,67 @@ export class PaymentFailureCounter {
  * Prevents overlapping collection cycles. Handles unavailable metrics safely.
  * Maintains alert evaluation state across cycles. Notifies on state changes
  * (firing, recovering) through the provided notifier.
+ *
+ * When a tracker store is provided, trackers are persisted across restarts
+ * and shared between instances for deduplication.
  */
 export class AlertEvaluationService {
-  private readonly trackers = new Map<string, AlertRuleTracker>();
+  private readonly config: ObservabilityConfig;
+  private readonly collectors: MetricCollector[];
+  private readonly notifier: { notify(evaluation: AlertEvaluation): Promise<void> };
+  private readonly trackerStore?: AlertTrackerStore;
+  private trackers = new Map<string, AlertRuleTracker>();
   private timer: NodeJS.Timeout | undefined;
   private collecting = false;
   private lastEvaluations: AlertEvaluation[] = [];
   private lastSamples: Record<string, MetricSamplePoint> = {};
-  private readonly config: ObservabilityConfig;
-  private readonly collectors: MetricCollector[];
-  private readonly notifier: { notify(evaluation: AlertEvaluation): Promise<void> };
   private started = false;
 
   constructor(
     config: ObservabilityConfig,
     collectors: MetricCollector[],
     notifier: { notify(evaluation: AlertEvaluation): Promise<void> },
+    trackerStore?: AlertTrackerStore,
   ) {
     this.config = config;
     this.collectors = collectors;
     this.notifier = notifier;
+    this.trackerStore = trackerStore;
   }
 
-  /** Start periodic collection and alert evaluation. */
-  start(): void {
+  /** Start periodic collection and alert evaluation. Loads persisted trackers if available. */
+  async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
+
+    // Load persisted trackers
+    if (this.trackerStore) {
+      try {
+        const persisted = await this.trackerStore.getAll();
+        this.trackers = persisted;
+      } catch {
+        // If loading fails, start fresh
+      }
+    }
+
     this.scheduleNext();
   }
 
   /** Stop collection and clear timers. Safe to call multiple times. */
-  stop(): void {
+  async stop(): Promise<void> {
     if (this.timer !== undefined) {
       clearInterval(this.timer);
       this.timer = undefined;
     }
     this.started = false;
     this.collecting = false;
+
+    // Persist trackers on shutdown
+    if (this.trackerStore) {
+      for (const [ruleName, tracker] of this.trackers) {
+        await this.trackerStore.set(ruleName, tracker).catch(() => undefined);
+      }
+    }
   }
 
   /** Whether the service has been started. */
@@ -299,6 +322,13 @@ export class AlertEvaluationService {
     this.trackers.clear();
     for (const [key, value] of trackers) {
       this.trackers.set(key, value);
+    }
+
+    // Persist updated trackers
+    if (this.trackerStore) {
+      for (const [ruleName, tracker] of this.trackers) {
+        await this.trackerStore.set(ruleName, tracker).catch(() => undefined);
+      }
     }
 
     const firing = evaluations.filter((e) => e.state === 'firing');
