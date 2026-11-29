@@ -82,9 +82,11 @@ export type AlertState = 'ok' | 'firing' | 'recovering';
 export interface AlertRule {
   readonly name: string;
   readonly metric: string;
-  /** Threshold above which a warning is raised. */
+  /** Whether the rule breaches above (default) or below its thresholds. */
+  readonly comparison?: 'above' | 'below';
+  /** Threshold crossed by a warning breach. */
   readonly warningThreshold?: number;
-  /** Threshold above which a critical alert is raised. */
+  /** Threshold crossed by a critical breach. */
   readonly criticalThreshold?: number;
   /** Number of consecutive breaches required before firing. */
   readonly consecutiveBreaches?: number;
@@ -157,6 +159,7 @@ export const DEFAULT_ALERT_RULES: Readonly<AlertRule[]> = Object.freeze([
   {
     name: 'host_disk_low',
     metric: 'host.diskFreePercent',
+    comparison: 'below',
     warningThreshold: 20,
     criticalThreshold: 10,
     consecutiveBreaches: 2,
@@ -203,6 +206,7 @@ export const DEFAULT_ALERT_RULES: Readonly<AlertRule[]> = Object.freeze([
   {
     name: 'provider_low_success_rate',
     metric: 'provider.*.success_rate',
+    comparison: 'below',
     warningThreshold: 95, // below 95%
     criticalThreshold: 90, // below 90%
     consecutiveBreaches: 2,
@@ -243,7 +247,7 @@ export const DEFAULT_ALERT_RULES: Readonly<AlertRule[]> = Object.freeze([
     warningThreshold: 1,
     criticalThreshold: 5,
     consecutiveBreaches: 1,
-    sustainedForMs: 60_000,
+    sustainedForMs: 0,
     cooldownMs: 300_000,
   },
   {
@@ -268,6 +272,7 @@ export const DEFAULT_ALERT_RULES: Readonly<AlertRule[]> = Object.freeze([
   {
     name: 'payment_low_success_rate',
     metric: 'payment.success_rate',
+    comparison: 'below',
     warningThreshold: 95, // below 95%
     criticalThreshold: 90, // below 90%
     consecutiveBreaches: 2,

@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+
+import { evaluateAll, evaluateRule, type AlertRuleTracker } from './alert.js';
+import { DEFAULT_ALERT_RULES } from './metrics.js';
+
+function makeTracker(): AlertRuleTracker {
+  return {
+    name: 'test',
+    consecutiveBreaches: 0,
+    breachStartTime: undefined,
+    lastNotificationTime: undefined,
+    state: 'ok',
+    lastValue: undefined,
+  };
+}
+
+function ruleNamed(name: string) {
+  const rule = DEFAULT_ALERT_RULES.find((candidate) => candidate.name === name);
+  if (!rule) throw new Error(`Missing default alert rule: ${name}`);
+  return rule;
+}
+
+describe('alert evaluation', () => {
+  it('breaches below-threshold rules when a value falls below a threshold', () => {
+    const rule = ruleNamed('host_disk_low');
+
+    const critical = evaluateRule(rule, makeTracker(), 8, 'ok', 1_000);
+    expect(critical.evaluation.severity).toBe('critical');
+    expect(critical.evaluation.breached).toBe(true);
+
+    const warning = evaluateRule(rule, makeTracker(), 15, 'ok', 1_000);
+    expect(warning.evaluation.severity).toBe('warning');
+    expect(warning.evaluation.breached).toBe(true);
+
+    const healthy = evaluateRule(rule, makeTracker(), 40, 'ok', 1_000);
+    expect(healthy.evaluation.breached).toBe(false);
+    expect(healthy.evaluation.severity).toBe('ok');
+  });
+
+  it('applies below-threshold rules to low success rates', () => {
+    const rule = ruleNamed('provider_low_success_rate');
+
+    const unhealthy = evaluateRule(rule, makeTracker(), 89, 'ok', 1_000);
+    expect(unhealthy.evaluation.severity).toBe('critical');
+    expect(unhealthy.evaluation.breached).toBe(true);
+
+    const healthy = evaluateRule(rule, makeTracker(), 99, 'ok', 1_000);
+    expect(healthy.evaluation.breached).toBe(false);
+  });
+
+  it('resolves wildcard provider metrics to concrete samples', () => {
+    const result = evaluateAll(
+      DEFAULT_ALERT_RULES,
+      new Map<string, AlertRuleTracker>(),
+      { 'provider.sms.health_status': { value: 3, status: 'ok' } },
+      1_000,
+    );
+
+    const evaluation = result.evaluations.find(
+      (candidate) => candidate.ruleName === 'provider_unhealthy',
+    );
+    expect(evaluation?.severity).toBe('critical');
+    expect(evaluation?.breached).toBe(true);
+  });
+});
