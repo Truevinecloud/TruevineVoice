@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { AlertRule, AlertSeverity } from '@truevine/shared';
-
 import { evaluateAll, createTracker } from '@truevine/shared/alert.js';
 import { DEFAULT_ALERT_RULES } from '@truevine/shared/metrics.js';
 

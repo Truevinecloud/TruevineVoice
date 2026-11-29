@@ -7,8 +7,8 @@
  */
 
 import { createHmac } from 'node:crypto';
-import type { AlertEvaluation, AlertSeverity } from './alert.js';
-import type { AlertNotifier } from './alert.js';
+import type { AlertEvaluation, AlertNotifier } from './alert.js';
+import type { AlertSeverity } from './metrics.js';
 import {
   buildLogEntry,
   generateCorrelationId,
@@ -119,23 +119,23 @@ export class NotificationService implements AlertNotifier {
     );
 
     // Log results
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i];
-      const dest = destinations[i];
+    for (const [index, result] of results.entries()) {
+      const destination = destinations[index];
+      if (!destination) continue;
       if (result.status === 'fulfilled') {
         const delivery = result.value;
         if (delivery.success) {
           this.logger.log(
-            `Alert notification delivered to ${dest.name} (${delivery.latencyMs}ms)`,
+            `Alert notification delivered to ${destination.name} (${delivery.latencyMs}ms)`,
           );
         } else {
           this.logger.error(
-            `Alert notification failed to ${dest.name} after ${delivery.attempts} attempts: ${delivery.error}`,
+            `Alert notification failed to ${destination.name} after ${delivery.attempts} attempts: ${delivery.error}`,
           );
         }
       } else {
         this.logger.error(
-          `Alert notification threw for ${dest.name}: ${result.reason}`,
+          `Alert notification threw for ${destination.name}: ${result.reason}`,
         );
       }
     }

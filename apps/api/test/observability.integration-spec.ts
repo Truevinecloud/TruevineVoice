@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ObservabilityState } from '@truevine/shared';
+import type { ProviderMonitorRegistry } from '@truevine/shared';
+import type { Redis } from 'ioredis';
 
 import { ObservabilityService } from './observability.service.js';
+import type { QueueMetricsService } from '../../worker/src/health/queue-metrics.service.js';
 
 function makeConfig() {
   return {
@@ -209,14 +211,19 @@ describe('Worker ObservabilityService (integration)', () => {
 
     // Dynamic import to avoid circular deps
     const { ObservabilityService: WorkerObservabilityService } = await import(
-      '../apps/worker/src/health/observability.service.js'
+      '../../worker/src/health/observability.service.js'
     );
 
     const service = new WorkerObservabilityService(
       makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
+      queueMetrics as unknown as QueueMetricsService,
+      redis as unknown as Redis,
+      {
+        getMonitor: vi.fn(),
+        get: vi.fn(),
+        getAll: vi.fn(),
+        createCollector: vi.fn(),
+      } as unknown as ProviderMonitorRegistry,
     );
 
     await service.onModuleInit();
@@ -254,14 +261,19 @@ describe('Worker ObservabilityService (integration)', () => {
     const redis = makeRedis();
 
     const { ObservabilityService: WorkerObservabilityService } = await import(
-      '../apps/worker/src/health/observability.service.js'
+      '../../worker/src/health/observability.service.js'
     );
 
     const service = new WorkerObservabilityService(
       makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
+      queueMetrics as unknown as QueueMetricsService,
+      redis as unknown as Redis,
+      {
+        getMonitor: vi.fn(),
+        get: vi.fn(),
+        getAll: vi.fn(),
+        createCollector: vi.fn(),
+      } as unknown as ProviderMonitorRegistry,
     );
 
     // Should not throw even though initialize fails

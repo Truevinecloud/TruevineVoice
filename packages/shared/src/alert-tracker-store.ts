@@ -159,7 +159,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
 
   private deserializeTracker(data: Record<string, string>): AlertRuleTracker {
     return {
-      name: data.name,
+      name: data.name ?? '',
       consecutiveBreaches: Number(data.consecutiveBreaches) || 0,
       breachStartTime: data.breachStartTime ? Number(data.breachStartTime) : undefined,
       lastNotificationTime: data.lastNotificationTime ? Number(data.lastNotificationTime) : undefined,
