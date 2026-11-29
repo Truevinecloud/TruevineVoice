@@ -62,11 +62,13 @@ describe('isolated restore integration workflow', () => {
       'for command in verify-restore verify-volume; do run_case "$command" failure',
     );
     expect(script).toContain('TABLE DATA public ');
-    expect(script).toContain('= 22 ]');
-    expect(script).toContain('archive declares 11 public table(s)');
+    expect(script).toContain('= 60 ]');
+    expect(script).toContain('archive declares 30 public table(s)');
     expect(script).toContain('--exclude-schema=failure_fixture');
     expect(script).toContain('schema "failure_fixture" does not exist');
     expect(script).toContain('[ "$rc" = 1 ]');
+    expect(script).toContain("grep -Fq 'integrity checks failed' \"$log\"");
+    expect(script).toContain("run_case verify-restore failure \"$work/integrity.dump\" integrity");
     expect(script).not.toMatch(/write_stub|source "\$script"/);
   });
 
