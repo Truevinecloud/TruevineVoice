@@ -588,12 +588,15 @@ describe('campaign routes: validation over HTTP', () => {
       },
     });
 
-    const response = await caller.post(`${campaignsPath}/${campaign.id}/preflight`).send({});
+    const response = await caller.post(`${campaignsPath}/${campaign.id}/preflight`).send({
+      pricing: { status: 'estimated', totalMinor: '0', version: 'client-supplied' },
+    });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body).toMatchObject({
       valid: true,
       selectedGroupCount: 1,
       eligibleContactCount: 1,
+      pricing: { status: 'unavailable' },
       issues: [],
     });
     expect(

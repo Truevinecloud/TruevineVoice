@@ -10,9 +10,56 @@ import { StatusBadge } from '../AppUI';
 import type { CampaignAudioAsset, CampaignGroup } from './campaign-builder';
 import { CampaignAnalytics } from './campaign-analytics';
 
+type Pricing =
+  | { readonly status: 'unavailable' }
+  | {
+      readonly status: 'estimated';
+      readonly version: string;
+      readonly expiresAt: string;
+      readonly currency: string;
+      readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
+      readonly totalMinor: string;
+      readonly shortfallMinor: string;
+      readonly spendingCapMinor: string;
+      readonly exceedsSpendingCap: boolean;
+    };
+
+function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined }) {
+  if (pricing?.status !== 'estimated') {
+    return <p>Pricing is unavailable. No campaign quote was issued.</p>;
+  }
+
+  const format = (amountMinor: string) =>
+    pricing.currency === 'UGX'
+      ? new Intl.NumberFormat('en-UG', { style: 'currency', currency: 'UGX' }).format(BigInt(amountMinor))
+      : `${amountMinor} ${pricing.currency} minor units`;
+
+  return (
+    <section aria-label="Campaign pricing estimate">
+      <dl>
+        {pricing.charges.map((charge, index) => (
+          <div key={index}>
+            <dt>{charge.label}</dt>
+            <dd>{format(charge.amountMinor)}</dd>
+          </div>
+        ))}
+        <dt>Total estimated cost</dt>
+        <dd>{format(pricing.totalMinor)}</dd>
+        <dt>Additional funds required</dt>
+        <dd>{format(pricing.shortfallMinor)}</dd>
+        <dt>Spending cap</dt>
+        <dd>{format(pricing.spendingCapMinor)}</dd>
+      </dl>
+      {pricing.exceedsSpendingCap && <p>The estimated cost exceeds the spending cap.</p>}
+      <p>Pricing version {pricing.version} · Valid until {formatDateTime(pricing.expiresAt)}</p>
+    </section>
+  );
+}
+
 interface Preflight {
   readonly valid: boolean;
   readonly eligibleContactCount: number;
+  readonly pricing?: Pricing;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
 }
 
@@ -44,12 +91,14 @@ export function CampaignDetail({
   readonly onDeleted: (campaignId: string) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
-  const [preflight, setPreflight] = useState<Preflight | null>(null);
+  const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<'preflight' | 'delete' | null>(null);
   const [error, setError] = useState('');
   const draft = isDraft(campaign);
   const base = `/organizations/${encodeURIComponent(organizationId)}/campaigns/${encodeURIComponent(campaign.id)}`;
+  const revision = `${base}:${campaign.updatedAt}`;
+  const preflight = checked?.revision === revision ? checked.result : null;
   const audience =
     campaign.audienceGroupIds && campaign.audienceGroupIds.length > 0
       ? campaign.audienceGroupIds.map(
@@ -61,13 +110,10 @@ export function CampaignDetail({
   async function checkPreflight(): Promise<void> {
     setBusy('preflight');
     setError('');
+    setChecked(null);
     try {
-      setPreflight(
-        await request<Preflight>(`${base}/preflight`, {
-          method: 'POST',
-          body: {},
-        }),
-      );
+      const result = await request<Preflight>(`${base}/preflight`, { method: 'POST', body: {} });
+      setChecked({ revision, result });
     } catch (cause) {
       setError(messageFor(cause));
     } finally {
@@ -194,6 +240,7 @@ export function CampaignDetail({
                 {preflight.valid ? 'Ready for review' : 'Resolve these items before proceeding'}
               </strong>
               <p>{preflight.eligibleContactCount} currently eligible contacts</p>
+                <PricingEstimate pricing={preflight.pricing} />
               {preflight.issues.length > 0 && (
                 <ul>
                   {preflight.issues.map((issue) => (

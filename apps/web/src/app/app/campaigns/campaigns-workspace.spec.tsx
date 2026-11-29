@@ -192,6 +192,7 @@ describe('CampaignsWorkspace', () => {
         ? json({
             valid: true,
             eligibleContactCount: 4,
+              pricing: { status: 'unavailable' },
             issues: [],
           })
         : undefined;
@@ -206,12 +207,37 @@ describe('CampaignsWorkspace', () => {
     await click('Run preflight');
     expect(host.textContent).toContain('Ready for review');
     expect(host.textContent).toContain('4 currently eligible contacts');
+      expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
     expect(
       requests.some(
         (request) =>
           request.method === 'POST' && request.url.endsWith('/campaigns/c1/preflight'),
       ),
     ).toBe(true);
+  });
+
+  it('renders monetary fields from the server estimate', async () => {
+    respond = (url, method) =>
+      method === 'POST' && url.endsWith('/campaigns/c1/preflight')
+        ? json({
+            valid: true, eligibleContactCount: 4, issues: [],
+            pricing: {
+              status: 'estimated', version: 'synthetic-test-v1', expiresAt: '2026-11-29T10:05:00Z',
+              currency: 'UGX', charges: [{ label: 'Synthetic voice estimate', amountMinor: '150' }],
+              totalMinor: '150', shortfallMinor: '50', spendingCapMinor: '140', exceedsSpendingCap: true,
+            },
+          })
+        : undefined;
+    await mount([campaign('c1', 'October members', 'DRAFT')]);
+    await click('Review');
+    await click('Run preflight');
+
+    const estimate = host.querySelector('[aria-label="Campaign pricing estimate"]');
+    expect(estimate?.textContent).toContain('Synthetic voice estimate');
+    expect(estimate?.textContent).toContain('Additional funds required');
+    expect(estimate?.textContent).toContain('50');
+    expect(estimate?.textContent).toContain('The estimated cost exceeds the spending cap.');
+    expect(estimate?.textContent).toContain('synthetic-test-v1');
   });
 
   it('shows preflight issues and reports a preflight failure', async () => {
