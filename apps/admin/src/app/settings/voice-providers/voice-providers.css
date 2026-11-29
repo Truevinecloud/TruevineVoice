@@ -1,0 +1,252 @@
+/* Scoped layout for the Voice Providers settings page.
+   Uses the Admin design tokens so the page matches the rest of the console. */
+
+.voice-providers-workspace {
+  --page-bg: var(--ds-color-bg);
+  --page-fg: var(--ds-color-fg);
+  --card-bg: var(--ds-color-card);
+  --card-border: var(--ds-color-card-border);
+  --muted-fg: var(--ds-color-muted);
+  --accent: var(--ds-color-brand);
+
+  max-width: 76rem;
+}
+
+.voice-provider-card {
+  margin: 0;
+  padding: var(--ds-space-6);
+}
+
+.voice-provider-card__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-6);
+  flex-wrap: wrap;
+  padding-bottom: var(--ds-space-5);
+  border-bottom: 1px solid var(--ds-color-card-border);
+}
+
+.voice-provider-card__header h2 {
+  margin: 0 0 var(--ds-space-2);
+  font-size: 1.15rem;
+}
+
+.voice-provider-card__header p {
+  max-width: 42rem;
+  color: var(--ds-color-muted);
+  font-size: 0.9rem;
+}
+
+.voice-provider-environment {
+  min-width: min(100%, 12rem);
+  color: var(--ds-color-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.voice-provider-environment select {
+  margin-top: var(--ds-space-2);
+  width: 100%;
+}
+
+.voice-provider-grid {
+  display: grid;
+  grid-template-columns: minmax(16rem, 0.85fr) minmax(22rem, 1.15fr);
+  gap: var(--ds-space-6);
+  margin-top: var(--ds-space-5);
+  align-items: start;
+}
+
+.voice-provider-summary,
+.voice-provider-form-panel {
+  min-width: 0;
+}
+
+.voice-provider-summary {
+  border: 1px solid var(--ds-color-card-border);
+  border-radius: var(--ds-radius-lg);
+  background: var(--ds-color-canvas);
+  padding: var(--ds-space-5);
+}
+
+.voice-provider-summary__label {
+  display: block;
+  margin-bottom: var(--ds-space-2);
+  color: var(--ds-color-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.voice-provider-status,
+.voice-provider-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  border: 1px solid var(--ds-color-card-border);
+  border-radius: var(--ds-radius-full);
+  padding: 0.2rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.voice-provider-status::before,
+.voice-provider-check::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.voice-provider-status--enabled,
+.voice-provider-status--configured,
+.voice-provider-check--verified {
+  border-color: var(--ds-color-success);
+  background: var(--ds-color-success-bg);
+  color: var(--ds-color-success);
+}
+
+.voice-provider-status--empty,
+.voice-provider-check--rejected,
+.voice-provider-check--unavailable {
+  border-color: var(--ds-color-warning);
+  background: var(--ds-color-warning-bg);
+  color: var(--ds-color-warning);
+}
+
+.voice-provider-check--untested {
+  color: var(--ds-color-muted);
+}
+
+.voice-provider-facts {
+  display: grid;
+  gap: var(--ds-space-3);
+  margin: var(--ds-space-5) 0;
+}
+
+.voice-provider-facts > div {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 0.8fr) minmax(0, 1.2fr);
+  gap: var(--ds-space-3);
+  align-items: baseline;
+  padding-bottom: var(--ds-space-3);
+  border-bottom: 1px solid var(--ds-color-card-border);
+}
+
+.voice-provider-facts > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.voice-provider-facts dt {
+  color: var(--ds-color-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.voice-provider-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.voice-provider-note {
+  color: var(--ds-color-muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.voice-provider-form {
+  gap: var(--ds-space-4);
+}
+
+.voice-provider-form fieldset {
+  display: grid;
+  gap: var(--ds-space-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.voice-provider-form legend {
+  padding: 0;
+  color: var(--ds-color-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.voice-provider-form label {
+  color: var(--ds-color-muted);
+  font-size: 0.85rem;
+}
+
+.voice-provider-form input,
+.voice-provider-environment select {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--ds-color-card-border);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-color-canvas);
+  color: var(--ds-color-fg);
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+}
+
+.voice-provider-form input:focus-visible,
+.voice-provider-environment select:focus-visible,
+.voice-provider-actions button:focus-visible {
+  outline: 2px solid var(--ds-color-brand);
+  outline-offset: 2px;
+}
+
+.voice-provider-actions {
+  margin-top: var(--ds-space-4);
+}
+
+.voice-provider-activation {
+  color: var(--ds-color-muted);
+}
+
+.voice-provider-card .voice-provider-message {
+  margin: var(--ds-space-5) 0 0;
+  border-left: 3px solid var(--ds-color-brand);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-color-brand-soft);
+  color: var(--ds-color-fg);
+  padding: 0.7rem 0.9rem;
+}
+
+.voice-provider-empty {
+  margin-top: var(--ds-space-5);
+  color: var(--ds-color-muted);
+}
+
+@media (max-width: 900px) {
+  .voice-provider-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .voice-providers-workspace {
+    padding: 2rem 1rem;
+  }
+
+  .voice-provider-card {
+    padding: var(--ds-space-4);
+  }
+
+  .voice-provider-card__header {
+    gap: var(--ds-space-4);
+  }
+}
