@@ -48,6 +48,18 @@ describe('alert evaluation', () => {
     expect(healthy.evaluation.breached).toBe(false);
   });
 
+  it('distinguishes stalled-job warning and critical thresholds', () => {
+    const rule = ruleNamed('queue_stalled_jobs');
+
+    const warning = evaluateRule(rule, makeTracker(), 3, 'ok', 1_000);
+    expect(warning.evaluation.breached).toBe(true);
+    expect(warning.evaluation.severity).toBe('warning');
+
+    const critical = evaluateRule(rule, makeTracker(), 5, 'ok', 1_000);
+    expect(critical.evaluation.breached).toBe(true);
+    expect(critical.evaluation.severity).toBe('critical');
+  });
+
   it('resolves wildcard provider metrics to concrete samples', () => {
     const result = evaluateAll(
       DEFAULT_ALERT_RULES,

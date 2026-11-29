@@ -137,9 +137,18 @@ describe('Observability E2E: Alert Evaluation', () => {
     const trackers = new Map<string, AlertRuleTracker>();
     const rules = DEFAULT_ALERT_RULES.filter((r) => r.name === 'queue_stalled_jobs');
 
-    const result = evaluateAll(rules, trackers, { 'queue.stalled': createSample(3) });
+    const result = evaluateAll(rules, trackers, { 'queue.stalled': createSample(5) });
     expect(firstEvaluation(result).state).toBe('firing');
     expect(firstEvaluation(result).severity).toBe('critical');
+  });
+
+  it('queue_stalled_jobs raises a warning below the critical threshold', async () => {
+    const trackers = new Map<string, AlertRuleTracker>();
+    const rules = DEFAULT_ALERT_RULES.filter((r) => r.name === 'queue_stalled_jobs');
+
+    const result = evaluateAll(rules, trackers, { 'queue.stalled': createSample(3) });
+    expect(firstEvaluation(result).state).toBe('firing');
+    expect(firstEvaluation(result).severity).toBe('warning');
   });
 
   it('queue_retry_rate_high fires when retry rate is high', async () => {
