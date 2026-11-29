@@ -166,6 +166,48 @@ seed_test_data() {
     > /tmp/seed.out 2>&1 <<'SQL'
 CREATE TABLE IF NOT EXISTS widget (id serial PRIMARY KEY, name text NOT NULL, created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS gadget (id serial PRIMARY KEY, label text);
+CREATE TABLE organizations (id integer PRIMARY KEY);
+CREATE TABLE users (id integer PRIMARY KEY);
+CREATE TABLE memberships (organization_id integer, user_id integer);
+CREATE TABLE wallet_entries (organization_id integer, id integer, amount_minor bigint, currency text, reference text, payment_intent_id integer);
+CREATE TABLE top_up_requests (organization_id integer, id integer, created_by_user_id integer);
+CREATE TABLE payment_intents (organization_id integer, id integer, currency text);
+CREATE TABLE payment_attempts (id integer, organization_id integer, payment_intent_id integer);
+CREATE TABLE payment_provider_events (id integer, organization_id integer, payment_intent_id integer);
+CREATE TABLE campaigns (organization_id integer, id integer, audio_organization_id integer, audio_asset_id integer);
+CREATE TABLE campaign_recipients (organization_id integer, id integer, campaign_id integer, contact_id integer);
+CREATE TABLE campaign_executions (organization_id integer, id integer, campaign_id integer);
+CREATE TABLE call_attempts (organization_id integer, id integer, campaign_id integer, execution_id integer, recipient_id integer);
+CREATE TABLE call_operations (organization_id integer, attempt_id integer);
+CREATE TABLE call_events (organization_id integer, attempt_id integer);
+CREATE TABLE sms_fallback_operations (organization_id integer, id integer, campaign_id integer, recipient_id integer, voice_attempt_id integer);
+CREATE TABLE contacts (organization_id integer, id integer);
+CREATE TABLE contact_groups (organization_id integer, id integer);
+CREATE TABLE contact_group_members (organization_id integer, group_id integer, contact_id integer);
+CREATE TABLE campaign_audience_groups (organization_id integer, campaign_id integer, group_id integer);
+CREATE TABLE audio_assets (organization_id integer, id integer);
+CREATE TABLE audio_asset_usage (organization_id integer, id integer, asset_id integer, actor_user_id integer, campaign_id integer);
+INSERT INTO organizations VALUES (1);
+INSERT INTO users VALUES (1);
+INSERT INTO memberships VALUES (1, 1);
+INSERT INTO payment_intents VALUES (1, 1, 'UGX');
+INSERT INTO wallet_entries VALUES (1, 1, 500, 'UGX', 'fixture-credit', 1);
+INSERT INTO top_up_requests VALUES (1, 1, 1);
+INSERT INTO payment_attempts VALUES (1, 1, 1);
+INSERT INTO payment_provider_events VALUES (1, 1, 1);
+INSERT INTO audio_assets VALUES (1, 1);
+INSERT INTO campaigns VALUES (1, 1, 1, 1);
+INSERT INTO contacts VALUES (1, 1);
+INSERT INTO contact_groups VALUES (1, 1);
+INSERT INTO contact_group_members VALUES (1, 1, 1);
+INSERT INTO campaign_audience_groups VALUES (1, 1, 1);
+INSERT INTO campaign_recipients VALUES (1, 1, 1, 1);
+INSERT INTO campaign_executions VALUES (1, 1, 1);
+INSERT INTO call_attempts VALUES (1, 1, 1, 1, 1);
+INSERT INTO call_operations VALUES (1, 1);
+INSERT INTO call_events VALUES (1, 1);
+INSERT INTO sms_fallback_operations VALUES (1, 1, 1, 1, 1);
+INSERT INTO audio_asset_usage VALUES (1, 1, 1, 1, 1);
 INSERT INTO widget(name) SELECT 'w' || g FROM generate_series(1, 250) g;
 INSERT INTO gadget(label) SELECT 'g' || g FROM generate_series(1, 40) g;
 SQL
@@ -358,9 +400,11 @@ WRAPPER
   out=$(PATH="$success_wrapper:$PATH" REAL_DOCKER="$REAL_DOCKER" \
     RESTORED_DATA_CHECK="$RESTORED_DATA_CHECK" bash "$RESTORE" --latest --restore 2>&1); rc=$?
   [ "$rc" = "0" ] && ok "isolated restore exits 0" || { bad "isolated restore failed (exit $rc)"; echo "$out" | sed 's/^/        /'; }
-  # The seeded database holds exactly two tables (widget, gadget). There is no
-  # Prisma migrations table here, so a correct restore reports 2, not 3.
-  case "$out" in *"2 table(s)"*) ok "restored instance reports the 2 seeded tables" ;; *) bad "unexpected table count in: $out" ;; esac
+  # The seeded database holds two data-volume fixtures and the application
+  # integrity schema, so every restore must validate the synthetic tenant,
+  # wallet and campaign relationships before reporting success.
+  case "$out" in *"23 table(s)"*) ok "restored instance reports all 23 seeded tables" ;; *) bad "unexpected table count in: $out" ;; esac
+  case "$out" in *"wallet projection, tenant ownership, campaign relationships"*) ok "application integrity checks ran" ;; *) bad "application integrity checks did not report success" ;; esac
   case "$out" in *"production untouched"*) ok "states production was untouched" ;; *) bad "missing safety statement" ;; esac
   [ "$(cat "$RESTORED_DATA_CHECK" 2>/dev/null)" = '250|40' ] \
     && ok "restored synthetic database contains all 250 widgets and 40 gadgets" \

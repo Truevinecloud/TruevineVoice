@@ -1,0 +1,69 @@
+﻿# W6-03 Backup Restore Drill
+
+**Status:** In Progress. Implementation and hosted CI verification are being completed; live production-backup acceptance has not been run.
+
+## Current verified state
+
+- Current `origin/main` at discovery: `15928c66eea1001b80beab2763732d2d7c52226a`.
+- Current public production health response: `status=ok`, `version=82a98d70d4edfea8a2673878f490266d9fc34eff`.
+- Restore integration run `46244351774` passed at `63c389d4aaff1cf406f55b4aae0ae61a72bda6af`. That commit is historical evidence, not current-run evidence.
+- Current main contains encrypted backup/restore tooling, the read-only restore verifier, and a GitHub-hosted PostgreSQL restore integration workflow. The current restore verifier was missing the W6-03 wallet/campaign data checks and did not measure `pg_restore` duration; the drill doc and static checks existed only on an unpublished broad implementation branch.
+- The encrypted backup tool verifies the backup-time ciphertext and plaintext SHA-256 manifest entries, decrypts into private staging, and defaults to verify-only. Its explicit restore path creates a uniquely named container and volume with `--network none`, then removes only resources whose identity it captured.
+
+## W1-10 dependency and publication scope
+
+`infrastructure/backup/README.md` states that the off-site backup activation steps have not been performed. It requires a configured object store, a mode-600 age identity, secure object-store credentials, installed/ enabled systemd units, a successful manual backup, verify-only restore, monitoring and retention policy. The recovery runbook also records that automated/off-site backups were not established. The public health endpoint cannot prove any of these host-side facts.
+
+W1-10 therefore remains unaccepted. The following owner actions are required before selecting a production backup for W6-03: confirm the approved off-site store and retention policy; confirm authorized key custody; provision and configure off-site storage and least-privilege access; install and enable the scheduled backup and freshness monitor; and provide a successful backup inventory/status record with timestamp, size and checksum. Do not place any credentials in GitHub or this report.
+
+The earlier review note in `docs/postgresql-restore-verification-review.md` limited publication to an isolated test branch and excluded the workplan manifest. This current owner assignment authorizes a scoped W6-03 PR and deployment, but does not authorize publishing the excluded manifest or unrelated/credential-bearing PR #131 contents. The W6-03 files are recovered selectively; no credentials are copied.
+
+The tracked repository does not contain the signed MVP v5.1 Section 31 text. The local historical drill record explicitly marked it unavailable. No RTO/RPO target or retention requirement is inferred here. Supply the authoritative Section 31 text and signed workplan when acceptance is reviewed; keep the task In Progress until then.
+
+## Integrity checks implemented
+
+`infrastructure/scripts/restore-integrity.sql` is shared by the isolated verifier and encrypted restore path. It reports counts and an opaque digest of the ledger-derived balance projection by organization and currency, without printing tenant identifiers or balances. It fails acceptance for orphaned tenant rows; organization mismatches between wallets and payment intents; payment-attempt/event reference mismatches; campaign, recipient, contact, execution, call-attempt and audio-reference mismatches; invalid group and usage links; duplicate wallet references; and unvalidated public foreign keys.
+
+The existing schema defines wallet balance as the sum of immutable `wallet_entries`, grouped by currency. There is no separate persisted balance to reconcile against, no explicit reversal/refund discriminator, and no held-reservation model in the current schema. The drill records the recomputed ledger projection digest and existing references; it does not invent refund or reservation rules or change restored data. Campaign status is not reinterpreted as a financial or dispatch invariant.
+
+Restore duration is measured for `pg_restore`, integrity validation, decryption, checksum verification and total restore command execution. The restore integration workflow's disposable synthetic schema now includes valid relationships and a deliberate orphaned wallet fixture; the latter must return failure and cleanup its isolated resources.
+
+## Approval-gated manual acceptance plan
+
+No actual production backup restoration has been executed. After W1-10 evidence is available, provision or designate a dedicated recovery VM separate from the production VPS. Keep it out of the production private network, block inbound access except approved operator administration, allow only the approved object-store access from the host, and run the restored database container with no network. Do not install production application/worker services or provider credentials on it.
+
+Before restore, record the selected backup timestamp, manifest metadata, ciphertext size and checksum. Run verify-only first. Record recovery-host CPU/RAM/disk capacity and free space, plus the backup and decrypted archive sizes. Proceed only if the owner and operator confirm that the dedicated host has enough capacity for the restored PostgreSQL data, indexes, temporary ciphertext/archive and safety margin; current VPS resource figures and the production backup size are not available from the public health endpoint, so a numeric capacity claim is not made here.
+
+Run only after owner approval of the concrete selected backup and recovery VM:
+
+```bash
+# On the dedicated recovery VM, from the exact deployed source release.
+cd /opt/truevinevoice/releases/<approved-release-sha>
+set -a
+. /etc/truevine/backup.env
+set +a
+export BACKUP_KEYFILE=/etc/truevine/backup.key
+
+# Read-only inventory; record the chosen UTC backup timestamp.
+bash infrastructure/backup/restore.sh --list
+BACKUP_TS='<approved-backup-timestamp>'
+
+# Verify-only: downloads, checks ciphertext checksum, decrypts, checks plaintext
+# checksum and archive structure, then scrubs its staging plaintext. No DB restore.
+bash infrastructure/backup/restore.sh --backup "$BACKUP_TS"
+
+# Actual isolated restoration and integrity validation. Do not run before owner approval.
+bash infrastructure/backup/restore.sh --backup "$BACKUP_TS" --restore
+```
+
+The explicit restore command must report the selected recovery point, checksum verification, decryption duration, `pg_restore` duration, integrity-validation duration and total recovery duration. Capture only command output and metadata; do not export SQL rows or customer information. `restore.sh` uses a networkless PostgreSQL container, a separate volume, identity-checked cleanup and private staging. If a resource cannot be positively identified for cleanup, stop and retain it for operator investigation; never use a global Docker prune.
+
+### Stop conditions
+
+Stop without reporting success if the backup or manifest is missing, the timestamp is invalid, the checksum or decryption fails, `pg_restore` fails, required application tables are absent, any integrity count is non-zero, resource isolation is uncertain, capacity is inadequate, or cleanup cannot verify ownership. Do not retry against production, restore into a production database, alter the restored records, or run provider/notification services.
+
+After the run, independently verify that no resources bearing the reported `truevine.restore.run` label remain on the recovery host, securely remove the approved recovery working directory and key material according to owner policy, and recheck production portal/API health without writing data. Record measured timestamps and durations, selected backup creation timestamp, checksum result, integrity result, cleanup evidence and any production health change.
+
+## Acceptance status
+
+Implementation does not equal W6-03 acceptance. The task remains **In Progress** pending W1-10 dependency evidence, authoritative Section 31/RTO/RPO requirements, owner approval of the selected isolated recovery environment, and a successful approved isolated restoration of an actual encrypted production backup with wallet, campaign, tenant and foreign-key integrity evidence and measured recovery time.

@@ -77,8 +77,10 @@ RESTORE_VOLUME_CREATED_AT=""
 RESTORE_CONTAINER_ID=""
 RESTORE_VOLUME_OWNED=0
 RESTORE_CONTAINER_OWNED=0
+integrity_output=""
 restore_exit_cleanup() {
   local status=$?
+  [ -z "$integrity_output" ] || rm -f -- "$integrity_output"
   if declare -F cleanup_restore_resources >/dev/null; then
     cleanup_restore_resources || status=1
   fi
@@ -105,11 +107,15 @@ elif [ -n "$BACKUP_TS" ]; then
 else
   usage
 fi
+[[ "$BACKUP_TS" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] \
+  || die "$EXIT_VERIFY" "invalid backup timestamp; refusing to derive object or staging paths"
 log "selected backup: $BACKUP_TS"
 
 DUMP_KEY="$KEY_PREFIX/$BACKUP_TS.dump.age"
 MANIFEST_KEY="$KEY_PREFIX/$BACKUP_TS.manifest.json"
 store_exists "$DUMP_KEY" || die "$EXIT_VERIFY" "backup object not found: $DUMP_KEY"
+recovery_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+recovery_start=$(date +%s)
 
 # 1. fetch ciphertext and manifest
 cipher="$BACKUP_WORK_DIR/$BACKUP_TS.dump.age"
@@ -122,28 +128,60 @@ else
   die "$EXIT_VERIFY" "manifest missing for $BACKUP_TS; refusing to restore without it"
 fi
 
+manifest_timestamp=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(typeof m.timestamp === "string" ? m.timestamp : "")' "$manifest")
+manifest_database=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(typeof m.database === "string" ? m.database : "")' "$manifest")
+manifest_cipher_bytes=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(Number.isSafeInteger(m.cipher_bytes) ? String(m.cipher_bytes) : "")' "$manifest")
+manifest_dump_bytes=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(Number.isSafeInteger(m.dump_bytes) ? String(m.dump_bytes) : "")' "$manifest")
+manifest_format=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(typeof m.format === "string" ? m.format : "")' "$manifest")
+manifest_encrypted=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(m.encrypted))' "$manifest")
+manifest_cipher=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(typeof m.cipher === "string" ? m.cipher : "")' "$manifest")
+[ "$manifest_timestamp" = "$BACKUP_TS" ] || die "$EXIT_VERIFY" "manifest timestamp does not match the selected backup"
+[ "$manifest_database" = "${BACKUP_PG_DB:-truevine_voice}" ] || die "$EXIT_VERIFY" "manifest database does not match the configured restore target"
+[[ "$manifest_cipher_bytes" =~ ^[1-9][0-9]*$ && "$manifest_dump_bytes" =~ ^[1-9][0-9]*$ ]] \
+  || die "$EXIT_VERIFY" "manifest backup sizes are invalid"
+[ "$manifest_format" = PGDMP ] && [ "$manifest_encrypted" = true ] && [ "$manifest_cipher" = "age/ChaCha20-Poly1305" ] \
+  || die "$EXIT_VERIFY" "manifest does not identify an encrypted custom-format dump"
+log "backup creation timestamp: $manifest_timestamp"
+
 # 2. integrity of the ciphertext in transit.
 #
 # Checked against cipher_sha256, which backup.sh records at upload time. An
 # earlier version compared the downloaded object to its own hash, which can never
 # fail, and so logged a reassuring "sha256 verified" for a file it had in fact
 # checked nothing about.
+cipher_check_start=$(date +%s)
 expected_cipher_sha=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(m.cipher_sha256||"")' "$manifest")
 [ -n "$expected_cipher_sha" ] \
   || die "$EXIT_VERIFY" "manifest has no cipher_sha256; refusing to trust an object against a manifest that cannot vouch for it"
 verify_sha256 "$cipher" "$expected_cipher_sha"
+cipher_bytes=$(stat -c %s "$cipher")
+[ "$cipher_bytes" = "$manifest_cipher_bytes" ] || die "$EXIT_VERIFY" "ciphertext size does not match the backup manifest"
+cipher_check_end=$(date +%s)
+cipher_check_seconds=$((cipher_check_end - cipher_check_start))
+log "ciphertext checksum verification duration: ${cipher_check_seconds}s"
 log "ciphertext fetched: $(stat -c %s "$cipher") bytes"
 
 # 3. decrypt. A wrong key or tampered object fails here, loudly.
 plain="$BACKUP_WORK_DIR/$BACKUP_TS.dump"
 log "decrypting"
+decrypt_start=$(date +%s)
 decrypt_file "$cipher" "$plain"
+decrypt_end=$(date +%s)
+decrypt_seconds=$((decrypt_end - decrypt_start))
+log "decryption duration: ${decrypt_seconds}s"
 
 # 4. integrity of the plaintext against the manifest recorded at backup time.
 # This is the check that catches a truncated upload or a swapped object.
+dump_check_start=$(date +%s)
 expected_sha=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(m.dump_sha256||"")' "$manifest")
 [ -n "$expected_sha" ] || die "$EXIT_VERIFY" "manifest has no dump_sha256"
 verify_sha256 "$plain" "$expected_sha"
+dump_check_end=$(date +%s)
+dump_check_seconds=$((dump_check_end - dump_check_start))
+log "decrypted dump checksum verification duration: ${dump_check_seconds}s"
+dump_bytes=$(stat -c %s "$plain")
+[ "$dump_bytes" = "$manifest_dump_bytes" ] || die "$EXIT_VERIFY" "decrypted dump size does not match the backup manifest"
+log "verified decrypted archive size: ${dump_bytes} bytes"
 
 # 5. structural validity
 [ "$(head -c 5 "$plain")" = "PGDMP" ] || die "$EXIT_VERIFY" "decrypted archive is not a custom-format dump"
@@ -303,6 +341,7 @@ scrub_plaintext "$plain"
 # retried five times and then reported as something it is not.
 restored=0
 restore_err=""
+restore_start=$(date +%s)
 for attempt in 1 2 3 4 5; do
   if restore_err=$(docker exec "$RESTORE_CONTAINER_ID" pg_restore -U postgres -d "$PG_DB" \
         --no-owner --no-privileges /tmp/restore.dump 2>&1); then
@@ -324,6 +363,31 @@ if [ "$restored" != 1 ]; then
   die "$EXIT_VERIFY" "pg_restore failed"
 fi
 
+restore_end=$(date +%s)
+restore_seconds=$((restore_end - restore_start))
+log "pg_restore duration: ${restore_seconds}s"
+
+# Run the same fail-closed ledger and tenant-relationship assertions as the
+# recovery verifier, against this isolated restored database only.
+integrity_sql="$HERE/../scripts/restore-integrity.sql"
+[ -f "$integrity_sql" ] || die "$EXIT_VERIFY" "restore integrity checks are unavailable"
+integrity_output="$BACKUP_WORK_DIR/$BACKUP_TS.integrity"
+integrity_start=$(date +%s)
+docker cp "$integrity_sql" "$RESTORE_CONTAINER_ID:/tmp/restore-integrity.sql" \
+  || die "$EXIT_VERIFY" "could not stage integrity checks into the isolated instance"
+if ! docker exec "$RESTORE_CONTAINER_ID" psql -v ON_ERROR_STOP=1 -U postgres -d "$PG_DB" -tA -f /tmp/restore-integrity.sql \
+    > "$integrity_output" 2>/dev/null; then
+  die "$EXIT_VERIFY" "application integrity validation failed to execute"
+fi
+integrity_findings=$(awk -F'|' '($1 == "TI" || $1 == "X") && ($NF + 0) > 0 { print $2 "=" $NF }' "$integrity_output")
+if [ -n "$integrity_findings" ]; then
+  die "$EXIT_VERIFY" "application integrity validation failed (${integrity_findings})"
+fi
+integrity_end=$(date +%s)
+integrity_seconds=$((integrity_end - integrity_start))
+log "integrity validation duration: ${integrity_seconds}s"
+log "wallet projection, tenant ownership, campaign relationships and validated foreign keys passed"
+
 tables=$(docker exec "$RESTORE_CONTAINER_ID" psql -U postgres -d "$PG_DB" -tAc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" 2>/dev/null || echo 0)
 log "restore complete: $tables table(s) in the isolated instance"
@@ -331,5 +395,11 @@ log "restore complete: $tables table(s) in the isolated instance"
 cleanup_restore_resources || die "$EXIT_VERIFY" "isolated restore cleanup failed; resources were retained where ownership was uncertain"
 RESTORE_CONTAINER_OWNED=0
 RESTORE_VOLUME_OWNED=0
+recovery_end=$(date +%s)
+recovery_ended_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+recovery_seconds=$((recovery_end - recovery_start))
+log "recovery start: $recovery_started_at"
+log "recovery end: $recovery_ended_at"
+log "total recovery duration: ${recovery_seconds}s"
 log "isolated instance discarded; production untouched"
 log "RESTORE VERIFIED for $BACKUP_TS"
