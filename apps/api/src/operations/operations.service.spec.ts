@@ -22,7 +22,13 @@ function service(storeOverrides: Partial<OperationsStore> = {}) {
     ...storeOverrides,
   };
   const health = { check: vi.fn(async () => ({ status: 'ok', dependencies: {} })) };
-  return { operations: new OperationsService(store, health as never), store, health };
+  const observability = { state: { samples: {}, evaluations: [] } };
+  return {
+    operations: new OperationsService(store, health as never, observability as never),
+    store,
+    health,
+    observability,
+  };
 }
 
 describe('OperationsService', () => {

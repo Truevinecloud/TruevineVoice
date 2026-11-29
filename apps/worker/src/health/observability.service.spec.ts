@@ -55,6 +55,9 @@ describe('ObservabilityService (worker)', () => {
         delayed: 2,
         failed: 1,
         oldestWaitingAgeMs: 5000,
+        stalled: 1,
+        retried: 2,
+        totalRetryAttempts: 5,
         error: undefined,
       },
     ]);
@@ -140,6 +143,9 @@ describe('ObservabilityService (worker)', () => {
         delayed: 0,
         failed: 0,
         oldestWaitingAgeMs: undefined,
+        stalled: undefined,
+        retried: undefined,
+        totalRetryAttempts: undefined,
         error: undefined,
       },
     ]);
