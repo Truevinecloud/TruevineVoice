@@ -66,6 +66,32 @@ function buildAuthService(limiter: RateLimiter = permissiveLimiter) {
   return { auth, audit, service };
 }
 
+describe('AuthService.acceptTerms', () => {
+  it('records the current terms and an audit event for an active account', async () => {
+    const { auth, audit, service } = buildAuthService();
+    const user = aUser();
+    auth.users.push(user);
+
+    await service.acceptTerms(user.id, TERMS, CONTEXT.ipPrefix);
+
+    expect(await auth.hasAcceptedTerms(user.id, TERMS)).toBe(true);
+    expect(audit.identityEvents).toEqual([
+      expect.objectContaining({ actorUserId: user.id, action: 'terms.accepted', outcome: 'SUCCESS' }),
+    ]);
+  });
+
+  it('rejects an account suspended after the request was authenticated', async () => {
+    const { auth, audit, service } = buildAuthService();
+    const user = aUser({ status: 'SUSPENDED' });
+    auth.users.push(user);
+
+    await expect(service.acceptTerms(user.id, TERMS, null)).rejects.toBeInstanceOf(AuthError);
+
+    expect(await auth.hasAcceptedTerms(user.id, TERMS)).toBe(false);
+    expect(audit.identityEvents).toHaveLength(0);
+  });
+});
+
 describe('AuthService.signIn', () => {
   it.each([...ORGANIZATION_ROLES, ...PLATFORM_ROLES])('authenticates the isolated %s identity without granting authority at login', async role => {
     const { auth, service } = buildAuthService();
