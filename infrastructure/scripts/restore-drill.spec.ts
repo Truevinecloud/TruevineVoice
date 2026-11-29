@@ -305,6 +305,14 @@ describe('Fail-closed application integrity validation', () => {
     expect(restore).toContain('--network none');
     expect(restore).not.toContain('POSTGRES_HOST_AUTH_METHOD=trust');
   });
+
+  it('retains sanitized aggregate restore evidence without logging FK definitions', () => {
+    expect(restore).toContain('case "$evidence_line" in');
+    expect(restore).toContain('R\\|*|W\\|*|I\\|*|X\\|*|TI\\|*');
+    expect(restore).toContain('log "restore evidence: $evidence_line"');
+    expect(integritySql).toContain("'I|public_index_count|'");
+    expect(integritySql).toContain("'I|public_foreign_key_count|'");
+  });
 });
 
 describe('Schema and migration compatibility', () => {
