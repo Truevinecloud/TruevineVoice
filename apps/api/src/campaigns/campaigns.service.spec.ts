@@ -111,6 +111,7 @@ function buildService(): {
   service: CampaignsService;
   store: FakeCampaignStore;
   audit: FakeAuditStore;
+  audioScopes: string[];
 } {
   const audit = new FakeAuditStore();
   const store = new FakeCampaignStore(audit);
