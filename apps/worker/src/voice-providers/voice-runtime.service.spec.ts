@@ -99,8 +99,10 @@ function syntheticCallResponse(): Response {
 
 function createService(db: FakeDatabase, options: ServiceOptions = {}) {
   const fetchMock = vi.fn(
-    async (_input: RequestInfo | URL, _init?: RequestInit): Promise<Response> =>
-      syntheticCallResponse(),
+    async (
+      _input: Parameters<typeof fetch>[0],
+      _init?: Parameters<typeof fetch>[1],
+    ): Promise<Response> => syntheticCallResponse(),
   );
   const key = options.key === undefined ? KEY : options.key;
   const service = new VoiceRuntimeService(
