@@ -165,13 +165,11 @@ export default function VoiceProvidersPage() {
   const readinessBadge = readinessStatus(readinessState);
   const savedConfig = Boolean(configuration?.keyPresent);
 
-  async function refreshEnvironmentState(next: Environment) {
-    const [nextReadiness, nextHistory] = await Promise.all([
+  function loadEnvironmentState(next: Environment) {
+    return Promise.all([
       api<Readiness>(`/platform/voice-providers/${next}/readiness`),
       api<HistoryEvent[]>(`/platform/voice-providers/${next}/history`),
     ]);
-    setReadiness(nextReadiness);
-    setHistory(nextHistory);
   }
 
   useEffect(() => {
@@ -199,12 +197,20 @@ export default function VoiceProvidersPage() {
 
   useEffect(() => {
     let disposed = false;
-    void refreshEnvironmentState(environment).catch(() => {
-      if (!disposed) {
-        setMessage('Readiness and history could not be loaded for this environment.');
-        setMessageTone('danger');
-      }
-    });
+    void loadEnvironmentState(environment).then(
+      ([nextReadiness, nextHistory]) => {
+        if (!disposed) {
+          setReadiness(nextReadiness);
+          setHistory(nextHistory);
+        }
+      },
+      () => {
+        if (!disposed) {
+          setMessage('Readiness and history could not be loaded for this environment.');
+          setMessageTone('danger');
+        }
+      },
+    );
     return () => { disposed = true; };
   }, [environment]);
 
@@ -240,7 +246,7 @@ export default function VoiceProvidersPage() {
       setReadiness(result.readiness);
       setMessage(successMessage);
       setMessageTone('success');
-      void refreshEnvironmentState(environment).catch(() => undefined);
+      void loadEnvironmentState(environment).catch(() => undefined);
     } catch {
       fail('The request was rejected. Review the readiness details and your Platform Owner access.');
     } finally {
