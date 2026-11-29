@@ -5,13 +5,7 @@
  * and notification destinations without code changes.
  */
 
-import type { AlertRule, AlertSeverity } from './metrics.js';
-
-/** Parses a comma-separated string of numbers. */
-function parseNumberList(value: string | undefined): number[] {
-  if (!value) return [];
-  return value.split(',').map((v) => Number(v.trim())).filter((n) => Number.isFinite(n));
-}
+import type { AlertRule } from './metrics.js';
 
 /** Parses a threshold string like "warning=80,critical=90". */
 function parseThresholds(value: string | undefined): { warning?: number; critical?: number } {

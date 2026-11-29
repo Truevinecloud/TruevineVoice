@@ -1,4 +1,4 @@
-import type { QueueDepthSample } from '@truevine/shared';
+import { ProviderMonitorRegistry, type QueueDepthSample } from '@truevine/shared';
 import type { Redis } from 'ioredis';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +64,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     await service.onModuleInit();
@@ -89,6 +90,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     await service.onModuleInit();
@@ -114,6 +116,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     await service.onModuleInit();
@@ -146,6 +149,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     await service.onModuleInit();
@@ -180,6 +184,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     // Should not throw even though initialize fails
@@ -200,6 +205,7 @@ describe('ObservabilityService (worker)', () => {
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      new ProviderMonitorRegistry(),
     );
 
     service.onModuleDestroy();

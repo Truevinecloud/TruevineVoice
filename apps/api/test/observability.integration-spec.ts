@@ -18,9 +18,11 @@ function makeConfig() {
   } as never;
 }
 
+const stubRedis = {} as never;
+
 describe('ObservabilityController (integration)', () => {
   it('returns observability state with all expected fields', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     const state = await service.collectOnce();
@@ -78,7 +80,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes provider failures', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     service.recordProviderFailure();
@@ -95,7 +97,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes payment failures', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     service.recordPaymentFailure();
@@ -107,7 +109,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('handles collection errors gracefully', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     // Should not throw even if collection has issues
@@ -119,7 +121,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('isCollecting prevents overlapping cycles', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     // Start a collection

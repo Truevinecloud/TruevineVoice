@@ -84,14 +84,26 @@ export interface DeliveryResult {
 export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
-  private readonly logger = {
-    log: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
 
   constructor(config: NotificationServiceConfig) {
     this.config = config;
+  }
+
+  private log(
+    level: 'log' | 'error',
+    message: string,
+    fields: Record<string, unknown>,
+  ): void {
+    const entry = buildLogEntry(
+      'truevine-voice-observability',
+      level,
+      message,
+      generateCorrelationId(),
+      fields,
+    );
+    const line = `${serializeLogEntry(entry)}\n`;
+    if (level === 'error') process.stderr.write(line);
+    else process.stdout.write(line);
   }
 
   /** Get enabled destinations that match the severity. */
@@ -115,28 +127,42 @@ export class NotificationService implements AlertNotifier {
 
     // Fire all deliveries in parallel, collect results
     const results = await Promise.allSettled(
-      destinations.map((dest) => this.deliverToDestination(dest, payload, evaluation)),
+      destinations.map((dest) => this.deliverToDestination(dest, payload)),
     );
 
-    // Log results
+    // Log results without echoing destination URLs or provider error text.
     for (const [index, result] of results.entries()) {
       const destination = destinations[index];
       if (!destination) continue;
       if (result.status === 'fulfilled') {
         const delivery = result.value;
         if (delivery.success) {
-          this.logger.log(
-            `Alert notification delivered to ${destination.name} (${delivery.latencyMs}ms)`,
-          );
+          this.log('log', `Alert notification delivered to ${destination.name}`, {
+            event: 'alert_notification',
+            outcome: 'delivered',
+            severity: evaluation.severity,
+            latencyMs: delivery.latencyMs,
+          });
         } else {
-          this.logger.error(
-            `Alert notification failed to ${destination.name} after ${delivery.attempts} attempts: ${delivery.error}`,
+          this.log(
+            'error',
+            `Alert notification failed to ${destination.name} after ${delivery.attempts} attempts`,
+            {
+              event: 'alert_notification',
+              outcome: 'delivery_failed',
+              severity: evaluation.severity,
+              reason: 'delivery_failed',
+              latencyMs: delivery.latencyMs,
+            },
           );
         }
       } else {
-        this.logger.error(
-          `Alert notification threw for ${destination.name}: ${result.reason}`,
-        );
+        this.log('error', `Alert notification threw for ${destination.name}`, {
+          event: 'alert_notification',
+          outcome: 'delivery_threw',
+          severity: evaluation.severity,
+          reason: result.reason instanceof Error ? result.reason.name : 'unknown_error',
+        });
       }
     }
   }
@@ -166,7 +192,6 @@ export class NotificationService implements AlertNotifier {
   private async deliverToDestination(
     destination: NotificationDestination,
     payload: Record<string, unknown>,
-    evaluation: AlertEvaluation,
   ): Promise<DeliveryResult> {
     const startTime = Date.now();
 
