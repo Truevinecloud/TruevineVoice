@@ -19,9 +19,8 @@ const ALLOWED = [
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/adjustments$/i,
   /^platform\/payments\/(me|providers)$/,
   /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/activation)?$/i,
-  /^platform\/voice-providers$/i,
-  /^platform\/voice-providers\/(SANDBOX|PRODUCTION)$/i,
-  /^platform\/voice-providers\/(SANDBOX|PRODUCTION)\/connection$/i,
+  /^platform\/voice-providers$/,
+  /^platform\/voice-providers\/(SANDBOX|PRODUCTION)(\/(connection|activation|rotation|reencryption|history|readiness))?$/,
 ];
 
 function noStoreJson(body: unknown, status: number) {

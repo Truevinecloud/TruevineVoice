@@ -10,6 +10,10 @@ import type { HealthReport } from '@truevine/shared';
 import type { AuditStore } from '../auth/auth.store.js';
 import { AUDIT_STORE } from '../auth/tokens.js';
 import { HealthService } from '../health/health.service.js';
+import {
+  VoiceProvidersService,
+  type VoiceProviderDiagnostic,
+} from '../voice-providers/voice-providers.service.js';
 import { TECHNICAL_STORE } from './tokens.js';
 import type { TechnicalAuditTrail, TechnicalStore } from './technical.store.js';
 
@@ -17,10 +21,10 @@ import type { TechnicalAuditTrail, TechnicalStore } from './technical.store.js';
  * Read-only technical diagnostics for platform operators (RBAC-010).
  *
  * The design constraint is honesty about what this system can actually report.
- * Voice providers, queues and log storage do not exist yet, and a view that
- * simply omitted them would read as "there are none" - a false statement. Each
- * unavailable domain is therefore named, with the reason, rather than rendered
- * as an empty section.
+ * Voice provider status is derived from stored configuration and injected
+ * environment gates through `VoiceProvidersService`; no live provider call,
+ * campaign release or billing action is made by a diagnostics read. Domains
+ * without a data model are still named rather than shown as empty.
  *
  * Every method records an audit event before returning data, and an audit
  * failure fails the request rather than the read: "we could not record that
@@ -30,27 +34,15 @@ import type { TechnicalAuditTrail, TechnicalStore } from './technical.store.js';
 /** Page size for the platform audit trail. Fixed; no caller-supplied limit. */
 const PAGE_SIZE = 50;
 
-/**
- * Integration status of every provider technical views could report on.
- *
- * `not_integrated` is a fact about the deployment, not an error: Africa's
- * Talking is the intended first Voice adapter and is deliberately not built
- * yet (AGENTS.md 8). Copying `OperationsService.healthReport`'s vocabulary
- * keeps the two views from drifting into different words for the same state.
- */
+/** A provider status derived only from stored facts and injected gates. */
 export interface ProviderStatus {
   readonly name: string;
-  readonly status: 'not_integrated';
+  readonly status: 'ready' | 'not_ready';
   readonly detail: string;
+  readonly environments: readonly VoiceProviderDiagnostic[];
 }
 
-const PROVIDERS: readonly ProviderStatus[] = [
-  {
-    name: 'africas_talking_voice',
-    status: 'not_integrated',
-    detail: 'The first Voice adapter. Declared as an interface only; no SDK is linked.',
-  },
-];
+const PROVIDER_NAME = 'africas_talking_voice';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -83,6 +75,7 @@ export class TechnicalService {
     @Inject(HealthService) private readonly health: HealthService,
     @Inject(TECHNICAL_STORE) private readonly store: TechnicalStore,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
+    @Inject(VoiceProvidersService) private readonly voiceProviders: VoiceProvidersService,
   ) {}
 
   operatorContext(platformRole: PlatformRole | null) {
@@ -98,7 +91,10 @@ export class TechnicalService {
    * health has exactly one definition.
    */
   async overview(actorUserId: string) {
-    const health = await this.health.check();
+    const [health, provider] = await Promise.all([
+      this.health.check(),
+      this.voiceProviderStatus(),
+    ]);
 
     await this.recordIdentityEvent(actorUserId, 'platform.technical.overview_viewed', {
       status: health.status,
@@ -108,13 +104,15 @@ export class TechnicalService {
     return {
       application: this.applicationView(health),
       subsystems: {
-        // Each subsystem reports the same three-field shape so a reader does
-        // not have to learn a different vocabulary per domain: what it is,
-        // whether it is integrated, and why not when it is not.
         voiceProvider: {
-          status: 'not_integrated' as const,
+          status: provider.status,
           activeCalls: null,
-          detail: 'No voice provider integration is configured.',
+          configured: provider.environments.some((item) => item.configured),
+          enabled: provider.environments.some((item) => item.enabled),
+          ready: provider.status === 'ready',
+          reasons: provider.environments.flatMap((item) => item.reasons),
+          detail: provider.detail,
+          environments: provider.environments,
         },
         queues: {
           status: 'not_integrated' as const,
@@ -131,10 +129,11 @@ export class TechnicalService {
   }
 
   async providers(actorUserId: string) {
+    const provider = await this.voiceProviderStatus();
     await this.recordIdentityEvent(actorUserId, 'platform.technical.providers_viewed');
 
     return {
-      providers: PROVIDERS,
+      providers: [provider],
       notAvailable: ['provider_webhooks', 'voice_calls', 'messages'] as const,
     };
   }
@@ -223,6 +222,40 @@ export class TechnicalService {
             },
       ),
       nextCursor: events.length > PAGE_SIZE ? this.encodeCursor(page.at(-1)!) : null,
+    };
+  }
+
+  /**
+   * Uses the provider service's stored-fact diagnostics only. A failure to read
+   * those facts is reported as not ready with an explicit reason, never as a
+   * live availability claim and never as "not integrated".
+   */
+  private async voiceProviderStatus(): Promise<ProviderStatus> {
+    const diagnostics = await this.voiceProviders.diagnostics();
+    const environments: readonly VoiceProviderDiagnostic[] = diagnostics ?? [
+      {
+        environment: 'SANDBOX',
+        configured: false,
+        enabled: false,
+        ready: false,
+        reasons: [{ code: 'PROVIDER_STATUS_UNAVAILABLE', message: 'Provider status could not be read.' }],
+      },
+      {
+        environment: 'PRODUCTION',
+        configured: false,
+        enabled: false,
+        ready: false,
+        reasons: [{ code: 'PROVIDER_STATUS_UNAVAILABLE', message: 'Provider status could not be read.' }],
+      },
+    ];
+    const ready = environments.some((item) => item.ready);
+    return {
+      name: PROVIDER_NAME,
+      status: ready ? 'ready' : 'not_ready',
+      detail: ready
+        ? 'Stored configuration reports a ready environment; no live provider call was made.'
+        : 'Stored configuration is not ready; no live provider call was made.',
+      environments,
     };
   }
 

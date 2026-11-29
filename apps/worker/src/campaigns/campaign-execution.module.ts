@@ -13,6 +13,9 @@ import {
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
 import { DispatchGuard } from '../reliability/dispatch-guard.service.js';
+import { VoiceRuntimeModule } from '../voice-providers/voice-runtime.module.js';
+import { VoiceRuntimeService } from '../voice-providers/voice-runtime.service.js';
+import { VOICE_RUNTIME_CONFIG_ENABLED } from '../voice-providers/voice-runtime.tokens.js';
 import { CampaignExecutionClaimService } from './campaign-execution-claim.service.js';
 import { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
 import {
@@ -74,6 +77,30 @@ export function loadCallbackSource(env: NodeJS.ProcessEnv = process.env): Callba
     : CALLBACK_SOURCES.fake;
 }
 
+/**
+ * Stored-configuration dispatch replaces the legacy isolated AT_* path only
+ * when explicitly enabled. The adapter returned by the runtime reader is used
+ * as-is: no retry wrapper is added here, so idempotency, duplicate prevention
+ * and ambiguous-response handling remain in the initiation/reconciliation
+ * services.
+ */
+export async function loadVoicePort(
+  runtimeEnabled: boolean,
+  runtime: VoiceRuntimeService,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<VoicePort> {
+  if (runtimeEnabled) return runtime.requireAdapter();
+  return loadVoiceAdapter(env);
+}
+
+export function loadRuntimeCallbackSource(
+  runtimeEnabled: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): CallbackSource {
+  if (runtimeEnabled) return CALLBACK_SOURCES.africasTalking;
+  return loadCallbackSource(env);
+}
+
 export function loadDispatchCostPolicy(
   mode: CampaignExecutionMode,
   env: NodeJS.ProcessEnv = process.env,
@@ -89,6 +116,7 @@ export function loadDispatchCostPolicy(
 }
 
 @Module({
+  imports: [VoiceRuntimeModule],
   providers: [
     CampaignExecutionProcessor,
     { provide: CAMPAIGN_EXECUTION_MODE, useFactory: loadExecutionMode },
@@ -99,8 +127,16 @@ export function loadDispatchCostPolicy(
     },
     DispatchGuard,
     CampaignExecutionClaimService,
-    { provide: VOICE_PORT, useFactory: loadVoiceAdapter },
-    { provide: CALLBACK_SOURCE, useFactory: loadCallbackSource },
+    {
+      provide: VOICE_PORT,
+      useFactory: loadVoicePort,
+      inject: [VOICE_RUNTIME_CONFIG_ENABLED, VoiceRuntimeService],
+    },
+    {
+      provide: CALLBACK_SOURCE,
+      useFactory: loadRuntimeCallbackSource,
+      inject: [VOICE_RUNTIME_CONFIG_ENABLED],
+    },
     CallInitiationReconciliationService,
     CampaignCallInitiationService,
   ],

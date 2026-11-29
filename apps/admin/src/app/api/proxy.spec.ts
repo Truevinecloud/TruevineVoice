@@ -121,7 +121,10 @@ describe('platform session proxy', () => {
 
   it('keeps unapproved provider and metrics routes outside the admin proxy allowlist', async () => {
     const paths = [
-      ['platform', 'voice-providers', 'PRODUCTION', 'activation'],
+      ['platform', 'voice-providers', 'PRODUCTION', 'test-connection'],
+      ['platform', 'voice-providers', 'STAGING', 'activation'],
+      ['platform', 'voice-providers', 'production', 'activation'],
+      ['platform', 'voice-providers', 'PRODUCTION', 'activation', 'extra'],
       ['metrics'],
       ['webhooks', 'africastalking'],
       ['organizations', 'org', 'campaigns', 'campaign', 'sms-fallback'],
@@ -177,6 +180,54 @@ describe('platform session proxy', () => {
     const [, saveInit] = fetchMock.mock.calls[1]!;
     expect(Buffer.from(saveInit?.body as ArrayBuffer).toString()).toContain('prodapp');
     expect((saveInit?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-value');
+  });
+
+  it('forwards only the reviewed voice-provider governance routes', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ environment: 'SANDBOX' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const cases = [
+      { method: 'GET', suffix: 'readiness' },
+      { method: 'GET', suffix: 'history' },
+      { method: 'PUT', suffix: 'activation' },
+      { method: 'PUT', suffix: 'rotation' },
+      { method: 'PUT', suffix: 'reencryption' },
+    ] as const;
+
+    for (const { method, suffix } of cases) {
+      const request = new NextRequest('https://admin.example.test/admin/api/x', {
+        method,
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-value',
+          'content-type': 'application/json',
+        },
+        ...(method === 'GET' ? {} : { body: JSON.stringify({}) }),
+      });
+      const response = await (method === 'GET' ? GET : PUT)(request, {
+        params: Promise.resolve({
+          path: ['platform', 'voice-providers', 'SANDBOX', suffix],
+        }),
+      });
+      expect(response.status, suffix).toBe(200);
+    }
+
+    expect(fetchMock.mock.calls.map(([target]) => String(target))).toEqual([
+      'https://api.example.test/platform/voice-providers/SANDBOX/readiness',
+      'https://api.example.test/platform/voice-providers/SANDBOX/history',
+      'https://api.example.test/platform/voice-providers/SANDBOX/activation',
+      'https://api.example.test/platform/voice-providers/SANDBOX/rotation',
+      'https://api.example.test/platform/voice-providers/SANDBOX/reencryption',
+    ]);
+    const [, activationInit] = fetchMock.mock.calls[2]!;
+    expect((activationInit?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-value');
   });
 
   it('sets no-store when the upstream API URL is missing', async () => {

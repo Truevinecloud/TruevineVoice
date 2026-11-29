@@ -16,8 +16,8 @@ export default function TechnicalProvidersPage() {
           </div>
           <ProvidersTable providers={data.providers} />
           <p className="footnote">
-            No live connection test or credential changes are supported. Unavailable:{' '}
-            {data.notAvailable.join(', ')}.
+            This read-only view makes no live connection test and performs no credential
+            changes. Unavailable: {data.notAvailable.join(', ')}.
           </p>
         </section>
       )}

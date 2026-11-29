@@ -180,6 +180,48 @@ fails and the previous release is restored. Do not weaken the check or add a
 fallback key to make a deployment pass. Rotating the key makes stored ciphertext
 unreadable; no rotation procedure exists yet.
 
+### Voice-provider governance variables
+
+Platform Owners enter Africa’s Talking API keys in Admin. Those values are never
+placed in `.env`. Two additional encryption-key variables and two opt-in gates
+control stored credentials and activation:
+
+- `VOICE_CREDENTIAL_ENCRYPTION_KEY` — a base64-encoded 32-byte AES-256-GCM key,
+  generated once per environment. It is not a boot requirement: if absent or
+  malformed, configuration, readiness and activation fail closed with 503 rather
+  than using a default key.
+- `VOICE_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` — the immediately preceding key,
+  present only for a reviewed re-encryption. An absent or invalid value makes
+  re-encryption fail closed with 503; a key identical to the current one is a
+  409 no-op. Remove it after re-encryption is verified.
+- `VOICE_PRODUCTION_ACTIVATION_AUTHORIZED` — defaults to false. Set it to the
+  literal string `true` only after Production activation is explicitly approved.
+  It is a governance gate, not approval of live call dispatch or billing.
+- `VOICE_EMERGENCY_STOP` — defaults to false. Set it to the literal string `true`
+  to block activation and report every environment as not ready. It never
+  blocks explicit deactivation.
+
+Confirm the two key values are present and correctly shaped without printing
+them:
+
+```bash
+cd /var/www/TruevineVoice
+node -e '
+const fs = require("node:fs");
+const env = fs.readFileSync(".env", "utf8").split(/\r?\n/);
+for (const name of ["VOICE_CREDENTIAL_ENCRYPTION_KEY", "VOICE_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS"]) {
+  const line = env.find((entry) => entry.startsWith(`${name}=`));
+  const value = line ? line.slice(line.indexOf("=") + 1) : "";
+  const valid = /^[A-Za-z0-9+/]{43}=$/.test(value) && Buffer.from(value, "base64").length === 32;
+  console.log(`${name} ${valid ? "present and valid" : "missing or invalid"}`);
+}
+'
+```
+
+Do not paste either key into a terminal transcript, GitHub, chat or an issue.
+Readiness is derived from stored configuration and these injected gates only; it
+does not make a live provider call.
+
 Create `/var/www/TruevineVoice/deployment.json` privately on the VPS using this
 shape, replacing the API URL with the route found in the Nginx audit:
 
