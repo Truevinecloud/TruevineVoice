@@ -1,5 +1,17 @@
 # W2-02 acceptance tracking
 
+## CSV import validation and replay
+
+The server accepts a UTF-8 BOM before quoted headers. Within a batch the first
+valid record for a normalized phone supplies the contact fields. An invalid
+record leaves subsequent valid records eligible for import. Later valid duplicate
+records are reported as rejected, while an opt-out on any valid duplicate applies
+to the retained contact. Import cannot grant consent or clear suppression.
+
+The disposable PostgreSQL suite verifies concurrent replay of the same batch,
+rejection of a conflicting payload, durable suppression and tenant-scoped import
+lookup. Actual production imports are outside non-destructive verification.
+
 ## Increment 1 — Contacts
 
 The user reported successful manual testing in the live application using the

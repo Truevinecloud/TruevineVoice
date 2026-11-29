@@ -515,7 +515,7 @@ describe('W2-02 PostgreSQL contacts acceptance', () => {
   it('processes resumable imports idempotently without granting consent or clearing suppression', async () => {
     await store.createImport({ organizationId, actorUserId, importId, mapping: {} });
     const csv =
-      'phone,name,groups,consent,suppressed\n0772000002,Sam,Imported,yes,false\n0772000003,Jo,Imported,,true\n0772000002,Duplicate,Imported,,false';
+      'phone,name,groups,consent,suppressed\n0772000002,Sam,Imported,yes,false\n0772000003,Jo,Imported,,false\n+256772000003,Duplicate,Imported,,true';
     const parsed = parseContactImportBatch(csv, {});
     const batch = {
       organizationId,
@@ -526,7 +526,11 @@ describe('W2-02 PostgreSQL contacts acceptance', () => {
       rows: parsed.rows,
       resolvedMapping: parsed.resolvedMapping,
     };
-    const first = await store.processImportBatch(batch);
+    const [first, replay] = await Promise.all([
+      store.processImportBatch(batch),
+      store.processImportBatch(batch),
+    ]);
+    expect(replay).toEqual(first);
     expect(first.rows.map((row) => row.outcome)).toEqual(['CREATED', 'CREATED', 'REJECTED']);
     expect(first.rows[0]?.warningCodes).toContain('consent_not_granted_from_import');
     expect(first.summary).toMatchObject({

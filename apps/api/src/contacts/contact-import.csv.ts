@@ -203,7 +203,7 @@ export function parseContactImportBatch(csv: string, mapping: ColumnMapping): Pa
   if (Buffer.byteLength(csv, 'utf8') > MAX_IMPORT_BATCH_BYTES) {
     invalid(`Each CSV batch must be at most ${MAX_IMPORT_BATCH_BYTES} bytes.`);
   }
-  const rawRows = parseCsv(csv);
+  const rawRows = parseCsv(csv.replace(/^\uFEFF/, ''));
   const headers = rawRows[0] as string[];
   const columns = resolveColumns(headers, mapping);
   const resolvedMapping: Record<string, string> = {};
@@ -218,7 +218,8 @@ export function parseContactImportBatch(csv: string, mapping: ColumnMapping): Pa
     invalid(`Each CSV batch may contain at most ${MAX_IMPORT_BATCH_ROWS} data rows.`);
   }
 
-  const seenPhones = new Set<string>();
+  const acceptedPhones = new Map<string, number>();
+  const suppressedPhones = new Set<string>();
   const rows: ParsedContactRow[] = dataRows.map((cells, index) => {
     const rowNumber = index + 2;
     const warnings: string[] = [];
@@ -243,18 +244,6 @@ export function parseContactImportBatch(csv: string, mapping: ColumnMapping): Pa
         rejectionCode: 'invalid_phone',
       };
     }
-    if (seenPhones.has(phoneE164)) {
-      return {
-        rowNumber,
-        phoneE164,
-        groups: [],
-        applySuppression: false,
-        warningCodes: warnings,
-        rejectionCode: 'duplicate_phone_in_batch',
-      };
-    }
-    seenPhones.add(phoneE164);
-
     const name = textAt(cells, columns.name);
     const email = textAt(cells, columns.email);
     let rejectionCode: string | undefined;
@@ -279,6 +268,12 @@ export function parseContactImportBatch(csv: string, mapping: ColumnMapping): Pa
     const suppression = parseSuppression(textAt(cells, columns.suppressed));
     if (suppression.warning) warnings.push(suppression.warning);
     const consent = consentWarnings(textAt(cells, columns.consent));
+    const applySuppression = suppression.suppressed || consent.suppress;
+    if (!rejectionCode) {
+      if (applySuppression) suppressedPhones.add(phoneE164);
+      if (acceptedPhones.has(phoneE164)) rejectionCode = 'duplicate_phone_in_batch';
+      else acceptedPhones.set(phoneE164, index);
+    }
 
     return {
       rowNumber,
@@ -286,11 +281,19 @@ export function parseContactImportBatch(csv: string, mapping: ColumnMapping): Pa
       name,
       email,
       groups: [...groups.values()],
-      applySuppression: suppression.suppressed || consent.suppress,
+      applySuppression: !rejectionCode && applySuppression,
       warningCodes: [...warnings, ...consent.warnings],
       rejectionCode,
     };
   });
+
+  // Keep the first valid row's details, while honoring an opt-out on any valid duplicate.
+  for (const phone of suppressedPhones) {
+    const index = acceptedPhones.get(phone);
+    if (index === undefined) continue;
+    const accepted = rows[index];
+    if (accepted) rows[index] = { ...accepted, applySuppression: true };
+  }
 
   return { rows, resolvedMapping };
 }
