@@ -25,11 +25,10 @@ export function SettingsHeader({ title }: { title: string }) {
 }
 
 export function SettingsNav({ current }: { current: SettingsSection }) {
-  // Voice provider settings are intentionally not linked here until platform
-  // owner approval; the page remains reachable only by direct navigation.
   const sections: Array<{ key: SettingsSection; href: string; label: string }> = [
     { key: 'overview', href: '/settings', label: 'Settings' },
     { key: 'payments', href: '/settings/payments', label: 'Payment integrations' },
+    { key: 'voice-providers', href: '/settings/voice-providers', label: 'Voice Providers' },
   ];
 
   return (
