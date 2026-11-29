@@ -1463,6 +1463,11 @@ button:disabled {
   line-height: 1.45;
 }
 
+.campaign-builder__hint a {
+  color: var(--campaign-green);
+  font-weight: 650;
+}
+
 .campaign-builder__empty {
   display: grid;
   gap: 0.15rem;

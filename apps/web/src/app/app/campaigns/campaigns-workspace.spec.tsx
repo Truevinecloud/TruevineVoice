@@ -208,6 +208,7 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain('Ready for review');
     expect(host.textContent).toContain('4 currently eligible contacts');
       expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
+      expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
     expect(
       requests.some(
         (request) =>

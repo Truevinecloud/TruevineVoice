@@ -26,7 +26,12 @@ type Pricing =
 
 function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined }) {
   if (pricing?.status !== 'estimated') {
-    return <p>Pricing is unavailable. No campaign quote was issued.</p>;
+    return (
+      <p>
+        Pricing is unavailable. No campaign quote was issued. Approved tariffs and a spending cap
+        are required before any priced execution.
+      </p>
+    );
   }
 
   const format = (amountMinor: string) =>
