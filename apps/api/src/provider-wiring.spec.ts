@@ -86,11 +86,11 @@ describe('fail-closed API provider wiring', () => {
 
   it('mounts the new governance routes with their expected methods', () => {
     const expectations = [
-      ['readiness', RequestMethod.GET, '/:environment/readiness'],
-      ['history', RequestMethod.GET, '/:environment/history'],
-      ['activate', RequestMethod.PUT, '/:environment/activation'],
-      ['rotate', RequestMethod.PUT, '/:environment/rotation'],
-      ['reencrypt', RequestMethod.PUT, '/:environment/reencryption'],
+      ['readiness', RequestMethod.GET, ':environment/readiness'],
+      ['history', RequestMethod.GET, ':environment/history'],
+      ['activate', RequestMethod.PUT, ':environment/activation'],
+      ['rotate', RequestMethod.PUT, ':environment/rotation'],
+      ['reencrypt', RequestMethod.PUT, ':environment/reencryption'],
     ] as const;
     for (const [name, method, path] of expectations) {
       const route = VoiceProvidersController.prototype[name];

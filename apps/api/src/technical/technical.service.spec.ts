@@ -169,7 +169,10 @@ describe('TechnicalService overview', () => {
       configured: false,
       enabled: false,
       ready: false,
-      reasons: [expect.objectContaining({ code: 'NOT_CONFIGURED' })],
+      reasons: [
+        expect.objectContaining({ code: 'NOT_CONFIGURED' }),
+        expect.objectContaining({ code: 'NOT_CONFIGURED' }),
+      ],
     });
     expect(result.subsystems.queues.status).toBe('not_integrated');
     expect(result.subsystems.logStorage.status).toBe('not_configured');

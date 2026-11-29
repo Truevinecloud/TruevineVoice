@@ -188,10 +188,17 @@ export default function VoiceProvidersPage() {
     return () => { disposed = true; };
   }, []);
 
-  useEffect(() => {
-    let disposed = false;
+  function selectEnvironment(next: Environment) {
+    if (next === environment) return;
+    // Clear state derived from the previous environment at the point of the
+    // user action, not synchronously inside an effect (react-hooks lint rule).
     setReadiness(null);
     setHistory(null);
+    setEnvironment(next);
+  }
+
+  useEffect(() => {
+    let disposed = false;
     void refreshEnvironmentState(environment).catch(() => {
       if (!disposed) {
         setMessage('Readiness and history could not be loaded for this environment.');
@@ -346,7 +353,7 @@ export default function VoiceProvidersPage() {
               value={environment}
               disabled={busy}
               onChange={(event) => {
-                setEnvironment(event.target.value === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX');
+                selectEnvironment(event.target.value === 'PRODUCTION' ? 'PRODUCTION' : 'SANDBOX');
                 setFieldErrors({});
                 setConfirmation(null);
                 setConfirmationValue('');

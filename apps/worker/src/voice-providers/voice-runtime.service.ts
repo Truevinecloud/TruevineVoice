@@ -100,7 +100,7 @@ export class VoiceRuntimeService {
     @Inject(VOICE_PRODUCTION_ACTIVATION_AUTHORIZED)
     private readonly productionAuthorized: boolean,
     @Inject(VOICE_EMERGENCY_STOP) private readonly emergencyStop: boolean,
-    @Inject(VOICE_RUNTIME_FETCH) private readonly fetch: typeof fetch,
+    @Inject(VOICE_RUNTIME_FETCH) private readonly request: typeof fetch,
   ) {}
 
   async readiness(): Promise<VoiceRuntimeReadiness> {
@@ -188,7 +188,7 @@ export class VoiceRuntimeService {
         apiKey,
         voiceNumber,
         environment: this.environment,
-        fetch: this.fetch,
+        fetch: this.request,
       },
     };
   }
