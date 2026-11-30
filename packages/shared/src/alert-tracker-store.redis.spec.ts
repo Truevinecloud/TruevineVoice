@@ -21,9 +21,9 @@ describe('Redis Alert Tracker Concurrency', () => {
   afterAll(async () => {
     // Clean up test keys only
     const keys1 = await redis1.keys('test:alert:*');
-    if (keys1.length > 0) await (redis1 as any).del(...keys1);
+    if (keys1.length > 0) { for (const k of keys1) await redis1.del(k); }
     const keys2 = await redis2.keys('test:alert:*');
-    if (keys2.length > 0) await (redis2 as any).del(...keys2);
+    if (keys2.length > 0) { for (const k of keys2) await redis2.del(k); }
     await redis1.quit();
     await redis2.quit();
   });
