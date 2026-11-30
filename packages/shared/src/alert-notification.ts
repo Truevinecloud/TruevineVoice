@@ -14,6 +14,8 @@ import {
   generateCorrelationId,
   redactRecord,
   serializeLogEntry,
+  StructuredLogger,
+  consoleStructuredLogger,
 } from './logging.js';
 
 /** Notification destination types. */
@@ -84,14 +86,11 @@ export interface DeliveryResult {
 export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
-  private readonly logger = {
-    log: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  private readonly logger: StructuredLogger;
 
-  constructor(config: NotificationServiceConfig) {
+  constructor(config: NotificationServiceConfig, logger?: StructuredLogger) {
     this.config = config;
+    this.logger = logger ?? consoleStructuredLogger;
   }
 
   /** Get enabled destinations that match the severity. */
@@ -119,9 +118,11 @@ export class NotificationService implements AlertNotifier {
     );
 
     // Log results
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i];
-      const dest = destinations[i];
+    let index = 0;
+    for (const result of results) {
+      const dest = destinations[index];
+      index++;
+      if (!dest) continue;
       if (result.status === 'fulfilled') {
         const delivery = result.value;
         if (delivery.success) {
@@ -134,8 +135,9 @@ export class NotificationService implements AlertNotifier {
           );
         }
       } else {
+        const reason = result.reason;
         this.logger.error(
-          `Alert notification threw for ${dest.name}: ${result.reason}`,
+          `Alert notification threw for ${dest.name}: ${reason instanceof Error ? reason.message : String(reason)}`,
         );
       }
     }
@@ -166,7 +168,7 @@ export class NotificationService implements AlertNotifier {
   private async deliverToDestination(
     destination: NotificationDestination,
     payload: Record<string, unknown>,
-    evaluation: AlertEvaluation,
+    _evaluation: AlertEvaluation,
   ): Promise<DeliveryResult> {
     const startTime = Date.now();
 

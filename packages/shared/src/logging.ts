@@ -165,3 +165,52 @@ export class CorrelationIdContext {
     this.correlationId = undefined;
   }
 }
+
+/**
+ * Minimal logger interface for structured logging.
+ * Framework-agnostic: no NestJS, no HTTP framework, no provider SDK.
+ */
+export interface StructuredLogger {
+  log(message: string, fields?: Record<string, unknown>): void;
+  warn(message: string, fields?: Record<string, unknown>): void;
+  error(message: string, fields?: Record<string, unknown>): void;
+}
+
+/**
+ * Console-backed structured logger for framework-agnostic use.
+ * Outputs structured JSON log entries to stdout/stderr.
+ */
+/* eslint-disable no-console -- Intentional console output for structured logging */
+export const consoleStructuredLogger: StructuredLogger = {
+  log(message: string, fields?: Record<string, unknown>) {
+    const entry = buildLogEntry(
+      'truevine-voice-observability',
+      'log',
+      message,
+      generateCorrelationId(),
+      fields ?? {},
+    );
+    console.log(serializeLogEntry(entry));
+  },
+  warn(message: string, fields?: Record<string, unknown>) {
+    const entry = buildLogEntry(
+      'truevine-voice-observability',
+      'warn',
+      message,
+      generateCorrelationId(),
+      fields ?? {},
+    );
+    console.warn(serializeLogEntry(entry));
+  },
+  error(message: string, fields?: Record<string, unknown>) {
+    const entry = buildLogEntry(
+      'truevine-voice-observability',
+      'error',
+      message,
+      generateCorrelationId(),
+      fields ?? {},
+    );
+    console.error(serializeLogEntry(entry));
+  },
+};
+/* eslint-enable no-console */

@@ -8,6 +8,10 @@
 
 import type { AlertRuleTracker } from './alert.js';
 import type { Redis } from 'ioredis';
+import {
+  StructuredLogger,
+  consoleStructuredLogger,
+} from './logging.js';
 
 /** Redis key prefix for alert trackers. */
 const ALERT_TRACKER_PREFIX = 'alert:tracker:';
@@ -73,18 +77,16 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly redis: Redis;
   private readonly prefix: string;
   private readonly ttlSeconds: number;
-  private readonly logger = {
-    warn: (msg: string) => console.warn(`[RedisAlertTrackerStore] ${msg}`),
-    error: (msg: string) => console.error(`[RedisAlertTrackerStore] ${msg}`),
-  };
+  private readonly logger: StructuredLogger;
 
   constructor(
     redis: Redis,
-    options: { prefix?: string; ttlSeconds?: number } = {},
+    options: { prefix?: string; ttlSeconds?: number; logger?: StructuredLogger } = {},
   ) {
     this.redis = redis;
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
+    this.logger = options.logger ?? consoleStructuredLogger;
   }
 
   private key(ruleName: string): string {
@@ -159,11 +161,11 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
 
   private deserializeTracker(data: Record<string, string>): AlertRuleTracker {
     return {
-      name: data.name,
+      name: data.name ?? '',
       consecutiveBreaches: Number(data.consecutiveBreaches) || 0,
       breachStartTime: data.breachStartTime ? Number(data.breachStartTime) : undefined,
       lastNotificationTime: data.lastNotificationTime ? Number(data.lastNotificationTime) : undefined,
-      state: data.state as AlertRuleTracker['state'],
+      state: (data.state as AlertRuleTracker['state']) ?? 'ok',
       lastValue: data.lastValue ? Number(data.lastValue) : undefined,
     };
   }
@@ -177,13 +179,14 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  */
 export function createAlertTrackerStore(
   redis: Redis | undefined,
-  options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
+  options: { enabled?: boolean; prefix?: string; ttlSeconds?: number; logger?: StructuredLogger } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
   if (enabled && redis) {
     return new RedisAlertTrackerStore(redis, {
       prefix: options.prefix,
       ttlSeconds: options.ttlSeconds,
+      logger: options.logger,
     });
   }
   return new InMemoryAlertTrackerStore();
