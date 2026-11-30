@@ -150,6 +150,11 @@ export default function OperationsDashboard() {
   const [campaignStatus, setCampaignStatus] = useState<'ALL' | Campaign['status']>('ALL');
   const [stopTarget, setStopTarget] = useState<Campaign | null>(null);
   const [reasonCode, setReasonCode] = useState<string>(REASON_CODES[0]);
+  const [pilotFrom, setPilotFrom] = useState('2026-12-01T00:00:00Z');
+  const [pilotTo, setPilotTo] = useState('2026-12-02T00:00:00Z');
+  const [pilotOrganizationIds, setPilotOrganizationIds] = useState('');
+  const [pilotReport, setPilotReport] = useState<Record<string, unknown> | null>(null);
+  const [pilotError, setPilotError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -270,6 +275,22 @@ export default function OperationsDashboard() {
     }
   }
 
+  async function loadPilotReport() {
+    setPilotError('');
+    try {
+      const query = new URLSearchParams({
+        from: pilotFrom,
+        to: pilotTo,
+        organizationIds: pilotOrganizationIds,
+      });
+      const report = await api<Record<string, unknown>>(`/platform/operations/pilot-metrics/report?${query.toString()}`);
+      setPilotReport(report);
+    } catch {
+      setPilotReport(null);
+      setPilotError('Pilot metrics report is unavailable. Verify the period and organization IDs.');
+    }
+  }
+
   const filteredOrganizations = filterOrganizations(organizations, orgSearch, orgStatus);
   const filteredCampaigns = filterCampaigns(campaigns, campaignSearch, campaignStatus);
 
@@ -374,6 +395,39 @@ export default function OperationsDashboard() {
               </div>
             </section>
           )}
+
+          <section className="card">
+            <div className="section-heading">
+              <h2>Pilot metrics report</h2>
+              <span>W7-02 provisional definitions</span>
+            </div>
+            <div className="search-bar">
+              <label>
+                From
+                <input value={pilotFrom} onChange={(event) => setPilotFrom(event.target.value)} />
+              </label>
+              <label>
+                To
+                <input value={pilotTo} onChange={(event) => setPilotTo(event.target.value)} />
+              </label>
+              <label>
+                Pilot organization IDs
+                <input value={pilotOrganizationIds} onChange={(event) => setPilotOrganizationIds(event.target.value)} placeholder="Comma-separated UUIDs" />
+              </label>
+              <button type="button" className="quiet-button" onClick={() => void loadPilotReport()}>
+                Generate report
+              </button>
+            </div>
+            {pilotError && <p className="notice form-error" role="alert">{pilotError}</p>}
+            {pilotReport && (
+              <div className="health-grid">
+                <div className="health-card"><span>Activation</span><strong>{String((pilotReport as { metrics?: { activation?: { activatedOrganizations?: number } } }).metrics?.activation?.activatedOrganizations ?? 0)}</strong></div>
+                <div className="health-card"><span>Reached contacts</span><strong>{String((pilotReport as { metrics?: { costPerReachedContact?: { reachedContacts?: number } } }).metrics?.costPerReachedContact?.reachedContacts ?? 0)}</strong></div>
+                <div className="health-card"><span>Spend</span><strong>{String((pilotReport as { metrics?: { spend?: { total?: { amountMinor?: string } } } }).metrics?.spend?.total?.amountMinor ?? 0)}</strong></div>
+                <div className="health-card"><span>Completeness</span><strong>{String((pilotReport as { completeness?: { status?: string } }).completeness?.status ?? 'unknown')}</strong></div>
+              </div>
+            )}
+          </section>
 
           <section className="card">
             <div className="section-heading">
