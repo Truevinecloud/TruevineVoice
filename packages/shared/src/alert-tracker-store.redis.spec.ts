@@ -61,11 +61,11 @@ describe('Redis Alert Tracker Concurrency', () => {
     const claimId1 = 'instance-1';
 
     // Acquire claim with very short TTL
-    const first = await store1.tryClaim(ruleName, claimId1, 100);
+    const first = await store1.tryClaim(ruleName, claimId1, 50);
     expect(first).toBe(true);
 
     // Wait for expiry
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 150));
 
     // Another instance should be able to claim
     const second = await store2.tryClaim(ruleName, 'instance-2', 5000);
@@ -79,10 +79,8 @@ describe('Redis Alert Tracker Concurrency', () => {
     await store1.tryClaim(ruleName, 'instance-1', 5000);
 
     // Wait for expiry and let instance 2 claim
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    // Force expiry by using a very short TTL claim
-    await store1.tryClaim(ruleName, 'instance-1', 1);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await new Promise((resolve) => setTimeout(resolve, 50));\n    // Force expiry by using a very short TTL claim
+    await store1.tryClaim(ruleName, 'instance-1', 1);\n    await new Promise((resolve) => setTimeout(resolve, 100));
     await store2.tryClaim(ruleName, 'instance-2', 5000);
 
     // Instance 1 tries to release (should not release instance 2's claim)
@@ -134,3 +132,4 @@ describe('Redis Alert Tracker Concurrency', () => {
     expect(retrieved?.state).toBe('firing');
   });
 });
+
