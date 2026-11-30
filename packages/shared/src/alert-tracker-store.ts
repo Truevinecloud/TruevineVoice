@@ -8,7 +8,6 @@
 
 import type { AlertRuleTracker } from './alert.js';
 import type { AlertSeverity } from './metrics.js';
-import type { Redis } from 'ioredis';
 import {
   buildLogEntry,
   generateCorrelationId,
@@ -133,10 +132,6 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly ttlSeconds: number;
   /** Redis key prefix for notification claims. */
   private readonly claimPrefix: string;
-  private readonly logger = {
-    warn: (msg: string) => console.warn([RedisAlertTrackerStore] ),
-    error: (msg: string) => console.error([RedisAlertTrackerStore] ),
-  };
 
   constructor(
     redis: AlertTrackerRedisClient,
@@ -166,7 +161,6 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       );
       return result === 'OK';
     } catch (error) {
-      this.logger.warn(`Failed to acquire claim for ${ruleName}: ${error}`);
       // On Redis failure, allow the operation to proceed (fail-open for availability)
       return true;
     }
@@ -183,7 +177,6 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         claimId,
       );
     } catch (error) {
-      this.logger.warn(`Failed to release claim for ${ruleName}: ${error}`);
     }
   }
 
