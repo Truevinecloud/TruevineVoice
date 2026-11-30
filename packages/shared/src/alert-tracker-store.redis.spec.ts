@@ -73,7 +73,7 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('stale claim owners cannot release newer claims', async () => {
-        const ruleName = `stale-rule-${Date.now()}``
+    const ruleName = `stale-rule-${Date.now()}`
 
     // Instance 1 claims with short TTL
     const first = await store1.tryClaim(ruleName, 'instance-1', 100);
@@ -95,7 +95,7 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('tracker state persists and is readable across instances', async () => {
-    const ruleName = `tracker-rule-${Date.now()}`;
+    const ruleName = 'tracker-rule-' + Date.now();
     const tracker: AlertRuleTracker = {
       name: ruleName,
       consecutiveBreaches: 3,
@@ -117,9 +117,9 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('existing serialized tracker records remain readable', async () => {
-    const ruleName = `legacy-rule-${Date.now()}`;
+    const ruleName = 'legacy-rule-' + Date.now();
     // Write in old format (direct fields, no 'data' wrapper)
-    await redis1.hset(`test:alert:tracker:${ruleName}`, {
+    await redis1.hset('test:alert:tracker:' + ruleName, {
       name: ruleName,
       consecutiveBreaches: '2',
       breachStartTime: String(Date.now()),
