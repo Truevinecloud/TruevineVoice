@@ -20,7 +20,35 @@ command -v aws
 aws --version
 aws s3api put-object --generate-cli-skeleton input | grep -F '"IfNoneMatch"'
 /usr/lib/postgresql/18/bin/pg_dump --version
+```
 
+If the AWS CLI capability check fails, install the approved CLI v2 release
+with the verified AWS signing keyring staged by the operator. Select the
+architecture and approved exact CLI version before downloading.
+
+```bash
+sudo apt-get install --no-install-recommends ca-certificates curl unzip gpgv
+case "$(uname -m)" in
+  x86_64) cli_arch=x86_64 ;;
+  aarch64) cli_arch=aarch64 ;;
+  *) exit 1 ;;
+esac
+cli_version='<approved-exact-aws-cli-version>'
+aws_keyring='<absolute-path-to-verified-aws-cli-signing-keyring>'
+cli_stage=$(mktemp -d)
+cli_archive="https://awscli.amazonaws.com/awscli-exe-linux-${cli_arch}-${cli_version}.zip"
+curl --fail --silent --show-error "$cli_archive" -o "$cli_stage/aws.zip"
+curl --fail --silent --show-error "$cli_archive.sig" -o "$cli_stage/aws.zip.sig"
+gpgv --keyring "$aws_keyring" "$cli_stage/aws.zip.sig" "$cli_stage/aws.zip" || exit 1
+unzip -q "$cli_stage/aws.zip" -d "$cli_stage"
+sudo "$cli_stage/aws/install" --bin-dir /usr/local/bin --install-dir /usr/local/aws-cli
+```
+
+Verify the CLI capability again before installing the backup service. Use the
+package manager or the AWS CLI installer's approved update procedure if a
+different version already exists.
+
+```bash
 getent passwd truevine-backup >/dev/null ||
   sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
     --shell /usr/sbin/nologin truevine-backup
@@ -30,22 +58,27 @@ sudo install -d -o truevine-backup -g truevine-backup -m 0700 /var/lib/truevine-
 SHA='<approved-deployed-sha>'
 SOURCE="/var/www/TruevineVoice/releases/$SHA"
 DEST="/opt/truevine-backup/releases/$SHA"
+TRUSTED_CHECKSUMS='<absolute-path-to-approved-sha256-manifest>'
 test -d "$SOURCE/infrastructure/backup"
 sudo install -d -o root -g root -m 0755 "$DEST/infrastructure/backup/lib"
-for name in backup.sh monitor-backup.sh request-r2-upload.sh lib/common.sh; do
+units=(truevine-backup.service truevine-backup.timer
+       truevine-backup-freshness.service truevine-backup-freshness.timer)
+for name in backup.sh monitor-backup.sh request-r2-upload.sh lib/common.sh "${units[@]}"; do
   sudo install -o root -g root -m 0644 \
     "$SOURCE/infrastructure/backup/$name" "$DEST/infrastructure/backup/$name"
 done
+( cd "$DEST" && sudo sha256sum --strict --check "$TRUSTED_CHECKSUMS" ) || exit 1
 sudo ln -s "$DEST" /opt/truevine-backup/current.pending
 sudo mv -Tf /opt/truevine-backup/current.pending /opt/truevine-backup/current
-for name in truevine-backup.service truevine-backup.timer \
-    truevine-backup-freshness.service truevine-backup-freshness.timer; do
-  sudo install -o root -g root -m 0644 "$SOURCE/infrastructure/backup/$name" "/etc/systemd/system/$name"
+for name in "${units[@]}"; do
+  sudo install -o root -g root -m 0644 "$DEST/infrastructure/backup/$name" "/etc/systemd/system/$name"
 done
 ```
 
-Compare the installed files with the reviewed artifact before switching the
-backup symlink. Use that same procedure to roll back the backup tooling
+Generate the checksum manifest for these eight paths on an independent trusted
+checkout of the reviewed SHA. Include paths relative to the release root and
+provision the manifest into a root-owned directory on the VPS. Use the same
+verification procedure to roll back the backup tooling
 independently of an application rollback. Keep the previous installation
 available and perform backup-tool changes outside an active job.
 

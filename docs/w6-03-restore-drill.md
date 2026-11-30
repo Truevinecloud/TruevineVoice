@@ -2,12 +2,12 @@
 
 **Status:** In Progress. Implementation and hosted CI verification are being completed; live production-backup acceptance has not been run.
 
-## Current verified state
+## Historical evidence and current production baseline
 
-- Current `origin/main` at discovery: `15928c66eea1001b80beab2763732d2d7c52226a`.
-- Current public production health response: `status=ok`, `version=82a98d70d4edfea8a2673878f490266d9fc34eff`.
+- Earlier `origin/main` at discovery: `15928c66eea1001b80beab2763732d2d7c52226a`.
+- Earlier public production health response: `status=ok`, `version=82a98d70d4edfea8a2673878f490266d9fc34eff`.
 - Restore integration run `46244351774` passed at `63c389d4aaff1cf406f55b4aae0ae61a72bda6af`. That commit is historical evidence, not current-run evidence.
-- Current main contains encrypted backup/restore tooling, the read-only restore verifier, and a GitHub-hosted PostgreSQL restore integration workflow. The current restore verifier was missing the W6-03 wallet/campaign data checks and did not measure `pg_restore` duration; the drill doc and static checks existed only on an unpublished broad implementation branch.
+- The 2026-11-30 pre-integration public baseline returned portal HTTP 200 and API `status=ok`, `version=d8520a9ac73333b6726f1f179c086db422c19dfd`. PostgreSQL 18.7 is the owner-confirmed production version. Record the native server-reported version during activation.
 - The encrypted backup tool verifies the backup-time ciphertext and plaintext SHA-256 manifest entries, decrypts into private staging, and defaults to verify-only. Its explicit restore path creates a uniquely named container and volume with `--network none`, then removes only resources whose identity it captured.
 
 ## W1-10 dependency and publication scope

@@ -852,6 +852,26 @@ for state in current future stale invalid malformed failed; do
   fi
 done
 
+retention_store="$WORK/retention-store"
+mkdir -p "$retention_store/prod/postgres" "$retention_store/prod/config"
+for stamp in 20240201T020000Z 20240201T030000Z 20240101T020000Z; do
+  touch "$retention_store/prod/postgres/$stamp.dump.age"
+  touch "$retention_store/prod/postgres/$stamp.manifest.json"
+  touch "$retention_store/prod/config/config-$stamp.tar.gz.age"
+done
+touch "$retention_store/prod/postgres/20240201T040000Z.dump.age"
+plan=$(BACKUP_STORE=local BACKUP_LOCAL_DIR="$retention_store" bash "$HERE/plan-retention.sh"); rc=$?
+if [ "$rc" = 0 ] &&
+  grep -Fxq $'keep\t20240201T030000Z' <<< "$plan" &&
+  grep -Fxq $'keep\t20240101T020000Z' <<< "$plan" &&
+  grep -Fxq $'expire\t20240201T020000Z' <<< "$plan" &&
+  ! grep -Fq 20240201T040000Z <<< "$plan" &&
+  [ -f "$retention_store/prod/postgres/20240201T020000Z.manifest.json" ]; then
+  ok "retention plan selects complete calendar points and leaves dry-run objects untouched"
+else
+  bad "retention plan failed calendar selection or considered an incomplete upload"
+fi
+
 set +u
 . "$HERE/lib/common.sh"
 set -u

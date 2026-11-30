@@ -66,6 +66,9 @@ main() {
     docker|host) : ;;
     *) die "$EXIT_PRECONDITION" "BACKUP_PG_MODE must be 'docker' or 'host' (got '$PG_MODE')" ;;
   esac
+  if [ "$BACKUP_STORE" = s3 ] && [ "$PG_MODE" != host ]; then
+    die "$EXIT_PRECONDITION" "off-site backup requires native PostgreSQL host mode"
+  fi
   # A single EXIT handler: bash keeps only the last trap set for a signal, so
   # staging cleanup and failure reporting have to live in one function.
   log "store=$BACKUP_STORE recipient=$(redact "$BACKUP_RECIPIENT")"
