@@ -148,6 +148,11 @@ jobs:
 
       # `npm test` has a `pretest` hook that runs `build:packages`, which is why
       # the gitignored Prisma client has to exist before this step.
+      - name: Start Redis for integration tests
+        run: docker compose up -d redis --wait
+      - name: Set Redis URL
+        run: echo "REDIS_URL=redis://localhost:56379" >> $GITHUB_ENV
+
       - name: Run unit tests
         run: npm test
 
