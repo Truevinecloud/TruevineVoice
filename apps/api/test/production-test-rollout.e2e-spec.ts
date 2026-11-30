@@ -36,6 +36,7 @@ const adminUserId = randomUUID(), adminOrganizationId = randomUUID();
 const passwords: Record<string, string> = Object.fromEntries(ROLLOUT_ACCOUNTS.map(account => [account.email, randomBytes(24).toString('base64url')]));
 const credentials = { version: 1, reference: 'CREDENTIALS-E2E', passwords };
 const bootstrapOperationId = randomUUID(), provisionOperationId = randomUUID();
+const fixtureExpiresAt = new Date(Date.now() + 7200000).toISOString();
 let ownerId: string;
 let artifact: { operationId: string; email: string; activationUrl: string };
 
@@ -148,6 +149,7 @@ function inputs(action: string) {
       email: 'qa-platform-owner@truevoice.com', actorUserId: action === 'bootstrap' ? null : ownerId,
       approvalReference: 'APPROVAL-E2E', operatorReference: 'OPERATOR-E2E', rehearsalReference: 'REHEARSAL-E2E',
       expiresAt: new Date(Date.now() + 3600000).toISOString(), applicationOrigin: origin,
+      fixtureExpiresAt, fixtureCustodianReference: 'CUSTODIAN-E2E',
       bootstrapApplicationOrigin: privateDirectory ? origin : 'https://localhost', httpAuthorized: true,
       preservedAdmin: { userId: adminUserId, organizationId: adminOrganizationId },
       isolationOrganizationId: adminOrganizationId, isolationFixtureAuthorized: true,
@@ -295,6 +297,7 @@ describe('isolated real PostgreSQL + native HTTP rollout rehearsal', () => {
     await expect(executeRollout(provision.approval, credentials, {}, { ...provision.dependencies, createClient: () => failureClient })).rejects.toThrow();
     expect(await database!.user.count()).toBe(2);
     expect(await database!.organization.count()).toBe(1);
+    expect(await database!.contact.count()).toBe(0);
     let created: { organizationId?: string; accountCount?: number };
     if (privateDirectory) {
       const provisioned = await runSignedLinuxCli('provision');
@@ -315,6 +318,11 @@ describe('isolated real PostgreSQL + native HTTP rollout rehearsal', () => {
       expect(concurrent.some(attempt => attempt.status === 'fulfilled')).toBe(true);
     }
     expect(await database!.user.count()).toBe(12);
+    const fixtureContacts = await database!.contact.findMany({
+      where: { organizationId: created.organizationId! }, orderBy: { phoneE164: 'asc' },
+    });
+    expect(fixtureContacts.map(row => row.phoneE164)).toEqual(['+12025550100', '+12025550101']);
+    expect(fixtureContacts.every(row => row.suppressedAt && !row.voiceConsentAt && row.smsConsent === false)).toBe(true);
     const conflict = { ...credentials, passwords: { ...passwords, 'qa-viewer@truevoice.com': randomBytes(24).toString('base64url') } };
     await expect(executeRollout(provision.approval, conflict, {}, provision.dependencies)).rejects.toThrow();
     if (privateDirectory) expect((await runSignedLinuxCli('verify')).accountCount).toBe(11);
@@ -347,6 +355,7 @@ describe('isolated real PostgreSQL + native HTTP rollout rehearsal', () => {
     const afterAdmin = await database!.user.findUniqueOrThrow({ where: { id: adminUserId }, select: { passwordHash: true } });
     expect(beforeAdmin.passwordHash === afterAdmin.passwordHash).toBe(true);
     expect(await database!.platformOwnerBootstrap.count()).toBe(1);
+    expect(await database!.contact.count({ where: { organizationId: created.organizationId! } })).toBe(2);
     expect((await database!.user.findUniqueOrThrow({ where: { id: ownerId } })).status).toBe('ACTIVE');
   }, 120000);
 });

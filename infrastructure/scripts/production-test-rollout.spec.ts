@@ -15,6 +15,7 @@ async function rolloutFixture() {
     operationId: randomUUID(), bootstrapOperationId: randomUUID(), provisionOperationId: '',
     inventoryDigest: INVENTORY_DIGEST, credentialReference: 'CREDENTIALS-TEST', approvalReference: 'APPROVAL-TEST', operatorReference: 'OPERATOR-TEST', rehearsalReference: 'REHEARSAL-TEST',
     expiresAt: new Date(Date.now() + 3600000).toISOString(), actorUserId, email: 'qa-platform-owner@truevoice.com',
+    fixtureExpiresAt: new Date(Date.now() + 7200000).toISOString(), fixtureCustodianReference: 'CUSTODIAN-TEST',
     applicationOrigin: environment.WEB_PUBLIC_URL, httpAuthorized: true,
     database: { hostname: '127.0.0.1', port: '5432', name: 'truevine_bootstrap_test_0123456789abcdef', systemIdentifier: '12345678901234567' },
     preservedAdmin: { userId: randomUUID(), organizationId: randomUUID() },
@@ -24,6 +25,7 @@ async function rolloutFixture() {
   const organizations = new Map();
   organizations.set('truevoice-testing-isolation', { id: approval.isolationOrganizationId, slug: 'truevoice-testing-isolation', suspendedAt: null });
   const events = new Map();
+  const contacts = new Map();
   const owner = { id: actorUserId, email: approval.email, status: 'ACTIVE', passwordHash: await hashPassword(credentials.passwords[approval.email]), memberships: [], platformRole: { role: 'PLATFORM_OWNER', revokedAt: null } };
   users.set(owner.email, owner);
   users.set('admin@truevoice.com', { id: approval.preservedAdmin.userId, email: 'admin@truevoice.com', status: 'ACTIVE',
@@ -39,6 +41,17 @@ async function rolloutFixture() {
     organization: { findUnique: vi.fn(async ({ where }) => organizations.get(where.slug) ?? [...organizations.values()].find(org => org.id === where.id) ?? null),
       create: vi.fn(async ({ data }) => { const row = { id: randomUUID(), suspendedAt: null, ...data }; organizations.set(row.slug, row); return row; }) },
     membership: { create: vi.fn(async ({ data }) => [...users.values()].find(user => user.id === data.userId).memberships.push(data)) },
+    contact: {
+      create: vi.fn(async ({ data }) => {
+        const row = { id: randomUUID(), voiceConsentAt: null, ...data };
+        contacts.set(row.id, row);
+        return { id: row.id };
+      }),
+      findUnique: vi.fn(async ({ where: { organizationId_id: { organizationId, id } } }) => {
+        const row = contacts.get(id);
+        return row?.organizationId === organizationId ? row : null;
+      }),
+    },
     platformRoleAssignment: { create: vi.fn(async ({ data }) => { [...users.values()].find(user => user.id === data.userId).platformRole = { ...data, revokedAt: null }; }) },
     platformOwnerBootstrap: { findUnique: vi.fn(async () => structuredClone(claim)) },
     identityAuditEvent: { findUnique: vi.fn(async ({ where }) => events.get(where.id) ?? null),
@@ -47,13 +60,13 @@ async function rolloutFixture() {
     supportAccessSession: { findMany: vi.fn().mockResolvedValue([]), update: vi.fn() },
   };
   const db = { $disconnect: vi.fn(), $transaction: vi.fn(async work => {
-    const snapshots = [users, organizations, events].map(map => structuredClone(map));
+    const snapshots = [users, organizations, events, contacts].map(map => structuredClone(map));
     try { return await work(tx); } catch (error) {
-      [users, organizations, events].forEach((map, index) => { map.clear(); for (const [key, value] of snapshots[index]) map.set(key, value); });
+      [users, organizations, events, contacts].forEach((map, index) => { map.clear(); for (const [key, value] of snapshots[index]) map.set(key, value); });
       throw error;
     }
   }) };
-  return { approval, credentials, environment, users, organizations, events, tx, db, claim, dependencies: { environment, createClient: () => db } };
+  return { approval, credentials, environment, users, organizations, events, contacts, tx, db, claim, dependencies: { environment, createClient: () => db } };
 }
 
 describe('production test rollout executor', () => {
@@ -85,9 +98,10 @@ describe('production test rollout executor', () => {
     const checked = validateRollout(signed, credentials, environment, true, Date.now(), publicKeyDer);
     expect(checked.origin).toBe('https://voice.truevinecloud.online');
     expect(checked.ownerAuthorization?.keyId).toBe(signed.ownerAuthorization.keyId);
-    for (const field of ['action', 'releaseSha', 'inventoryDigest', 'operationId', 'credentialReference', 'expiresAt']) {
+    for (const field of ['action', 'releaseSha', 'inventoryDigest', 'operationId', 'credentialReference', 'expiresAt', 'fixtureExpiresAt', 'fixtureCustodianReference']) {
       const altered = structuredClone(signed);
-      altered[field] = field === 'action' ? 'http' : field === 'expiresAt' ? new Date(Date.now() + 1800000).toISOString() : `${altered[field]}x`;
+      altered[field] = field === 'action' ? 'http' : field === 'expiresAt' || field === 'fixtureExpiresAt'
+        ? new Date(Date.now() + 1800000).toISOString() : `${altered[field]}x`;
       expect(() => validateRollout(altered, credentials, environment, true, Date.now(), publicKeyDer)).toThrow();
     }
     const wrongKey = generateKeyPairSync('ed25519');
@@ -115,6 +129,18 @@ describe('production test rollout executor', () => {
     expect(result.accountCount).toBe(11);
     expect(f.users.size).toBe(12);
     expect(f.events.get(f.approval.provisionOperationId).action).toBe('test_rollout.provisioned');
+    expect(result.fixtureContactCount).toBe(2);
+    expect(f.events.get(f.approval.provisionOperationId).metadata.fixture).toEqual({
+      expiresAt: f.approval.fixtureExpiresAt,
+      custodianReference: f.approval.fixtureCustodianReference,
+      contactIds: [...f.contacts.keys()],
+    });
+    for (const contact of f.contacts.values()) {
+      expect(contact).toMatchObject({
+        organizationId: result.organizationId, voiceConsentAt: null, smsConsent: false,
+        suppressedAt: expect.any(Date),
+      });
+    }
     for (const account of ROLLOUT_ACCOUNTS) {
       const user = f.users.get(account.email);
       expect(await verifyPassword(user.passwordHash, f.credentials.passwords[account.email])).toBe(true);
@@ -123,6 +149,7 @@ describe('production test rollout executor', () => {
     }
     await executeRollout(f.approval, f.credentials, {}, f.dependencies);
     expect(f.tx.user.create).toHaveBeenCalledTimes(10);
+    expect(f.tx.contact.create).toHaveBeenCalledTimes(2);
     expect(f.tx.user.update).not.toHaveBeenCalled();
   });
   it.each(['admin', 'claim', 'cluster', 'existing-email', 'existing-organization', 'missing-isolation'])('rejects conflicting production state before mutation: %s', async reason => {
@@ -146,6 +173,32 @@ describe('production test rollout executor', () => {
     });
     await expect(executeRollout(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
     expect(f.users.size).toBe(2); expect(f.organizations.size).toBe(1);
+    expect(f.contacts.size).toBe(0);
+  });
+  it('refuses an expired signed fixture window but permits audited retirement of the expired batch', async () => {
+    const f = await rolloutFixture();
+    const expired = new Date(0).toISOString();
+    expect(() => validateRollout({ ...f.approval, fixtureExpiresAt: expired }, f.credentials, f.environment)).toThrow();
+    await executeRollout(f.approval, f.credentials, {}, f.dependencies);
+    f.events.get(f.approval.provisionOperationId).metadata.fixture.expiresAt = expired;
+    f.approval.action = 'verify';
+    f.approval.operationId = randomUUID();
+    await expect(executeRollout(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
+    f.approval.action = 'disable';
+    f.approval.operationId = randomUUID();
+    await executeRollout(f.approval, f.credentials, {}, f.dependencies);
+    expect(f.events.get(f.approval.operationId).metadata.fixtureDisposition).toBe('retained');
+    expect(f.contacts.size).toBe(2);
+  });
+
+  it('refuses verification if a tracked contact becomes eligible for outreach', async () => {
+    const f = await rolloutFixture();
+    await executeRollout(f.approval, f.credentials, {}, f.dependencies);
+    f.contacts.values().next().value.suppressedAt = null;
+    f.approval.action = 'verify';
+    f.approval.operationId = randomUUID();
+    await expect(executeRollout(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
+    expect(f.events.has(f.approval.operationId)).toBe(false);
   });
   it('refuses credential, tenant or role drift on rerun instead of repairing it', async () => {
     const f = await rolloutFixture();

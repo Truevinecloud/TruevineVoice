@@ -83,7 +83,9 @@ files; production additionally requires explicit confirmation and a matching
 active READY release and an action-bound Ed25519 owner signature. The owner signs
 each short-lived approval with `npm run rollout:test-accounts:sign-owner --` on
 Linux using a protected key file; this is owner authorization, not independent
-security review. Focused checks: `test:production-rollout`; real isolated
+security review. Provision also requires a signed fixture custodian and expiry.
+The batch audit tracks two suppressed synthetic contacts in the test tenant.
+Focused checks: `test:production-rollout`; real isolated
 database/HTTP rehearsal: `test:production-rollout:e2e` (required before production).
 
 Developer-controlled no-email test account seeder:

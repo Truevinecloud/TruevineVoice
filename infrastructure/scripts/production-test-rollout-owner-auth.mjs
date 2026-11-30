@@ -32,7 +32,16 @@ export function ownerAuthorizationPayload(approval) {
     approval.applicationOrigin, approval.bootstrapApplicationOrigin ?? null,
     approval.httpAuthorized,
   ];
+  if (approval.fixtureExpiresAt != null || approval.fixtureCustodianReference != null)
+    payload.push(approval.fixtureExpiresAt ?? null, approval.fixtureCustodianReference ?? null);
   return Buffer.from(JSON.stringify(payload));
+}
+
+export function validFixtureWindow(approval, now) {
+  const expires = Date.parse(approval.fixtureExpiresAt);
+  return typeof approval.fixtureExpiresAt === 'string' &&
+    Number.isFinite(expires) && new Date(expires).toISOString() === approval.fixtureExpiresAt &&
+    expires > now && REFERENCE.test(approval.fixtureCustodianReference ?? '');
 }
 
 export function ownerAuthorizationKeyId(publicKey) {
@@ -62,6 +71,7 @@ export function signOwnerAuthorization(approval, privateKeyInput, { allowTest = 
       (approval.environment === 'production' && approval.applicationOrigin !== 'https://voice.truevinecloud.online') ||
       (approval.action === 'bootstrap' ? approval.operationId !== approval.bootstrapOperationId || approval.actorUserId != null : !UUID.test(approval.actorUserId ?? '')) ||
       (approval.action === 'provision' && (approval.operationId !== approval.provisionOperationId || approval.provisioningReleaseSha !== approval.releaseSha)) ||
+      (approval.action === 'provision' && !validFixtureWindow(approval, now)) ||
       (['initialize', 'http'].includes(approval.action) && approval.httpAuthorized !== true) ||
       !Number.isFinite(Date.parse(approval.expiresAt)) || Date.parse(approval.expiresAt) <= Date.now() ||
       Date.parse(approval.expiresAt) > now + 86400000) throw new Error('invalid');

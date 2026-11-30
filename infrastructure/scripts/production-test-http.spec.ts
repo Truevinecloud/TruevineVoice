@@ -65,6 +65,12 @@ describe('private rollout HTTP verifier', () => {
     await expect(executePrivateHttp(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
     expect(f.inspect).not.toHaveBeenCalled(); expect(f.transport).not.toHaveBeenCalled();
   });
+  it('does not start HTTP verification after the recorded fixture expiry', async () => {
+    const f = fixture();
+    f.inspect.mockResolvedValueOnce({ ...f.state, fixtureExpiresAt: new Date(0).toISOString() });
+    await expect(executePrivateHttp(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
+    expect(f.transport).not.toHaveBeenCalled();
+  });
   it.each(['role', 'terms', 'platform-terms', 'wrong-denial', 'insecure-cookie', 'insecure-csrf', 'throttle', 'release-health'])('fails rather than reporting success for %s', async problem => {
     const f = fixture();
     const original = f.transport.getMockImplementation();

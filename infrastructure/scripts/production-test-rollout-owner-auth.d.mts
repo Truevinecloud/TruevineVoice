@@ -9,6 +9,7 @@ export type OwnerApproval = Record<string, unknown> & { ownerAuthorization?: Own
 export type SignedOwnerApproval = Record<string, unknown> & { ownerAuthorization: OwnerAuthorization };
 
 export function ownerAuthorizationPayload(approval: Record<string, unknown>): Buffer;
+export function validFixtureWindow(approval: Record<string, unknown>, now: number): boolean;
 export function ownerAuthorizationKeyId(publicKey: KeyObject): string;
 export function signOwnerAuthorization(
   approval: OwnerApproval,
