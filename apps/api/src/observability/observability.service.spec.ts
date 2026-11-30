@@ -31,7 +31,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
     expect(state.samples['provider.failures']?.value).toBe(2);
 
     // After snapshot, counter resets
-    expect((service as { providerFailures: { current: number } }).providerFailures.current).toBe(0);
+    expect(((service as unknown) as { providerFailures: { current: number } }).providerFailures.current).toBe(0);
   });
 
   it('records payment failures and exposes them via collectOnce', async () => {
@@ -44,7 +44,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
     expect(state.samples['payment.failures']?.value).toBe(1);
 
     // After snapshot, counter resets
-    expect((service as { paymentFailures: { current: number } }).paymentFailures.current).toBe(0);
+    expect(((service as unknown) as { paymentFailures: { current: number } }).paymentFailures.current).toBe(0);
   });
 
   it('counter accumulates across multiple records before snapshot', async () => {
