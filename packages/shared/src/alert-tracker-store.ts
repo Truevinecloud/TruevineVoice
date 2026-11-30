@@ -176,8 +176,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         this.claimKey(ruleName),
         claimId,
       );
-    } catch (error) {
-    }
+    } catch (_error) {\n      // ignore\n    }
   }
 
   private key(ruleName: string): string {
@@ -316,4 +315,5 @@ export function createAlertTrackerStore(
   }
   return new InMemoryAlertTrackerStore();
 }
+
 
