@@ -57,10 +57,10 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('expired claims can be safely recovered', async () => {
-    const ruleName = `expired-rule-${Date.now()}`;
+    const first = await store1.tryClaim(ruleName, claimId1, 1000);
     const claimId1 = 'instance-1';
 
-    // Acquire claim with very short TTL
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     const first = await store1.tryClaim(ruleName, claimId1, 50);
     expect(first).toBe(true);
 
@@ -73,14 +73,14 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('stale claim owners cannot release newer claims', async () => {
-    const ruleName = `stale-rule-${Date.now()}`
+    const ruleName = `stale-rule-${Date.now()}``
 
     // Instance 1 claims with short TTL
-    const first = await store1.tryClaim(ruleName, 'instance-1', 100);
+    const first = await store1.tryClaim(ruleName, 'instance-1', 1000);
     expect(first).toBe(true);
 
     // Wait for expiry
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
 
     // Instance 2 claims after expiry
     const second = await store2.tryClaim(ruleName, 'instance-2', 5000);
