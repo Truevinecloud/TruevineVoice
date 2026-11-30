@@ -349,11 +349,16 @@ try {
         layout.overflow <= 1 && layout.unobscured,
         `Campaign layout at ${width}px: ${JSON.stringify(layout)}`,
       );
-      if (width === 390 || width === 1440)
+      if (width === 390 || width === 1440) {
+        await campaign.waitForFunction((mobile) => {
+          const sidebar = globalThis.document.querySelector('.app-sidebar').getBoundingClientRect();
+          return mobile ? sidebar.right <= 0 : sidebar.left >= -1;
+        }, width === 390);
         await campaign.screenshot({
           path: `audio-browser-artifacts/campaign-wizard-${width}.png`,
           fullPage: true,
         });
+      }
     }
     await campaign.getByRole('button', { name: 'Save draft' }).click();
     await campaign.getByRole('button', { name: 'Run preflight' }).click();

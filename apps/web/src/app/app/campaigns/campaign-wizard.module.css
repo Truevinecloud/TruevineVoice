@@ -15,7 +15,7 @@
 }
 
 .step {
-  margin-block: 0 0.75rem;
+  margin: 1rem clamp(1.25rem, 3vw, 2rem) 0;
   color: var(--app-brand, #0f6757);
   font-weight: 700;
 }
@@ -29,11 +29,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
-  padding-block-start: 0.75rem;
+  padding: 0.75rem clamp(1.25rem, 3vw, 2rem) 1.25rem;
 }
 
 .actions button {
   min-height: 44px;
+}
+
+.wizard :global(.campaign-builder__grid),
+.wizard :global(.campaign-builder__choice-group),
+.wizard :global(.campaign-builder__review),
+.wizard :global(.campaign-builder__safety-note) {
+  margin-inline-start: 0;
 }
 
 .wizard audio {

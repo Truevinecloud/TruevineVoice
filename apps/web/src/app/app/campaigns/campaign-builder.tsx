@@ -457,7 +457,8 @@ export function CampaignBuilder({
             <div>
               <dt>Retry policy</dt>
               <dd>
-                {retryMaxAttempts} attempts, {retryDelayMinutes} minute delay
+                {retryMaxAttempts} {retryMaxAttempts === 1 ? 'attempt' : 'attempts'},{' '}
+                {retryDelayMinutes} minute delay
               </dd>
             </div>
           </dl>
@@ -491,7 +492,11 @@ export function CampaignBuilder({
               {refreshingResources ? 'Refreshing…' : 'Refresh choices'}
             </button>
           )}
-          <button className="campaign-builder__save" type="submit" disabled={busy}>
+          <button
+            className={step === steps.length - 1 ? 'button-primary' : 'button-secondary'}
+            type="submit"
+            disabled={busy}
+          >
             {busy ? 'Saving…' : campaign ? 'Save changes' : 'Save draft'}
           </button>
           {step < steps.length - 1 && (
