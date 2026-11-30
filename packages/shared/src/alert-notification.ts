@@ -9,6 +9,7 @@
 import { createHmac } from 'node:crypto';
 import type { AlertEvaluation, AlertSeverity } from './alert.js';
 import type { AlertNotifier } from './alert.js';
+import type { AlertTrackerStore } from './alert-tracker-store.js';
 import {
   buildLogEntry,
   generateCorrelationId,
@@ -87,9 +88,15 @@ export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
   private readonly logger: StructuredLogger;
+  private readonly trackerStore: AlertTrackerStore;
 
-  constructor(config: NotificationServiceConfig, logger?: StructuredLogger) {
+  constructor(
+    config: NotificationServiceConfig,
+    trackerStore: AlertTrackerStore,
+    logger?: StructuredLogger,
+  ) {
     this.config = config;
+    this.trackerStore = trackerStore;
     this.logger = logger ?? consoleStructuredLogger;
   }
 
@@ -109,37 +116,52 @@ export class NotificationService implements AlertNotifier {
       return;
     }
 
-    const correlationId = generateCorrelationId();
-    const payload = this.buildPayload(evaluation, correlationId);
+    // Attempt to claim notification ownership for distributed deduplication
+    const claimId = `instance-${process.pid}-${Date.now()}`;
+    const claimed = await this.trackerStore.tryClaim(evaluation.ruleName, claimId, 30_000);
+    if (!claimed) {
+      this.logger.log(
+        `Notification claim not acquired for ${evaluation.ruleName}; another instance will deliver`,
+      );
+      return;
+    }
 
-    // Fire all deliveries in parallel, collect results
-    const results = await Promise.allSettled(
-      destinations.map((dest) => this.deliverToDestination(dest, payload, evaluation)),
-    );
+    try {
+      const correlationId = generateCorrelationId();
+      const payload = this.buildPayload(evaluation, correlationId);
 
-    // Log results
-    let index = 0;
-    for (const result of results) {
-      const dest = destinations[index];
-      index++;
-      if (!dest) continue;
-      if (result.status === 'fulfilled') {
-        const delivery = result.value;
-        if (delivery.success) {
-          this.logger.log(
-            `Alert notification delivered to ${dest.name} (${delivery.latencyMs}ms)`,
-          );
+      // Fire all deliveries in parallel, collect results
+      const results = await Promise.allSettled(
+        destinations.map((dest) => this.deliverToDestination(dest, payload, evaluation)),
+      );
+
+      // Log results
+      let index = 0;
+      for (const result of results) {
+        const dest = destinations[index];
+        index++;
+        if (!dest) continue;
+        if (result.status === 'fulfilled') {
+          const delivery = result.value;
+          if (delivery.success) {
+            this.logger.log(
+              `Alert notification delivered to ${dest.name} (${delivery.latencyMs}ms)`,
+            );
+          } else {
+            this.logger.error(
+              `Alert notification failed to ${dest.name} after ${delivery.attempts} attempts: ${delivery.error}`,
+            );
+          }
         } else {
+          const reason = result.reason;
           this.logger.error(
-            `Alert notification failed to ${dest.name} after ${delivery.attempts} attempts: ${delivery.error}`,
+            `Alert notification threw for ${dest.name}: ${reason instanceof Error ? reason.message : String(reason)}`,
           );
         }
-      } else {
-        const reason = result.reason;
-        this.logger.error(
-          `Alert notification threw for ${dest.name}: ${reason instanceof Error ? reason.message : String(reason)}`,
-        );
       }
+    } finally {
+      // Release the claim so other instances can deliver future notifications
+      await this.trackerStore.releaseClaim(evaluation.ruleName, `instance-${process.pid}-${Date.now()}`);
     }
   }
 
@@ -159,6 +181,8 @@ export class NotificationService implements AlertNotifier {
       consecutiveBreaches: evaluation.consecutiveBreaches,
       suppressed: evaluation.suppressed,
       reason: evaluation.reason,
+      previousSeverity: evaluation.previousSeverity,
+      resolutionInfo: evaluation.resolutionInfo,
     };
     // Redact any sensitive fields that might have leaked into the evaluation
     return redactRecord(rawPayload);
@@ -285,7 +309,10 @@ export class NotificationService implements AlertNotifier {
  * - ALERT_EMAIL_TO: Comma-separated email addresses (optional)
  * - ALERT_EMAIL_FROM: Sender email (optional)
  */
-export function createNotificationServiceFromEnv(): NotificationService {
+export function createNotificationServiceFromEnv(
+  trackerStore: AlertTrackerStore,
+  logger?: StructuredLogger,
+): NotificationService {
   const destinations: NotificationDestination[] = [];
 
   // Critical webhook
@@ -344,7 +371,7 @@ export function createNotificationServiceFromEnv(): NotificationService {
     defaultWebhookTimeoutMs: 10_000,
     defaultWebhookRetries: 3,
     defaultWebhookBackoffMs: 1_000,
-  });
+  }, trackerStore, logger);
 }
 
 /**
@@ -375,6 +402,8 @@ export class StructuredLogNotifierWithDelivery implements AlertNotifier {
         consecutiveBreaches: evaluation.consecutiveBreaches,
         suppressed: evaluation.suppressed,
         reason: evaluation.reason,
+        previousSeverity: evaluation.previousSeverity,
+        resolutionInfo: evaluation.resolutionInfo,
         correlationId,
       },
     );

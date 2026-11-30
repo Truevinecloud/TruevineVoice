@@ -34,6 +34,8 @@ export interface AlertRuleTracker {
   lastNotificationTime: number | undefined;
   state: AlertState;
   lastValue: number | undefined;
+  /** Previous severity for recovery events. */
+  lastSeverity: AlertSeverity;
 }
 
 /**
@@ -47,7 +49,20 @@ function createTracker(rule: AlertRule): AlertRuleTracker {
     lastNotificationTime: undefined,
     state: 'ok',
     lastValue: undefined,
+    lastSeverity: 'ok',
   };
+}
+
+/**
+ * Matches a concrete metric name against a rule pattern with `*` segments.
+ */
+function matchesMetricPattern(metric: string, pattern: string): boolean {
+  const metricParts = metric.split('.');
+  const patternParts = pattern.split('.');
+  return (
+    metricParts.length === patternParts.length &&
+    patternParts.every((part, index) => part === '*' || part === metricParts[index])
+  );
 }
 
 /**
@@ -66,6 +81,7 @@ export function evaluateRule(
 ): { evaluation: AlertEvaluation; tracker: AlertRuleTracker } {
   const criticalThreshold = rule.criticalThreshold;
   const warningThreshold = rule.warningThreshold;
+  const comparison = rule.comparison ?? 'above';
 
   let severity: AlertSeverity = 'ok';
   let threshold: number | undefined;
@@ -75,14 +91,19 @@ export function evaluateRule(
     // Unknown or degraded metric: treat as warning but not a breach.
     severity = 'warning';
     breached = false;
-  } else if (criticalThreshold !== undefined && value >= criticalThreshold) {
-    severity = 'critical';
-    threshold = criticalThreshold;
-    breached = true;
-  } else if (warningThreshold !== undefined && value >= warningThreshold) {
-    severity = 'warning';
-    threshold = warningThreshold;
-    breached = true;
+  } else {
+    const crosses = (candidate: number): boolean =>
+      comparison === 'below' ? value <= candidate : value >= candidate;
+
+    if (criticalThreshold !== undefined && crosses(criticalThreshold)) {
+      severity = 'critical';
+      threshold = criticalThreshold;
+      breached = true;
+    } else if (warningThreshold !== undefined && crosses(warningThreshold)) {
+      severity = 'warning';
+      threshold = warningThreshold;
+      breached = true;
+    }
   }
 
   const consecutiveBreaches = breached
@@ -111,12 +132,17 @@ export function evaluateRule(
   let shouldNotify = false;
   let suppressed = false;
   let reason: string | undefined;
+  let previousSeverity: AlertSeverity | undefined;
+  let resolutionInfo: string | undefined;
 
   if (shouldFire) {
     state = 'firing';
     shouldNotify = true;
   } else if (shouldRecover) {
     state = 'recovering';
+    shouldNotify = true;
+    previousSeverity = tracker.lastSeverity;
+    resolutionInfo = `Recovered from ${tracker.lastSeverity} state`;
   } else {
     state = tracker.state;
   }
@@ -145,6 +171,8 @@ export function evaluateRule(
     consecutiveBreaches,
     suppressed,
     reason,
+    previousSeverity,
+    resolutionInfo,
   };
 
   const updatedTracker: AlertRuleTracker = {
@@ -153,6 +181,7 @@ export function evaluateRule(
     breachStartTime,
     state,
     lastValue: value,
+    lastSeverity: severity,
   };
 
   return { evaluation, tracker: updatedTracker };
@@ -161,8 +190,8 @@ export function evaluateRule(
 /**
  * Evaluates a set of metric samples against a set of alert rules.
  *
- * Trackers are keyed by rule name and mutated in place. Returns all
- * evaluations plus the updated trackers.
+ * Trackers are keyed by rule name (and by concrete metric for wildcard rules)
+ * and mutated in place. Returns all evaluations plus the updated trackers.
  */
 export function evaluateAll(
   rules: Readonly<AlertRule> | Readonly<AlertRule[]>,
@@ -174,21 +203,30 @@ export function evaluateAll(
   const evaluations: AlertEvaluation[] = [];
 
   for (const rule of ruleArray) {
-    const existing = trackers.get(rule.name);
-    const tracker = existing ?? createTracker(rule);
-    const sample = samples[rule.metric];
-    const value = sample?.value;
-    const status = sample?.status ?? 'unknown';
+    const matchingSampleKeys = rule.metric.includes('*')
+      ? Object.keys(samples).filter((key) => matchesMetricPattern(key, rule.metric))
+      : [];
+    const sampleKeys = matchingSampleKeys.length > 0 ? matchingSampleKeys : [rule.metric];
 
-    const { evaluation, tracker: updated } = evaluateRule(
-      rule,
-      tracker,
-      value,
-      status,
-      now,
-    );
-    evaluations.push(evaluation);
-    trackers.set(rule.name, updated);
+    for (const sampleKey of sampleKeys) {
+      const trackerKey =
+        matchingSampleKeys.length > 1 ? `${rule.name}:${sampleKey}` : rule.name;
+      const existing = trackers.get(trackerKey);
+      const tracker = existing ?? createTracker(rule);
+      const sample = samples[sampleKey];
+      const value = sample?.value;
+      const status = sample?.status ?? 'unknown';
+
+      const { evaluation, tracker: updated } = evaluateRule(
+        rule,
+        tracker,
+        value,
+        status,
+        now,
+      );
+      evaluations.push(evaluation);
+      trackers.set(trackerKey, updated);
+    }
   }
 
   return { evaluations, trackers };

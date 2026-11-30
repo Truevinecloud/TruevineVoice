@@ -86,6 +86,8 @@ export interface AlertRule {
   readonly warningThreshold?: number;
   /** Threshold above which a critical alert is raised. */
   readonly criticalThreshold?: number;
+  /** Comparison direction for threshold evaluation. */
+  readonly comparison?: 'above' | 'below';
   /** Number of consecutive breaches required before firing. */
   readonly consecutiveBreaches?: number;
   /** Minimum duration in ms the breach must be sustained before firing. */
@@ -105,6 +107,10 @@ export interface AlertEvaluation {
   readonly consecutiveBreaches: number;
   readonly suppressed: boolean;
   readonly reason?: string;
+  /** Previous severity for recovery events. */
+  readonly previousSeverity?: AlertSeverity;
+  /** Resolution information for recovery events. */
+  readonly resolutionInfo?: string;
 }
 
 /**

@@ -24,16 +24,15 @@ import {
   AlertTrackerStore,
   DEFAULT_ALERT_RULES,
   HostResourceCollector,
-  NotificationService,
   PaymentFailureCounter,
   ProviderFailureCounter,
   ProviderMonitorRegistry,
-  StructuredLogNotifier,
   StructuredLogNotifierWithDelivery,
   createAlertRulesFromEnv,
   createAlertTrackerStore,
   createNotificationServiceFromEnv,
   type MetricCollector,
+  type StructuredLogger,
 } from '@truevine/shared';
 
 import { QueueMetricsService } from './queue-metrics.service.js';
@@ -44,6 +43,23 @@ import type { Redis } from 'ioredis';
 
 /** Default collection interval: 30 seconds. */
 const DEFAULT_COLLECTION_INTERVAL_MS = 30_000;
+
+/**
+ * Adapts NestJS Logger to the StructuredLogger interface.
+ */
+function createNestLoggerAdapter(nestLogger: Logger): StructuredLogger {
+  return {
+    log(message: string, fields?: Record<string, unknown>) {
+      nestLogger.log(message, fields ? JSON.stringify(fields) : undefined);
+    },
+    warn(message: string, fields?: Record<string, unknown>) {
+      nestLogger.warn(message, fields ? JSON.stringify(fields) : undefined);
+    },
+    error(message: string, fields?: Record<string, unknown>) {
+      nestLogger.error(message, fields ? JSON.stringify(fields) : undefined);
+    },
+  };
+}
 
 /**
  * NestJS observability service for the worker.
@@ -58,6 +74,7 @@ export class ObservabilityService
   implements OnModuleInit, OnModuleDestroy
 {
   private readonly logger = new Logger(ObservabilityService.name);
+  private readonly structuredLogger: StructuredLogger;
   private readonly service: AlertEvaluationService;
   private readonly providerFailures: ProviderFailureCounter;
   private readonly paymentFailures: PaymentFailureCounter;
@@ -180,14 +197,21 @@ export class ObservabilityService
     const collectionIntervalMs =
       config.observabilityIntervalMs ?? DEFAULT_COLLECTION_INTERVAL_MS;
 
-    // Build notifier: structured log + optional webhook/email delivery
-    const notificationService = createNotificationServiceFromEnv();
-    const notifier = new StructuredLogNotifierWithDelivery(notificationService);
+    // Create logger adapter for shared package
+    this.structuredLogger = createNestLoggerAdapter(this.logger);
 
     // Build Redis-backed tracker store for multi-instance deduplication
     this.trackerStore = createAlertTrackerStore(redis, {
       enabled: config.environment !== 'test',
+      logger: this.structuredLogger,
     });
+
+    // Build notifier: structured log + optional webhook/email delivery
+    const notificationService = createNotificationServiceFromEnv(
+      this.trackerStore,
+      this.structuredLogger,
+    );
+    const notifier = new StructuredLogNotifierWithDelivery(notificationService);
 
     // Build alert rules from environment configuration
     const alertRules = createAlertRulesFromEnv(DEFAULT_ALERT_RULES);
