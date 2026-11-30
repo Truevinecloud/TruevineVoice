@@ -142,9 +142,12 @@ try {
     await delay(500);
   }
   await mkdir('audio-browser-artifacts', { recursive: true });
-  const desktop = await chromium.launch();
+  const desktop = await chromium.launch({ args: ['--use-fake-device-for-media-stream'] });
   try {
-    const page = await openLibrary(desktop, { viewport: { width: 1440, height: 1000 } });
+    const page = await openLibrary(desktop, {
+      viewport: { width: 1440, height: 1000 },
+      permissions: ['microphone'],
+    });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
     await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
@@ -154,9 +157,11 @@ try {
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1000 });
       await page.evaluate(async () => {
-        await document.fonts.ready;
+        await globalThis.document.fonts.ready;
       });
-      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      const overflow = await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
+      );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
       const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
       assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
@@ -174,7 +179,9 @@ try {
     const pause = recent.getByRole('button', { name: `Pause ${longName}` });
     await pause.waitFor();
     const seek = recent.getByRole('slider', { name: `Seek in ${longName}` });
-    await page.waitForFunction(() => document.querySelector('input[type=range]:enabled'));
+    await page.waitForFunction(() =>
+      globalThis.document.querySelector('input[type=range]:enabled'),
+    );
     await seek.focus();
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowRight');
@@ -183,6 +190,16 @@ try {
     await play.waitFor();
     await recent.getByRole('button', { name: 'Replay' }).click();
     await pause.waitFor();
+    await pause.click();
+
+    await page.getByRole('button', { name: 'Start recording' }).click();
+    await page.getByText('Recording', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await page.getByLabel('Recording preview', { exact: true }).waitFor();
+    assert.equal(uploadRequests, 0);
+    await page.getByRole('button', { name: 'Discard recording' }).click();
+    assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
+    assert.equal(uploadRequests, 0);
 
     const fileInput = page.getByLabel('Audio file', { exact: true });
     await fileInput.setInputFiles({
@@ -232,7 +249,9 @@ try {
     await sample.getByRole('button', { name: `Play ${longName}` }).tap();
     await sample.getByRole('button', { name: `Pause ${longName}` }).waitFor();
     await page.waitForFunction(
-      () => document.querySelector('audio[aria-label^="Playback for Welcome"]')?.currentTime > 0,
+      () =>
+        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
+          ?.currentTime > 0,
     );
     process.stdout.write('Mobile WebKit playback verified\n');
   } finally {
