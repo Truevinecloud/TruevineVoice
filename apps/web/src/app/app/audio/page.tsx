@@ -30,7 +30,7 @@ export default async function AudioPage({
       <PageHeader
         title="Audio Library"
         eyebrow={membership.organizationName}
-        description="Review campaign audio assets and prepare new recordings when secure storage is configured."
+        description="Record, upload and preview audio for your campaigns."
       />
       <AudioLibrary key={membership.organizationId} organizationId={membership.organizationId} canCreate={canCreate} />
     </>

@@ -1,5 +1,9 @@
 # Truevine Voice
 
+The hosted **Audio Library browser regression** workflow runs
+`npm run test:audio:browser` against a disposable customer portal with synthetic
+sessions and audio. It publishes desktop and mobile screenshot artifacts.
+
 ## RBAC-003 backend authorization verification
 
 `npm run test:rbac-003` runs the focused Campaign Manager HTTP and guard

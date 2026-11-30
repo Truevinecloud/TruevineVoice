@@ -21,7 +21,10 @@ class FakeMediaRecorder {
   onstop: (() => void) | null = null;
   onerror: (() => void) | null = null;
   state: RecordingState = 'inactive';
-  constructor(readonly stream: MediaStream, _options?: MediaRecorderOptions) {}
+  constructor(
+    readonly stream: MediaStream,
+    _options?: MediaRecorderOptions,
+  ) {}
   start(): void {
     this.state = 'recording';
   }
@@ -100,7 +103,7 @@ describe('audio library UI', () => {
   });
 
   it('sends bounded TTS input through the same-origin API with an idempotency key', async () => {
-    setInputValue(container.querySelector('input')!, 'Welcome');
+    setInputValue(container.querySelector('#audio-tts-name')!, 'Welcome');
     setInputValue(container.querySelector('textarea')!, 'Hello there');
 
     await act(async () => {
@@ -118,7 +121,7 @@ describe('audio library UI', () => {
   });
 
   it('reuses the TTS idempotency key when the same request is retried', async () => {
-    setInputValue(container.querySelector('input')!, 'Welcome');
+    setInputValue(container.querySelector('#audio-tts-name')!, 'Welcome');
     setInputValue(container.querySelector('textarea')!, 'Hello there');
     api.request.mockImplementationOnce(async () => {
       throw new Error('provider failure');
@@ -145,7 +148,7 @@ describe('audio library UI', () => {
   });
 
   it('starts a fresh TTS key after the operator chooses a new request', async () => {
-    setInputValue(container.querySelector('input')!, 'Welcome');
+    setInputValue(container.querySelector('#audio-tts-name')!, 'Welcome');
     setInputValue(container.querySelector('textarea')!, 'Hello there');
     api.request.mockImplementationOnce(async () => {
       throw new Error('provider failure');
@@ -176,15 +179,17 @@ describe('audio library UI', () => {
     expect(api.upload).not.toHaveBeenCalled();
     expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
 
-    api.request.mockImplementationOnce(async () => [{
-      id: 'asset-uploaded',
-      name: 'Saved recording',
-      source: 'RECORDING',
-      mimeType: 'audio/webm',
-      durationMs: 9000,
-      byteSize: '4',
-      campaignCount: 0,
-    }]);
+    api.request.mockImplementationOnce(async () => [
+      {
+        id: 'asset-uploaded',
+        name: 'Saved recording',
+        source: 'RECORDING',
+        mimeType: 'audio/webm',
+        durationMs: 9000,
+        byteSize: '4',
+        campaignCount: 0,
+      },
+    ]);
     await act(async () => {
       button('Save recording').click();
     });
@@ -199,9 +204,13 @@ describe('audio library UI', () => {
       expect.any(String),
     );
     expect(container.textContent).toContain('Audio saved to this organization.');
-    const player = container.querySelector<HTMLAudioElement>('audio[aria-label="Playback for Saved recording"]')!;
+    const player = container.querySelector<HTMLAudioElement>(
+      'audio[aria-label="Playback for Saved recording"]',
+    )!;
     expect(player.controls).toBe(true);
-    expect(player.getAttribute('src')).toBe('/api/organizations/tenant-a/audio-assets/asset-uploaded/content');
+    expect(player.getAttribute('src')).toBe(
+      '/api/organizations/tenant-a/audio-assets/asset-uploaded/content',
+    );
     expect(container.textContent).toContain('0:09');
     await act(async () => player.dispatchEvent(new Event('waiting')));
     expect(container.textContent).toContain('Loading audio');
@@ -209,27 +218,35 @@ describe('audio library UI', () => {
     expect(container.textContent).toContain('Could not play this audio');
     expect(container.textContent).not.toContain('Retry loading the library');
     await act(async () => button('Reset player').click());
-    expect(container.querySelector('audio[aria-label="Playback for Saved recording"]')).not.toBe(player);
+    expect(container.querySelector('audio[aria-label="Playback for Saved recording"]')).not.toBe(
+      player,
+    );
     expect(api.upload).toHaveBeenCalledTimes(1);
   });
 
   it('renders the same private playback controls for an uploaded file after a fresh mount', async () => {
     await act(async () => root.unmount());
     root = createRoot(container);
-    api.request.mockImplementationOnce(async () => [{
-      id: 'asset-wav',
-      name: 'Uploaded WAV',
-      source: 'RECORDING',
-      mimeType: 'audio/wav',
-      durationMs: null,
-      byteSize: '46',
-      campaignCount: 0,
-    }]);
+    api.request.mockImplementationOnce(async () => [
+      {
+        id: 'asset-wav',
+        name: 'Uploaded WAV',
+        source: 'RECORDING',
+        mimeType: 'audio/wav',
+        durationMs: null,
+        byteSize: '46',
+        campaignCount: 0,
+      },
+    ]);
     await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate />));
-    const player = container.querySelector<HTMLAudioElement>('audio[aria-label="Playback for Uploaded WAV"]')!;
+    const player = container.querySelector<HTMLAudioElement>(
+      'audio[aria-label="Playback for Uploaded WAV"]',
+    )!;
     expect(player.controls).toBe(true);
     expect(player.preload).toBe('none');
-    expect(player.getAttribute('src')).toBe('/api/organizations/tenant-a/audio-assets/asset-wav/content');
+    expect(player.getAttribute('src')).toBe(
+      '/api/organizations/tenant-a/audio-assets/asset-wav/content',
+    );
     expect(api.upload).not.toHaveBeenCalled();
   });
 
@@ -241,10 +258,50 @@ describe('audio library UI', () => {
     await act(async () => {
       button('Start recording').click();
     });
-    await act(async () => root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate />));
+    await act(async () =>
+      root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate />),
+    );
 
     expect(stop).toHaveBeenCalled();
     expect(api.upload).not.toHaveBeenCalled();
     expect(api.request).toHaveBeenCalledWith('/organizations/tenant-b/audio-assets');
+  });
+
+  it('validates a selected file and uploads only after an explicit save', async () => {
+    const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+    async function select(file: File): Promise<void> {
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+      await act(async () => input.dispatchEvent(new Event('change', { bubbles: true })));
+    }
+
+    await select(new File(['test'], 'notes.txt', { type: 'text/plain' }));
+    expect(container.textContent).toContain('Choose a supported audio format');
+    expect(api.upload).not.toHaveBeenCalled();
+
+    const file = new File(['audio'], 'welcome.wav', { type: 'audio/wav' });
+    await select(file);
+    expect(container.textContent).toContain(file.name);
+    expect(container.querySelector('audio[aria-label="Upload preview"]')).not.toBeNull();
+    expect(api.upload).not.toHaveBeenCalled();
+    await act(async () => button('Save audio file').click());
+    expect(api.upload).toHaveBeenCalledWith(
+      '/organizations/tenant-a/audio-assets/recordings',
+      file,
+      file.name,
+      expect.any(String),
+    );
+    expect(container.querySelector('audio[aria-label="Upload preview"]')).toBeNull();
+  });
+
+  it('shows customer-facing unavailable speech and empty library states', async () => {
+    api.request.mockImplementation(async (path: string) =>
+      path.endsWith('/voices') ? { available: false, storageAvailable: true, voices: [] } : [],
+    );
+    await act(async () =>
+      root.render(<AudioLibrary key="empty" organizationId="tenant-a" canCreate />),
+    );
+    expect(container.textContent).toContain('No audio assets yet');
+    expect(container.textContent).toContain('Text-to-speech is currently unavailable');
+    expect(container.textContent).not.toContain('AUDIO_TTS_REGION');
   });
 });
