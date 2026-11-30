@@ -813,6 +813,7 @@ The deployment uses an isolated pinned runtime under `/opt/truevine-runtime`
 and preserves the legacy checkout for recovery. See the runbook for first cutover.
 
 See [production setup, secrets, routing and rollback](./docs/runbooks/production-deployment.md),
+[approval-gated backup activation](./docs/runbooks/production-backup-activation.md),
 [deployment audit and verification](./docs/runbooks/deployment-audit.md), and
 [ADR 0005](./docs/adr/0005-production-deployment.md).
 

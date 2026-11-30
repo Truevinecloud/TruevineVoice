@@ -12,7 +12,7 @@
 
 ## W1-10 dependency and publication scope
 
-`infrastructure/backup/README.md` states that the off-site backup activation steps have not been performed. It requires a configured object store, a mode-600 age identity, secure object-store credentials, installed/ enabled systemd units, a successful manual backup, verify-only restore, monitoring and retention policy. The recovery runbook also records that automated/off-site backups were not established. The public health endpoint cannot prove any of these host-side facts.
+The [production activation runbook](runbooks/production-backup-activation.md) requires a private object store with independent credentials and retention management, a public age recipient on production, a mode-600 identity on the approved recovery host, successful manual backup and strict verify-only checks, and monitored timers. Off-site activation remains pending. Public health does not establish any of these host-side facts.
 
 W1-10 therefore remains unaccepted. The following owner actions are required before selecting a production backup for W6-03: confirm the approved off-site store and retention policy; confirm authorized key custody; provision and configure off-site storage and least-privilege access; install and enable the scheduled backup and freshness monitor; and provide a successful backup inventory/status record with timestamp, size and checksum. Do not place any credentials in GitHub or this report.
 
@@ -50,14 +50,11 @@ git -C "$WORK_DIR/source" checkout --detach "$RELEASE_SHA"
 test "$(git -C "$WORK_DIR/source" rev-parse HEAD)" = "$RELEASE_SHA"
 cd "$WORK_DIR/source"
 
-# These approved off-server settings and the mode-600 key must already be
-# provisioned by the W1-10 owner; neither exists in the currently documented
-# production backup setup.
+# Use the private recovery-only environment and identity on this host.
 set +x
 set -a
-. /etc/truevine/backup.env
+. /etc/truevine/recovery.env
 set +a
-export BACKUP_KEYFILE=/etc/truevine/backup.key
 
 # Read-only inventory; record the chosen UTC backup timestamp.
 bash infrastructure/backup/restore.sh --list
@@ -68,10 +65,12 @@ BACKUP_TS='<approved-backup-timestamp>'
 bash infrastructure/backup/restore.sh --backup "$BACKUP_TS"
 
 # Actual isolated restoration and integrity validation. Do not run before owner approval.
+# Pull on the isolated recovery host only, after review of this official image.
+docker pull postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
 bash infrastructure/backup/restore.sh --backup "$BACKUP_TS" --restore
 ```
 
-The explicit restore command must report the selected recovery point, checksum verification, decryption duration, `pg_restore` duration, integrity-validation duration and total recovery duration. Capture only command output and metadata; do not export SQL rows or customer information. `restore.sh` uses a networkless PostgreSQL container, a separate volume, identity-checked cleanup and private staging. If a resource cannot be positively identified for cleanup, stop and retain it for operator investigation; never use a global Docker prune.
+Record production portal and API health before the drill. Time the end-to-end drill from authorization of the simulated incident through verified evidence and cleanup, including host preparation and key retrieval. Record selected timestamp, source server and dump-client versions, verify-only client version, isolated server and restore-client versions, checksum verification, decryption, actual `pg_restore` duration and integrity-validation duration. Retain only sanitized metadata and aggregate evidence. `restore.sh` uses the pinned PostgreSQL 18.7 image in a networkless container with a separate volume, identity-checked cleanup and private staging. If resource ownership cannot be verified, retain it for operator investigation.
 
 ### Stop conditions
 
