@@ -78,6 +78,16 @@ export function sampleMemory(): MemorySample {
  * Uses `fs.statfs()` which is available cross-platform on Node.js 22.12+.
  * Returns `undefined` when filesystem statistics cannot be read.
  */
+/**
+ * Represents sampled swap usage.
+ */
+export interface SwapSample {
+  readonly totalBytes: number;
+  readonly usedBytes: number;
+  readonly freeBytes: number;
+  readonly usedPercent: number;
+}
+
 export async function sampleDisk(mount = '/'): Promise<DiskSample | undefined> {
   try {
     const stats = await statfs(mount);
@@ -109,12 +119,110 @@ export interface HostResourceSample {
   readonly cpu: CpuLoadSample;
   readonly memory: MemorySample;
   readonly disk: DiskSample | undefined;
+  readonly swap: SwapSample | undefined;
+  readonly network: NetworkTrafficSample | undefined;
+}
+
+/**
+ * Represents sampled network traffic.
+ */
+export interface NetworkTrafficSample {
+  readonly totalRxBytes: number;
+  readonly totalTxBytes: number;
+  readonly rxBytesPerSecond: number | undefined;
+  readonly txBytesPerSecond: number | undefined;
+}
+
+/**
+ * Samples swap usage from /proc/meminfo (Linux).
+ * Returns undefined on platforms where swap info is unavailable.
+ */
+export async function sampleSwap(): Promise<SwapSample | undefined> {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const meminfo = await readFile('/proc/meminfo', 'utf8');
+    const lines = meminfo.split('\n');
+    const getValue = (key: string): number | undefined => {
+      const line = lines.find((l) => l.startsWith(key + ':'));
+      if (!line) return undefined;
+      const match = line.match(/(\d+)/);
+      return match && match[1] ? parseInt(match[1], 10) * 1024 : undefined;
+    };
+
+    const totalSwap = getValue('SwapTotal');
+    const freeSwap = getValue('SwapFree');
+    if (totalSwap === undefined || freeSwap === undefined) return undefined;
+
+    const usedSwap = totalSwap - freeSwap;
+    const usedPercent = totalSwap > 0 ? Math.round((usedSwap / totalSwap) * 100 * 100) / 100 : 0;
+
+    return { totalBytes: totalSwap, usedBytes: usedSwap, freeBytes: freeSwap, usedPercent };
+  } catch {
+    return undefined;
+  }
+}
+
+let lastNetSample: { ts: number; rx: number; tx: number } | undefined;
+
+/**
+ * Samples network traffic from /proc/net/dev (Linux).
+ * Returns undefined on platforms where it is unavailable.
+ */
+export async function sampleNetworkTraffic(): Promise<NetworkTrafficSample | undefined> {
+  try {
+    const { readFile } = await import('node:fs/promises');
+    const dev = await readFile('/proc/net/dev', 'utf8');
+    const lines = dev.split('\n').slice(2);
+    let totalRx = 0;
+    let totalTx = 0;
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) continue;
+      const iface = trimmed.slice(0, colonIdx).trim();
+      if (iface === 'lo') continue;
+
+      const stats = trimmed.slice(colonIdx + 1).trim().split(/\s+/);
+      if (stats.length < 9) continue;
+      const rx = parseInt(stats[0]!, 10);
+      const tx = parseInt(stats[8]!, 10);
+      if (Number.isFinite(rx)) totalRx += rx;
+      if (Number.isFinite(tx)) totalTx += tx;
+    }
+
+    const ts = Date.now();
+    let rxPerSec: number | undefined;
+    let txPerSec: number | undefined;
+
+    if (lastNetSample) {
+      const elapsed = ts - lastNetSample.ts;
+      if (elapsed > 0) {
+        const rxDelta = totalRx - lastNetSample.rx;
+        const txDelta = totalTx - lastNetSample.tx;
+        if (rxDelta >= 0) rxPerSec = Math.round((rxDelta / elapsed) * 1000);
+        if (txDelta >= 0) txPerSec = Math.round((txDelta / elapsed) * 1000);
+      }
+    }
+
+    lastNetSample = { ts, rx: totalRx, tx: totalTx };
+
+    return {
+      totalRxBytes: totalRx,
+      totalTxBytes: totalTx,
+      rxBytesPerSecond: rxPerSec,
+      txBytesPerSecond: txPerSec,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 export async function sampleHostResources(mount = '/'): Promise<HostResourceSample> {
-  return {
-    cpu: sampleCpuLoad(),
-    memory: sampleMemory(),
-    disk: await sampleDisk(mount),
-  };
+  const [disk, swap, network] = await Promise.all([sampleDisk(mount), sampleSwap(), sampleNetworkTraffic()]);
+  return { cpu: sampleCpuLoad(), memory: sampleMemory(), disk, swap, network };
 }
+
+
+
