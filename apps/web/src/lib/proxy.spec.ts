@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-import { allowedRoutes, buildUpstreamResponse, isAllowed, POST } from '../app/api/[...path]/route';
+import { allowedRoutes, buildUpstreamResponse, GET, isAllowed, POST } from '../app/api/[...path]/route';
 
 describe('proxy allowlist', () => {
   describe('forwards the operations the application actually calls', () => {
@@ -198,6 +198,43 @@ describe('proxy allowlist', () => {
   });
 
   describe('building the response the browser receives', () => {
+    it('forwards authenticated audio ranges and preserves the binary response', async () => {
+      const previous = process.env['TRUEVINE_API_URL'];
+      process.env['TRUEVINE_API_URL'] = 'http://api.test';
+      const bytes = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0xff]);
+      const upstream = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(bytes, {
+          status: 206,
+          headers: {
+            'content-type': 'audio/webm',
+            'content-range': 'bytes 0-4/100',
+            'accept-ranges': 'bytes',
+            'content-length': '5',
+          },
+        }),
+      );
+      try {
+        const path = '/organizations/tenant-a/audio-assets/asset-a/content';
+        const response = await GET(new NextRequest(`http://web.test/api${path}`, {
+          headers: { range: 'bytes=0-4', cookie: 'tv_session=synthetic' },
+        }));
+        expect(String(upstream.mock.calls[0]![0])).toBe(`http://api.test${path}`);
+        const sent = new Headers(upstream.mock.calls[0]![1]?.headers);
+        expect(sent.get('range')).toBe('bytes=0-4');
+        expect(sent.get('cookie')).toBe('tv_session=synthetic');
+        expect(response.status).toBe(206);
+        expect(response.headers.get('content-type')).toBe('audio/webm');
+        expect(response.headers.get('content-range')).toBe('bytes 0-4/100');
+        expect(response.headers.get('accept-ranges')).toBe('bytes');
+        expect(response.headers.get('content-length')).toBe('5');
+        expect(response.headers.get('cache-control')).toBe('no-store');
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      } finally {
+        upstream.mockRestore();
+        if (previous === undefined) delete process.env['TRUEVINE_API_URL'];
+        else process.env['TRUEVINE_API_URL'] = previous;
+      }
+    });
     /**
      * Every operation the browser calls that answers 204.
      *

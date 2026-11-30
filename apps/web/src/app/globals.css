@@ -341,6 +341,25 @@ button:disabled {
   gap: 0.6rem;
   max-width: 100%;
 }
+.audio-actions button,
+.saved-audio-player button,
+.audio-library .file-picker input::file-selector-button {
+  min-height: 44px;
+}
+.audio-asset-details {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.audio-library .saved-audio-player {
+  flex: 1 1 20rem;
+  min-width: 0;
+  margin: 0;
+}
+.saved-audio-player audio {
+  min-height: 44px;
+}
 .recording-meter {
   margin: 0.6rem 0;
   padding: 0.55rem 0.75rem;

@@ -6,13 +6,14 @@ import {
   Inject,
   Param,
   Post,
+  Req,
   Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { invalidAudio } from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
@@ -99,11 +100,26 @@ export class AudioController {
     @CurrentOrganization() org: { organizationId: string },
     @CurrentPrincipal() principal: { userId: string },
     @Param('assetId') assetId: string,
+    @Req() request: Pick<Request, 'range' | 'headers'>,
     @Res() response: Response,
   ): Promise<void> {
     const result = await this.audio.playbackContent(org.organizationId, principal.userId, assetId);
-    response.setHeader('Content-Type', result.contentType);
     response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('Accept-Ranges', 'bytes');
+    const size = result.body.byteLength;
+    const range = request.headers['if-range'] ? undefined : request.range(size);
+    if (range === -1) {
+      response.setHeader('Content-Range', `bytes */${size}`);
+      response.status(416).end();
+      return;
+    }
+    response.setHeader('Content-Type', result.contentType);
+    if (Array.isArray(range) && range.type === 'bytes' && range.length === 1) {
+      const { start, end } = range[0]!;
+      response.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+      response.status(206).send(Buffer.from(result.body.subarray(start, end + 1)));
+      return;
+    }
     response.send(Buffer.from(result.body));
   }
   @Post(':assetId/playback-link')
