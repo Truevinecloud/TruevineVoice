@@ -234,7 +234,9 @@ export default function OperationsDashboard() {
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
-    setMessage('Signing in…');
+    // The submit button carries the in-progress label. Do not put it in
+    // `message`: load() intentionally preserves metrics-failure messages, so
+    // a stale "Signing in…" notice would survive a successful sign-in.
     try {
       await api('/auth/sign-in', { method: 'POST', body: JSON.stringify({ email, password }) });
       setPassword('');
