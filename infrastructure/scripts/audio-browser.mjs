@@ -130,6 +130,34 @@ async function openLibrary(browser, options) {
   return page;
 }
 
+async function verifyFreshHeading(page, width) {
+  await page.getByRole('heading', { name: 'Audio assets' }).waitFor();
+  const layout = await page.evaluate(async () => {
+    const { document, scrollY } = globalThis;
+    await document.fonts.ready;
+    const heading = document.querySelector('main h1');
+    const bar = document.querySelector('.app-topbar');
+    const title = heading.getBoundingClientRect();
+    const topbar = bar.getBoundingClientRect();
+    return {
+      scrollY: globalThis.scrollY,
+      initialScrollY: scrollY,
+      headingTop: title.top,
+      headingBottom: title.bottom,
+      barBottom: topbar.bottom,
+      visible: heading.contains(document.elementFromPoint(title.left + 2, title.top + 2)),
+    };
+  });
+  assert.equal(layout.initialScrollY, 0, `Fresh load starts at the top at ${width}px`);
+  assert.equal(layout.scrollY, 0, `Page remains at the top at ${width}px`);
+  assert.ok(
+    layout.headingTop >= layout.barBottom && layout.visible,
+    `Heading is obscured at ${width}px: ${JSON.stringify(layout)}`,
+  );
+  assert.ok(layout.headingBottom > layout.headingTop);
+  process.stdout.write(`Fresh-load heading visible at ${width}px\n`);
+}
+
 try {
   for (let attempt = 0; ; attempt++) {
     const ready = await fetch(portal).then(
@@ -158,6 +186,8 @@ try {
 
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 1000 });
+      await page.reload();
+      await verifyFreshHeading(page, width);
       await page.evaluate(async () => {
         await globalThis.document.fonts.ready;
       });
@@ -199,7 +229,10 @@ try {
     const recorderError = page.locator('.notice-error[role="alert"]');
     await recording.or(recorderError).waitFor();
     assert.ok(await recording.isVisible(), (await recorderError.allTextContents()).join('\n'));
-    await page.getByLabel('Elapsed recording time').filter({ hasText: /^0:0[1-9]$/ }).waitFor();
+    await page
+      .getByLabel('Elapsed recording time')
+      .filter({ hasText: /^0:0[1-9]$/ })
+      .waitFor();
     await page.getByRole('button', { name: 'Stop recording' }).click();
     await page.getByLabel('Recording preview', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
@@ -247,11 +280,22 @@ try {
       hasTouch: true,
     });
     const sample = page.getByRole('listitem').filter({ hasText: longName });
+    await verifyFreshHeading(page, 390);
     await sample.getByText('0:00 / 0:09', { exact: true }).waitFor();
     await page.screenshot({
       path: 'audio-browser-artifacts/audio-after-mobile-webkit.png',
       fullPage: true,
     });
+    const scrolled = await page.evaluate(async () => {
+      globalThis.scrollTo(0, 100);
+      await new Promise((resolve) => globalThis.requestAnimationFrame(resolve));
+      return {
+        scrollY: globalThis.scrollY,
+        topbarTop: globalThis.document.querySelector('.app-topbar').getBoundingClientRect().top,
+      };
+    });
+    assert.ok(scrolled.scrollY > 0, 'Mobile content scrolls');
+    assert.equal(scrolled.topbarTop, 0, 'Mobile navigation stays pinned when scrolling');
     await sample.getByRole('button', { name: `Play ${longName}` }).tap();
     await sample.getByRole('button', { name: `Pause ${longName}` }).waitFor();
     await page.waitForFunction(

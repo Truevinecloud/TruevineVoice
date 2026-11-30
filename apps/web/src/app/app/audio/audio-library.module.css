@@ -1,3 +1,10 @@
+@media (max-width: 760px) {
+  /* Restore the shell's mobile top padding where its legacy shorthand resets it. */
+  :global(.app-main):has(.page) {
+    padding-block-start: 5.25rem;
+  }
+}
+
 .library {
   display: grid;
   gap: 1.25rem;
