@@ -9,6 +9,11 @@
 import type { AlertRuleTracker } from './alert.js';
 import type { AlertSeverity } from './metrics.js';
 import type { Redis } from 'ioredis';
+import {
+  buildLogEntry,
+  generateCorrelationId,
+  serializeLogEntry,
+} from './logging.js';
 
 /** Minimal Redis hash surface needed for alert tracker persistence. */
 export interface AlertTrackerRedisClient {
@@ -122,7 +127,7 @@ export class InMemoryAlertTrackerStore implements AlertTrackerStore {
  * so alert evaluation continues with local state if Redis is unavailable.
  */
 export class RedisAlertTrackerStore implements AlertTrackerStore {
-  private readonly redis: Redis;
+  private readonly redis: AlertTrackerRedisClient;
   private readonly prefix: string;
   /** Default TTL for alert tracker keys (7 days). */
   private readonly ttlSeconds: number;
@@ -134,7 +139,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   };
 
   constructor(
-    redis: Redis,
+    redis: AlertTrackerRedisClient,
     options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
   ) {
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
