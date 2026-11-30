@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ObservabilityState } from '@truevine/shared';
-
 import { ObservabilityService } from './observability.service.js';
 
 function makeConfig() {
@@ -13,7 +11,7 @@ function makeConfig() {
     redisUrl: 'redis://stub:6379',
     healthTimeoutMs: 50,
     serviceName: 'truevine-voice-api',
-  } as never;
+  };
 }
 
 describe('ObservabilityController (integration)', () => {
@@ -214,9 +212,9 @@ describe('Worker ObservabilityService (integration)', () => {
 
     const service = new WorkerObservabilityService(
       makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
+      queueMetrics,
+      redis,
+      makeProviderRegistry(),
     );
 
     await service.onModuleInit();
@@ -259,9 +257,9 @@ describe('Worker ObservabilityService (integration)', () => {
 
     const service = new WorkerObservabilityService(
       makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
+      queueMetrics,
+      redis,
+      makeProviderRegistry(),
     );
 
     // Should not throw even though initialize fails

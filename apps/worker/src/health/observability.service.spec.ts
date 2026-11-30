@@ -1,5 +1,6 @@
 import type { QueueDepthSample } from '@truevine/shared';
 import type { Redis } from 'ioredis';
+import type { ProviderMonitorRegistry } from '@truevine/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { WorkerConfig } from '../config/worker.config.js';
@@ -43,6 +44,16 @@ const makeRedis = () => ({
 
 const asRedis = (fake: ReturnType<typeof makeRedis>): Redis => fake as unknown as Redis;
 
+const makeProviderRegistry = (): ProviderMonitorRegistry => ({
+  getMonitor: vi.fn(),
+  get: vi.fn(),
+  getAll: vi.fn(),
+  createCollector: vi.fn(),
+});
+
+const asProviderRegistry = (fake: ReturnType<typeof makeProviderRegistry>): ProviderMonitorRegistry =>
+  fake as unknown as ProviderMonitorRegistry;
+
 describe('ObservabilityService (worker)', () => {
   it('collects queue and host resource metrics', async () => {
     const queueMetrics = makeQueueMetrics([
@@ -59,11 +70,13 @@ describe('ObservabilityService (worker)', () => {
       },
     ]);
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     await service.onModuleInit();
@@ -84,11 +97,13 @@ describe('ObservabilityService (worker)', () => {
   it('records provider failures', async () => {
     const queueMetrics = makeQueueMetrics([]);
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     await service.onModuleInit();
@@ -109,11 +124,13 @@ describe('ObservabilityService (worker)', () => {
   it('records payment failures', async () => {
     const queueMetrics = makeQueueMetrics([]);
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     await service.onModuleInit();
@@ -141,11 +158,13 @@ describe('ObservabilityService (worker)', () => {
       },
     ]);
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     await service.onModuleInit();
@@ -175,11 +194,13 @@ describe('ObservabilityService (worker)', () => {
       monitoredQueueCount: 1,
     };
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     // Should not throw even though initialize fails
@@ -195,11 +216,13 @@ describe('ObservabilityService (worker)', () => {
   it('stop is idempotent and does not throw', async () => {
     const queueMetrics = makeQueueMetrics([]);
     const redis = makeRedis();
+    const providerRegistry = makeProviderRegistry();
 
     const service = new ObservabilityService(
       makeConfig(),
       asQueueMetrics(queueMetrics),
       asRedis(redis),
+      asProviderRegistry(providerRegistry),
     );
 
     service.onModuleDestroy();

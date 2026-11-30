@@ -1,8 +1,14 @@
-import { describe, expect, it, beforeAll, afterAll } from 'vitest';
+import { describe, expect, it, beforeAll, afterAll, beforeEach } from 'vitest';
 import { Redis } from 'ioredis';
 import { RedisAlertTrackerStore } from './alert-tracker-store.js';
 import type { AlertRuleTracker } from './alert.js';
 
+/**
+ * Test isolation: Use a unique namespace per test run to prevent
+ * interference with other developers' test data or production Redis.
+ * The namespace includes a random suffix to ensure uniqueness.
+ */
+const TEST_RUN_ID = `w602-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 
 describe('Redis Alert Tracker Concurrency', () => {
@@ -12,20 +18,36 @@ describe('Redis Alert Tracker Concurrency', () => {
   let store2: RedisAlertTrackerStore;
 
   beforeAll(() => {
+    // Fail fast if REDIS_URL points to production
+    if (REDIS_URL.includes('production') || REDIS_URL.includes('prod') || REDIS_URL.includes('truevinecloud')) {
+      throw new Error('REDIS_URL appears to point to production. Set REDIS_URL to a test instance.');
+    }
+
     redis1 = new Redis(REDIS_URL);
     redis2 = new Redis(REDIS_URL);
-    store1 = new RedisAlertTrackerStore(redis1, { prefix: 'test:alert:tracker:', ttlSeconds: 60 });
-    store2 = new RedisAlertTrackerStore(redis2, { prefix: 'test:alert:tracker:', ttlSeconds: 60 });
+    store1 = new RedisAlertTrackerStore(redis1, { prefix: `test:${TEST_RUN_ID}:alert:tracker:`, ttlSeconds: 60 });
+    store2 = new RedisAlertTrackerStore(redis2, { prefix: `test:${TEST_RUN_ID}:alert:tracker:`, ttlSeconds: 60 });
   });
 
   afterAll(async () => {
-    // Clean up test keys only
-    const keys1 = await redis1.keys('test:alert:*');
+    // Clean up only keys created by THIS test run using the unique namespace
+    try {
+      const keys1 = await redis1.keys(`test:${TEST_RUN_ID}:alert:*`);
+      if (keys1.length > 0) { for (const k of keys1) await redis1.del(k); }
+      const keys2 = await redis2.keys(`test:${TEST_RUN_ID}:alert:*`);
+      if (keys2.length > 0) { for (const k of keys2) await redis2.del(k); }
+    } finally {
+      await redis1.quit();
+      await redis2.quit();
+    }
+  });
+
+  beforeEach(async () => {
+    // Additional cleanup between tests to ensure isolation
+    const keys1 = await redis1.keys(`test:${TEST_RUN_ID}:alert:*`);
     if (keys1.length > 0) { for (const k of keys1) await redis1.del(k); }
-    const keys2 = await redis2.keys('test:alert:*');
+    const keys2 = await redis2.keys(`test:${TEST_RUN_ID}:alert:*`);
     if (keys2.length > 0) { for (const k of keys2) await redis2.del(k); }
-    await redis1.quit();
-    await redis2.quit();
   });
 
   it('only one process acquires notification ownership for the same alert', async () => {
@@ -118,7 +140,7 @@ describe('Redis Alert Tracker Concurrency', () => {
   it('existing serialized tracker records remain readable', async () => {
     const ruleName = 'legacy-rule-' + Date.now();
     // Write in old format (direct fields, no 'data' wrapper)
-    await redis1.hset('test:alert:tracker:' + ruleName, {
+    await redis1.hset(`test:${TEST_RUN_ID}:alert:tracker:` + ruleName, {
       name: ruleName,
       consecutiveBreaches: '2',
       breachStartTime: String(Date.now()),
