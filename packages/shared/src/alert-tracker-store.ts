@@ -213,7 +213,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       }
       return this.deserializeTracker(data);
     } catch (_error) {
-      this.logFailure('read_failed', error);
+      this.logFailure('read_failed', _error);
       return undefined;
     }
   }
@@ -232,7 +232,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         String(this.ttlSeconds),
       );
     } catch (_error) {
-      this.logFailure('write_failed', error);
+      this.logFailure('write_failed', _error);
     }
   }
 
@@ -240,7 +240,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
     try {
       await this.redis.del(this.key(ruleName));
     } catch (_error) {
-      this.logFailure('delete_failed', error);
+      this.logFailure('delete_failed', _error);
     }
   }
 
@@ -264,7 +264,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         }
       }
     } catch (_error) {
-      this.logFailure('read_all_failed', error);
+      this.logFailure('read_all_failed', _error);
     }
     return trackers;
   }
