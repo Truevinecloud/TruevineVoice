@@ -73,17 +73,20 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('stale claim owners cannot release newer claims', async () => {
-    const ruleName = `stale-rule-${Date.now()}`;
+        const ruleName = `stale-rule-${Date.now()}``
 
-    // Instance 1 claims
-    await store1.tryClaim(ruleName, 'instance-1', 5000);
+    // Instance 1 claims with short TTL
+    const first = await store1.tryClaim(ruleName, 'instance-1', 100);
+    expect(first).toBe(true);
 
-    // Wait for expiry and let instance 2 claim
+    // Wait for expiry
     await new Promise((resolve) => setTimeout(resolve, 200));
-    await store1.tryClaim(ruleName, 'instance-1', 100);
-    await store2.tryClaim(ruleName, 'instance-2', 5000);
 
-    // Instance 1 tries to release (should not release instance 2's claim)
+    // Instance 2 claims after expiry
+    const second = await store2.tryClaim(ruleName, 'instance-2', 5000);
+    expect(second).toBe(true);
+
+    // Stale owner (instance-1) tries to release (should not release instance-2's claim)
     await store1.releaseClaim(ruleName, 'instance-1');
 
     // Instance 2's claim should still be active
