@@ -15,6 +15,7 @@ interface Query {
   readonly to?: unknown;
   readonly timezone?: unknown;
   readonly organizationIds?: unknown;
+  readonly format?: unknown;
 }
 
 interface PilotMetricsDatabase {
