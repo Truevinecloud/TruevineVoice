@@ -291,6 +291,13 @@ if [ -z "$skip_reason" ]; then
   export BACKUP_APP_ROOT="$WORK/app"
   export BACKUP_CONFIG_SOURCE="$WORK/app"
   mkdir -p "$WORK/app"
+  mkdir -p "$WORK/pg-bin"
+  cat > "$WORK/pg-bin/pg_restore" <<'SH'
+#!/usr/bin/env bash
+exec docker exec -i "$BACKUP_PG_CONTAINER" pg_restore "$@"
+SH
+  chmod 700 "$WORK/pg-bin/pg_restore"
+  export BACKUP_PG_BIN_DIR="$WORK/pg-bin"
 
   out_backup=$(bash "$BACKUP" 2>&1); rc=$?
   out="$out_backup"
@@ -323,20 +330,79 @@ if [ -z "$skip_reason" ]; then
   [ "$rc" = "0" ] && ok "verify-only restore exits 0" || { bad "verify-only failed (exit $rc)"; echo "$out" | sed 's/^/        /'; }
   case "$out" in *"VERIFY OK"*) ok "reports VERIFY OK" ;; *) bad "no VERIFY OK line" ;; esac
   case "$out" in *"no database was touched"*) ok "states no database was touched" ;; *) bad "missing safety statement" ;; esac
-  # Surface which table-of-contents branch restore.sh took. On success the
-  # captured output is otherwise discarded, so a CI log cannot tell whether the
-  # local pg_restore read the archive or was merely too old to read it. That
-  # distinction is the whole point of the fix, so it has to be visible.
-  case "$out" in
-    *"archive table of contents:"*)
-      echo "  INFO  local pg_restore read the archive (client-compatible path)" ;;
-    *"cannot read this archive"*)
-      echo "  INFO  local pg_restore is incompatible with the dump; restore.sh warned and continued" ;;
-    *"pg_restore not available"*)
-      echo "  INFO  no pg_restore on this host; table-of-contents check skipped" ;;
-    *)
-      echo "  INFO  table-of-contents outcome not reported" ;;
-  esac
+  case "$out" in *"archive table of contents:"*) ok "archive was inspected" ;; *) bad "archive was not inspected" ;; esac
+  mkdir -p "$WORK/broken-pg-bin"
+  cat > "$WORK/broken-pg-bin/pg_restore" <<'SH'
+#!/usr/bin/env bash
+if [ "$1" = --version ]; then printf '%s\n' 'pg_restore (PostgreSQL) 16.0'; exit 0; fi
+exit 1
+SH
+  chmod 700 "$WORK/broken-pg-bin/pg_restore"
+  unreadable=$(BACKUP_PG_BIN_DIR="$WORK/broken-pg-bin" bash "$RESTORE" --latest 2>&1); rc=$?
+  if [ "$rc" = 6 ] && [[ "$unreadable" != *"VERIFY OK"* ]]; then
+    ok "unreadable archive produces a verification failure"
+  else
+    bad "unreadable archive was accepted or failed outside the verification path"
+  fi
+
+  echo "=== native PostgreSQL and encrypted S3 object contract ==="
+  mkdir -p "$WORK/native-bin" "$WORK/native-config" "$WORK/mock-s3"
+  cp "$WORK/pg-bin/pg_restore" "$WORK/native-bin/pg_restore"
+  printf '{}\n' > "$WORK/native-config/deployment.json"
+  printf '{"postgresql":"native","redis":"native","runtime":"pm2"}\n' > "$WORK/native-config/host-recovery.json"
+  age-keygen -y "$BACKUP_KEYFILE" > "$WORK/recipient.txt"
+  cat > "$WORK/native-bin/psql" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' 180007
+SH
+  cat > "$WORK/native-bin/pg_dump" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = --version ]; then
+  printf '%s\n' 'pg_dump (PostgreSQL) 18.7'
+else
+  exec docker exec "$BACKUP_PG_CONTAINER" pg_dump -U postgres -d "$BACKUP_PG_DB" -Fc
+fi
+SH
+  cat > "$WORK/native-bin/aws" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1" = s3api ]
+case "$2" in
+  put-object)
+    [ "$3" = --bucket ] && [ "$5" = --key ] && [ "$7" = --body ] && [ "$9" = --if-none-match ] && [ "${10}" = '*' ]
+    target="$MOCK_S3/$6"
+    [ ! -e "$target" ]
+    grep -aq '^age-encryption.org/v1$' "$8"
+    mkdir -p "$(dirname "$target")"
+    cp "$8" "$target"
+    printf '%s\n' "$6" >> "$MOCK_S3/uploads"
+    ;;
+  get-object) cp "$MOCK_S3/$6" "$7" ;;
+  head-object) test -f "$MOCK_S3/$6" ;;
+  *) exit 2 ;;
+esac
+SH
+  chmod 700 "$WORK/native-bin/"*
+  export MOCK_S3="$WORK/mock-s3"
+  native_out=$(env -u BACKUP_KEYFILE PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test \
+    BACKUP_RECIPIENT_FILE="$WORK/recipient.txt" BACKUP_PG_MODE=host BACKUP_PG_BIN_DIR="$WORK/native-bin" \
+    BACKUP_CONFIG_SOURCE="$WORK/native-config" BACKUP_STATUS_FILE="$WORK/native-status.json" \
+    bash "$BACKUP" 2>&1); rc=$?
+  if [ "$rc" = 0 ] && [[ "$native_out" = *"server_version_num=180007"* ]] &&
+      [ "$(wc -l < "$MOCK_S3/uploads")" = 3 ] &&
+      [[ "$(tail -1 "$MOCK_S3/uploads")" = *.manifest.json.age ]]; then
+    ok "native mode publishes only ciphertext with the public recipient and commits manifest last"
+    native_ts=$(basename "$(tail -1 "$MOCK_S3/uploads")" .manifest.json.age)
+    native_verify=$(PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test \
+      BACKUP_PG_BIN_DIR="$WORK/native-bin" bash "$RESTORE" --backup "$native_ts" 2>&1); rc=$?
+    if [ "$rc" = 0 ] && [[ "$native_verify" = *"VERIFY OK"* && "$native_verify" = *"source server_version_num=180007"* ]]; then
+      ok "off-site object contract authenticates both archives and records version evidence"
+    else
+      bad "off-site archives could not be verified (exit $rc)"
+    fi
+  else
+    bad "native encrypted upload contract failed (exit $rc)"
+  fi
 
   echo
   echo "=== 5. output must never contain key material or a DSN ==="
@@ -494,7 +560,7 @@ WRAPPER
   mkdir -p "$failure_wrapper"
   cat > "$failure_wrapper/docker" <<'WRAPPER'
 #!/usr/bin/env bash
-if [ "${1:-}" = exec ] && [[ " ${*:2} " == *" pg_restore "* ]]; then
+if [ "${1:-}" = exec ] && [[ " ${*:2} " == *" pg_restore "* && "${*: -1}" != --version ]]; then
   echo "forced disposable pg_restore failure" >&2
   exit 9
 fi
@@ -515,7 +581,7 @@ WRAPPER
   mkdir -p "$mismatch_wrapper"
   cat > "$mismatch_wrapper/docker" <<'WRAPPER'
 #!/usr/bin/env bash
-if [ "${1:-}" = exec ] && [[ " ${*:2} " == *" pg_restore "* ]]; then
+if [ "${1:-}" = exec ] && [[ " ${*:2} " == *" pg_restore "* && "${*: -1}" != --version ]]; then
   : > "$OWNERSHIP_MISMATCH_MARKER"
   echo "forced disposable pg_restore failure" >&2
   exit 9
@@ -727,7 +793,85 @@ fi
 
 echo
 echo "=== 15. retention maths (7 daily / 4 weekly / 3 monthly) ==="
-# Pure function; sourced directly.
+signer_settings="$WORK/signer.json"
+cat > "$signer_settings" <<'JSON'
+{"accountId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accessKeyId":"fixture-id","secretAccessKey":"fixture-only","bucket":"test","endpoint":"https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com","keyPrefix":"prod/postgres","configPrefix":"prod/config"}
+JSON
+signer_stamp=$(date -u +%Y%m%dT%H%M%SZ)
+if SSH_ORIGINAL_COMMAND="$signer_stamp" node "$HERE/mint-r2-upload.mjs" "$signer_settings" |
+  node -e '
+    const assert = require("node:assert/strict");
+    const { createHash } = require("node:crypto");
+    const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const stamp = process.argv[1];
+    const token = Buffer.from(data.SessionToken, "base64").toString();
+    assert.ok(token.startsWith("jwt/"));
+    const jwt = token.slice(4);
+    const claims = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url"));
+    assert.equal(data.SecretAccessKey, createHash("sha256").update(jwt).digest("hex"));
+    assert.deepEqual(claims.actions, ["PutObject", "GetObject"]);
+    assert.equal(claims.scope, undefined);
+    assert.equal(claims.exp - claims.iat, 3600);
+    assert.deepEqual(claims.paths, {prefixPaths: [], objectPaths: [
+      "prod/postgres/" + stamp + ".dump.age",
+      "prod/postgres/" + stamp + ".manifest.json.age",
+      "prod/config/config-" + stamp + ".tar.gz.age",
+    ]});
+  ' "$signer_stamp"; then
+  ok "R2 signer issues only exact-key upload and readback scope"
+else
+  bad "R2 signer credential scope did not match its contract"
+fi
+if SSH_ORIGINAL_COMMAND=20200101T020000Z node "$HERE/mint-r2-upload.mjs" "$signer_settings" >/dev/null 2>&1; then
+  bad "R2 signer issued a credential for a historical point"
+else
+  ok "R2 signer rejects historical points"
+fi
+
+monitor="$HERE/monitor-backup.sh"
+monitor_status="$WORK/monitor-status.json"
+for state in current future stale invalid malformed failed; do
+  case "$state" in
+    current|failed) stamp=$(date -u +%Y%m%dT%H%M%SZ) ;;
+    future) stamp=$(date -u -d '1 hour' +%Y%m%dT%H%M%SZ) ;;
+    stale) stamp=$(date -u -d '2 days ago' +%Y%m%dT%H%M%SZ) ;;
+    invalid|malformed) stamp=20260230T020000Z ;;
+  esac
+  result=ok
+  [ "$state" != failed ] || result=failed
+  printf '{"timestamp":"%s","state":"%s","exit_code":0,"dump_bytes":1,"cipher_bytes":2}\n' \
+    "$stamp" "$result" > "$monitor_status"
+  [ "$state" != malformed ] || printf '{' > "$monitor_status"
+  BACKUP_STATUS_FILE="$monitor_status" bash "$monitor" >/dev/null 2>&1
+  rc=$?
+  if { [ "$state" = current ] && [ "$rc" = 0 ]; } ||
+     { [ "$state" != current ] && [ "$rc" = 1 ]; }; then
+    ok "freshness check handled $state status"
+  else
+    bad "freshness check returned $rc for $state status"
+  fi
+done
+
+retention_store="$WORK/retention-store"
+mkdir -p "$retention_store/prod/postgres" "$retention_store/prod/config"
+for stamp in 20240201T020000Z 20240201T030000Z 20240101T020000Z; do
+  touch "$retention_store/prod/postgres/$stamp.dump.age"
+  touch "$retention_store/prod/postgres/$stamp.manifest.json"
+  touch "$retention_store/prod/config/config-$stamp.tar.gz.age"
+done
+touch "$retention_store/prod/postgres/20240201T040000Z.dump.age"
+plan=$(BACKUP_STORE=local BACKUP_LOCAL_DIR="$retention_store" bash "$HERE/plan-retention.sh"); rc=$?
+if [ "$rc" = 0 ] &&
+  grep -Fxq $'keep\t20240201T030000Z' <<< "$plan" &&
+  grep -Fxq $'keep\t20240101T020000Z' <<< "$plan" &&
+  grep -Fxq $'expire\t20240201T020000Z' <<< "$plan" &&
+  ! grep -Fq 20240201T040000Z <<< "$plan" &&
+  [ -f "$retention_store/prod/postgres/20240201T020000Z.manifest.json" ]; then
+  ok "retention plan selects complete calendar points and leaves dry-run objects untouched"
+else
+  bad "retention plan failed calendar selection or considered an incomplete upload"
+fi
+
 set +u
 . "$HERE/lib/common.sh"
 set -u

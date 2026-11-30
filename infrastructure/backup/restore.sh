@@ -64,12 +64,9 @@ fi
 # Same extraction as backup.sh: age-keygen comments the public key line.
 BACKUP_RECIPIENT=$(sed -n 's/^[[:space:]#]*public key:[[:space:]]*\(age1[0-9a-z]*\).*/\1/p' "$BACKUP_KEYFILE" | head -1 || true)
 [ -n "$BACKUP_RECIPIENT" ] || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE has no public key line"
-BACKUP_WORK_DIR="${BACKUP_WORK_DIR:-$(mktemp -d -t truevine-restore-XXXXXX)}"
-if [ -z "${BACKUP_WORK_DIR_OWNED:-}" ]; then
-  own_work_dir
-fi
-mkdir -p "$BACKUP_WORK_DIR"
 umask 077
+BACKUP_WORK_DIR=$(mktemp -d "${BACKUP_WORK_DIR:-${TMPDIR:-/tmp}}/truevine-restore-XXXXXX")
+own_work_dir
 # Staging holds the DECRYPTED production dump. Remove it on every exit path so a
 # plaintext database is never left sitting in /tmp after a routine verification.
 RESTORE_VOLUME_MOUNTPOINT=""
@@ -93,15 +90,20 @@ trap restore_exit_cleanup EXIT
 # KEY_PREFIX and CONFIG_PREFIX are set once by lib/common.sh; redeclaring them
 # here fails with "readonly variable" and aborts the run.
 
+manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json$'
+if [ "$BACKUP_STORE" = s3 ]; then
+  manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json\.age$'
+fi
+
 if [ "$DO_LIST" = 1 ]; then
   log "available backups under $KEY_PREFIX"
-  store_list "$KEY_PREFIX" | grep -E '\.dump\.age$' | sed "s/\.dump\.age$//" | sort -r | sed 's/^/  /'
+  store_list "$KEY_PREFIX" | awk -v pattern="$manifest_pattern" '$0 ~ pattern {print substr($0, 1, 16)}' | sort -r | sed 's/^/  /'
   exit "$EXIT_OK"
 fi
 
 # Resolve which backup to use.
 if [ "$LATEST" = 1 ]; then
-  BACKUP_TS=$(store_list "$KEY_PREFIX" | grep -E '\.dump\.age$' | sed "s/\.dump\.age$//" | sort -r | head -1)
+  BACKUP_TS=$(store_list "$KEY_PREFIX" | awk -v pattern="$manifest_pattern" '$0 ~ pattern {print substr($0, 1, 16)}' | sort -r | sed -n '1p')
   [ -n "$BACKUP_TS" ] || die "$EXIT_VERIFY" "no backups found under $KEY_PREFIX"
 elif [ -n "$BACKUP_TS" ]; then
   :
@@ -110,10 +112,23 @@ else
 fi
 [[ "$BACKUP_TS" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] \
   || die "$EXIT_VERIFY" "invalid backup timestamp; refusing to derive object or staging paths"
+if [ -n "${BACKUP_VERIFY_MAX_AGE_HOURS:-}" ]; then
+  [[ "$BACKUP_VERIFY_MAX_AGE_HOURS" =~ ^[1-9][0-9]{0,3}$ ]] \
+    || die "$EXIT_PRECONDITION" "invalid verification freshness threshold"
+  utc="${BACKUP_TS:0:4}-${BACKUP_TS:4:2}-${BACKUP_TS:6:2}T${BACKUP_TS:9:2}:${BACKUP_TS:11:2}:${BACKUP_TS:13:2}Z"
+  backup_epoch=$(date -u -d "$utc" +%s 2>/dev/null) \
+    || die "$EXIT_VERIFY" "invalid recovery point timestamp"
+  backup_age=$(( $(date +%s) - backup_epoch ))
+  (( backup_age >= 0 && backup_age <= BACKUP_VERIFY_MAX_AGE_HOURS * 3600 )) \
+    || die "$EXIT_VERIFY" "selected recovery point is stale or future-dated"
+fi
 log "selected backup: $BACKUP_TS"
 
 DUMP_KEY="$KEY_PREFIX/$BACKUP_TS.dump.age"
 MANIFEST_KEY="$KEY_PREFIX/$BACKUP_TS.manifest.json"
+if [ "$BACKUP_STORE" = s3 ]; then
+  MANIFEST_KEY="$MANIFEST_KEY.age"
+fi
 store_exists "$DUMP_KEY" || die "$EXIT_VERIFY" "backup object not found: $DUMP_KEY"
 recovery_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 recovery_start=$(date +%s)
@@ -123,7 +138,20 @@ cipher="$BACKUP_WORK_DIR/$BACKUP_TS.dump.age"
 manifest="$BACKUP_WORK_DIR/$BACKUP_TS.manifest.json"
 log "downloading ciphertext"
 store_get "$DUMP_KEY" "$cipher"
-if store_exists "$MANIFEST_KEY"; then
+if [ "$BACKUP_STORE" = s3 ]; then
+  store_get "$MANIFEST_KEY" "$manifest.age"
+  decrypt_file "$manifest.age" "$manifest"
+  store_get "$CONFIG_PREFIX/config-$BACKUP_TS.tar.gz.age" "$BACKUP_WORK_DIR/config.tar.gz.age"
+  config_hash=$(node -e '
+    const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (!/^[0-9a-f]{64}$/.test(m.config_cipher_sha256)) process.exit(1);
+    process.stdout.write(m.config_cipher_sha256);
+  ' "$manifest" 2>/dev/null) || die "$EXIT_VERIFY" "invalid configuration checksum in manifest"
+  verify_sha256 "$BACKUP_WORK_DIR/config.tar.gz.age" "$config_hash"
+  decrypt_file "$BACKUP_WORK_DIR/config.tar.gz.age" "$BACKUP_WORK_DIR/config.tar.gz"
+  tar -tzf "$BACKUP_WORK_DIR/config.tar.gz" >/dev/null 2>&1 \
+    || die "$EXIT_VERIFY" "configuration archive is unreadable"
+elif store_exists "$MANIFEST_KEY"; then
   store_get "$MANIFEST_KEY" "$manifest"
 else
   die "$EXIT_VERIFY" "manifest missing for $BACKUP_TS; refusing to restore without it"
@@ -143,6 +171,17 @@ manifest_cipher=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process
 [ "$manifest_format" = PGDMP ] && [ "$manifest_encrypted" = true ] && [ "$manifest_cipher" = "age/ChaCha20-Poly1305" ] \
   || die "$EXIT_VERIFY" "manifest does not identify an encrypted custom-format dump"
 log "backup creation timestamp: $manifest_timestamp"
+if [ "$BACKUP_STORE" = s3 ]; then
+  version_evidence=$(node -e '
+    const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (typeof manifest.server_version_num !== "string" ||
+        !/^18[0-9]{4}$/.test(manifest.server_version_num) ||
+        typeof manifest.dump_client_version !== "string" ||
+        !/^pg_dump \(PostgreSQL\) 18\.\d+(?: [\w ().~+-]+)?$/.test(manifest.dump_client_version)) process.exit(1);
+    console.log(`source server_version_num=${manifest.server_version_num} dump client=${manifest.dump_client_version}`);
+  ' "$manifest" 2>/dev/null) || die "$EXIT_VERIFY" "invalid PostgreSQL source version evidence"
+  log "$version_evidence"
+fi
 
 # 2. integrity of the ciphertext in transit.
 #
@@ -186,36 +225,21 @@ log "verified decrypted archive size: ${dump_bytes} bytes"
 
 # 5. structural validity
 [ "$(head -c 5 "$plain")" = "PGDMP" ] || die "$EXIT_VERIFY" "decrypted archive is not a custom-format dump"
-if command -v pg_restore >/dev/null 2>&1; then
-  # Distinguish two very different situations that used to be conflated:
-  #   - pg_restore ran and reported an archive with no objects. That is a real
-  #     defect in the dump and must fail.
-  #   - pg_restore could not read the archive at all. That says something about
-  #     the LOCAL CLIENT, not about the archive. A PostgreSQL 18 dump read by an
-  #     older client fails exactly this way, and treating it as corruption made a
-  #     perfectly good backup look unrestorable - which is the most damaging kind
-  #     of false alarm a backup tool can raise.
-  #
-  # Integrity is already proven above: age authenticates the ciphertext, and the
-  # decrypted bytes match dump_sha256 recorded at backup time. So the archive is
-  # byte-for-byte what pg_dump produced. The authoritative readability proof is
-  # the --restore path below, which uses the matching PostgreSQL image.
-  toc_out=$(pg_restore --list < "$plain" 2>&1) && toc_rc=0 || toc_rc=$?
-  if [ "$toc_rc" -eq 0 ]; then
-    entries=$(printf '%s\n' "$toc_out" | grep -cE '^[0-9]+;' || true)
-    [ "${entries:-0}" -gt 0 ] || die "$EXIT_VERIFY" "pg_restore read the archive but it contains no objects"
-    log "archive table of contents: $entries entries"
-  else
-    warn "local pg_restore cannot read this archive (exit $toc_rc); treating it as a local client limitation, not archive damage"
-    warn "integrity is still proven by the sha256 chain; run with --restore to prove readability with a matching PostgreSQL image"
-  fi
-else
-  warn "pg_restore not available on this host; skipping table-of-contents inspection"
-fi
-
 if [ "$DO_RESTORE" = 0 ]; then
-  # Verify-only: the dump has served its purpose. Remove it before reporting
-  # success, so a completed check leaves nothing readable behind.
+  restore_client="${BACKUP_PG_BIN_DIR:+$BACKUP_PG_BIN_DIR/}pg_restore"
+  require_cmd "$restore_client"
+  restore_client_version=$("$restore_client" --version 2>/dev/null) \
+    || die "$EXIT_VERIFY" "could not record restore client version"
+  if [ "$BACKUP_STORE" = s3 ]; then
+    [[ "$restore_client_version" =~ ^pg_restore\ \(PostgreSQL\)\ 18\. ]] \
+      || die "$EXIT_VERIFY" "off-site verification requires a PostgreSQL 18 restore client"
+  fi
+  log "restore client: $restore_client_version"
+  toc_out=$("$restore_client" --list < "$plain" 2>/dev/null) \
+    || die "$EXIT_VERIFY" "pg_restore could not read the archive; check the client version"
+  entries=$(printf '%s\n' "$toc_out" | grep -cE '^[0-9]+;' || true)
+  [ "$entries" -gt 0 ] || die "$EXIT_VERIFY" "pg_restore read the archive but it contains no objects"
+  log "archive table of contents: $entries entries"
   scrub_plaintext "$plain"
   log "VERIFY OK: $BACKUP_TS decrypts, matches its manifest sha256, and is a valid archive"
   log "no database was touched. Re-run with --restore to restore into an isolated instance."
@@ -228,7 +252,12 @@ fi
 # separate, supervised operation with its own approval, because it discards
 # every write made after the backup was taken.
 log "restoring into an isolated instance (production is not touched)"
-PG_IMAGE="${BACKUP_PG_IMAGE:-postgres:18-alpine}"
+PINNED_PG_IMAGE=postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
+PG_IMAGE="${BACKUP_PG_IMAGE:-$PINNED_PG_IMAGE}"
+if [ "$BACKUP_STORE" = s3 ]; then
+  [ "$PG_IMAGE" = "$PINNED_PG_IMAGE" ] \
+    || die "$EXIT_PRECONDITION" "off-site restore requires a reviewed PostgreSQL 18.7 Alpine image digest"
+fi
 PG_DB="${BACKUP_PG_DB:-truevine_voice}"
 [[ "$BACKUP_TS" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] \
   || die "$EXIT_VERIFY" "invalid backup timestamp; refusing to derive Docker resource names"
@@ -333,6 +362,16 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 [ "$ready" = 1 ] || { docker logs "$RESTORE_CONTAINER_ID" 2>&1 | tail -20 >&2; die "$EXIT_VERIFY" "restore instance never became ready"; }
+isolated_version=$(docker exec "$RESTORE_CONTAINER_ID" psql -XAt -U postgres -d "$PG_DB" -c 'SHOW server_version_num' 2>/dev/null) \
+  || die "$EXIT_VERIFY" "could not record isolated server version"
+[[ "$isolated_version" =~ ^[0-9]+$ ]] || die "$EXIT_VERIFY" "invalid isolated server version"
+if [ "$BACKUP_STORE" = s3 ] && [ "$isolated_version" != 180007 ]; then
+  die "$EXIT_VERIFY" "isolated PostgreSQL server is not the approved 18.7 release"
+fi
+log "isolated PostgreSQL server_version_num=$isolated_version"
+restore_client_version=$(docker exec "$RESTORE_CONTAINER_ID" pg_restore --version 2>/dev/null) \
+  || die "$EXIT_VERIFY" "could not record isolated restore client version"
+log "isolated restore client: $restore_client_version"
 
 docker cp "$plain" "$RESTORE_CONTAINER_ID:/tmp/restore.dump"
 # The dump has been handed to the isolated container. It is no longer needed on
@@ -347,7 +386,7 @@ restore_err=""
 restore_start=$(date +%s)
 for attempt in 1 2 3 4 5; do
   if restore_err=$(docker exec -e "PGPASSWORD=$RESTORE_DB_PASSWORD" "$RESTORE_CONTAINER_ID" pg_restore -U postgres -d "$PG_DB" \
-        --no-owner --no-privileges /tmp/restore.dump 2>&1); then
+        --exit-on-error --no-owner --no-privileges /tmp/restore.dump 2>&1); then
     restored=1; break
   fi
   case "$restore_err" in
@@ -361,7 +400,6 @@ for attempt in 1 2 3 4 5; do
 done
 
 if [ "$restored" != 1 ]; then
-  printf '%s\n' "$restore_err" | tail -20 >&2
   scrub_plaintext "$plain"
   die "$EXIT_VERIFY" "pg_restore failed"
 fi
