@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+
+assert.equal(
+  process.env.GITHUB_ACTIONS,
+  'true',
+  'Run browser verification on a disposable GitHub runner.',
+);
+const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const portal = 'http://127.0.0.1:3000';
+const audioPath = '/organizations/audio-demo/audio-assets';
+const contentPath = `${audioPath}/sample/content`;
+const createdAt = '2026-11-30T01:52:45.618Z';
+const longName = `Welcome ${'international-customer-announcement-'.repeat(3)}`;
+const assets = [
+  {
+    id: 'sample',
+    name: longName,
+    source: 'RECORDING',
+    mimeType: 'audio/wav',
+    durationMs: 9000,
+    byteSize: '144044',
+    campaignCount: 1,
+    createdAt,
+  },
+  {
+    id: 'second',
+    name: `Recording ${createdAt}`,
+    source: 'RECORDING',
+    mimeType: 'audio/webm',
+    durationMs: 9000,
+    byteSize: '1000',
+    campaignCount: 0,
+    createdAt,
+  },
+];
+const wav = Buffer.alloc(44 + 9 * 8000 * 2);
+wav.write('RIFF');
+wav.writeUInt32LE(wav.length - 8, 4);
+wav.write('WAVEfmt ', 8);
+wav.writeUInt32LE(16, 16);
+wav.writeUInt16LE(1, 20);
+wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(8000, 24);
+wav.writeUInt32LE(16000, 28);
+wav.writeUInt16LE(2, 32);
+wav.writeUInt16LE(16, 34);
+wav.write('data', 36);
+wav.writeUInt32LE(wav.length - 44, 40);
+
+let mediaRequests = 0;
+let uploadRequests = 0;
+const memberships = [
+  {
+    organizationId: 'audio-demo',
+    organizationSlug: 'audio-demo',
+    organizationName: 'Demo Workspace',
+    role: 'OWNER',
+    permissions: ['audio:read', 'audio:create'],
+  },
+];
+const api = createServer((request, response) => {
+  const json = (status, value) => {
+    response.writeHead(status, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(value));
+  };
+  if (!request.headers.cookie?.includes('tv_session=synthetic'))
+    return json(401, { error: { code: 'unauthenticated' } });
+  if (request.url === '/me')
+    return json(200, {
+      userId: 'demo',
+      email: 'operator@example.test',
+      platformRole: null,
+      termsVersion: 'test',
+      termsAccepted: true,
+      memberships,
+    });
+  if (request.url === audioPath) return json(200, assets);
+  if (request.url === `${audioPath}/voices`)
+    return json(200, { available: false, storageAvailable: true, voices: [] });
+  if (request.url === `${audioPath}/recordings` && request.method === 'POST') {
+    uploadRequests++;
+    request.resume();
+    request.on('end', () => json(201, { id: 'synthetic-upload' }));
+    return;
+  }
+  if (request.url === contentPath) {
+    mediaRequests++;
+    const match = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
+    const start = match ? Number(match[1]) : 0;
+    const end = match?.[2] ? Math.min(Number(match[2]), wav.length - 1) : wav.length - 1;
+    const body = wav.subarray(start, end + 1);
+    const headers = {
+      'content-type': 'audio/wav',
+      'accept-ranges': 'bytes',
+      'content-length': body.length,
+    };
+    if (match) headers['content-range'] = `bytes ${start}-${end}/${wav.length}`;
+    response.writeHead(match ? 206 : 200, headers);
+    response.end(body);
+    return;
+  }
+  return json(403, { error: { code: 'permission_denied' } });
+});
+api.listen(0, '127.0.0.1');
+await once(api, 'listening');
+const web = spawn(
+  process.execPath,
+  ['node_modules/next/dist/bin/next', 'start', 'apps/web', '-H', '127.0.0.1'],
+  {
+    env: { ...process.env, TRUEVINE_API_URL: `http://127.0.0.1:${api.address().port}` },
+    stdio: 'inherit',
+  },
+);
+
+async function openLibrary(browser, options) {
+  const context = await browser.newContext(options);
+  await context.addCookies([
+    { name: 'tv_session', value: 'synthetic', url: portal, httpOnly: true },
+    { name: 'tv_csrf', value: 'synthetic', url: portal },
+  ]);
+  const page = await context.newPage();
+  await page.goto(`${portal}/app/audio?organization=audio-demo`);
+  await page.getByRole('heading', { name: 'Audio assets' }).waitFor();
+  return page;
+}
+
+try {
+  for (let attempt = 0; ; attempt++) {
+    const ready = await fetch(portal).then(
+      (response) => response.ok,
+      () => false,
+    );
+    if (ready) break;
+    if (attempt === 39 || web.exitCode !== null)
+      throw new Error('Disposable customer portal did not start.');
+    await delay(500);
+  }
+  await mkdir('audio-browser-artifacts', { recursive: true });
+  const desktop = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
+  try {
+    const page = await openLibrary(desktop, {
+      viewport: { width: 1440, height: 1000 },
+      permissions: ['microphone'],
+    });
+    const recent = page.getByRole('listitem').filter({ hasText: longName });
+    await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
+    assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
+    await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
+    assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
+
+    for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(async () => {
+        await globalThis.document.fonts.ready;
+      });
+      const overflow = await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
+      );
+      assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
+      const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
+      assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+      process.stdout.write(`Layout verified at ${width}px\n`);
+      if (width === 1440 || width === 390)
+        await page.screenshot({
+          path: `audio-browser-artifacts/audio-after-${width}.png`,
+          fullPage: true,
+        });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const play = recent.getByRole('button', { name: `Play ${longName}` });
+    await play.focus();
+    await page.keyboard.press('Enter');
+    const pause = recent.getByRole('button', { name: `Pause ${longName}` });
+    await pause.waitFor();
+    const seek = recent.getByRole('slider', { name: `Seek in ${longName}` });
+    await page.waitForFunction(() =>
+      globalThis.document.querySelector('input[type=range]:enabled'),
+    );
+    await seek.focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+    assert.ok(Number(await seek.inputValue()) > 0, 'Seeking advances the audio clock');
+    await pause.click();
+    await play.waitFor();
+    await recent.getByRole('button', { name: 'Replay' }).click();
+    await pause.waitFor();
+    await pause.click();
+
+    await page.getByRole('button', { name: 'Start recording' }).click();
+    const recording = page.getByText('Recording', { exact: true });
+    const recorderError = page.locator('.notice-error[role="alert"]');
+    await recording.or(recorderError).waitFor();
+    assert.ok(await recording.isVisible(), (await recorderError.allTextContents()).join('\n'));
+    await page.getByLabel('Elapsed recording time').filter({ hasText: /^0:0[1-9]$/ }).waitFor();
+    await page.getByRole('button', { name: 'Stop recording' }).click();
+    await page.getByLabel('Recording preview', { exact: true }).waitFor();
+    assert.equal(uploadRequests, 0);
+    await page.getByRole('button', { name: 'Discard recording' }).click();
+    assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
+    assert.equal(uploadRequests, 0);
+
+    const fileInput = page.getByLabel('Audio file', { exact: true });
+    await fileInput.setInputFiles({
+      name: 'invalid.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('invalid'),
+    });
+    await page.getByText('Choose a supported audio format', { exact: false }).waitFor();
+    await fileInput.setInputFiles({ name: 'preview.wav', mimeType: 'audio/wav', buffer: wav });
+    await page.getByText('preview.wav', { exact: true }).waitFor();
+    assert.equal(uploadRequests, 0);
+    await page.getByRole('button', { name: 'Save audio file' }).click();
+    await page.getByText('Audio saved to this organization.').waitFor();
+    assert.equal(uploadRequests, 1);
+    await page.reload();
+    await recent.getByRole('button', { name: `Play ${longName}` }).click();
+    await pause.waitFor();
+    const foreign = await page.request.get(
+      `${portal}/api/organizations/foreign/audio-assets/sample/content`,
+    );
+    assert.equal(foreign.status(), 403);
+    await page.reload();
+    await page.route('**/audio-assets/sample/content', (route) => route.abort());
+    await recent.getByRole('button', { name: `Play ${longName}` }).click();
+    await recent.getByText('Could not play this audio.', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Retry loading the library' }).count(), 0);
+    process.stdout.write(
+      'Desktop keyboard transport, upload, refresh, organization denial and playback error verified\n',
+    );
+  } finally {
+    await desktop.close();
+  }
+
+  const mobile = await webkit.launch();
+  try {
+    const page = await openLibrary(mobile, {
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const sample = page.getByRole('listitem').filter({ hasText: longName });
+    await sample.getByText('0:00 / 0:09', { exact: true }).waitFor();
+    await page.screenshot({
+      path: 'audio-browser-artifacts/audio-after-mobile-webkit.png',
+      fullPage: true,
+    });
+    await sample.getByRole('button', { name: `Play ${longName}` }).tap();
+    await sample.getByRole('button', { name: `Pause ${longName}` }).waitFor();
+    await page.waitForFunction(
+      () =>
+        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
+          ?.currentTime > 0,
+    );
+    process.stdout.write('Mobile WebKit playback verified\n');
+  } finally {
+    await mobile.close();
+  }
+} finally {
+  web.kill();
+  api.closeAllConnections();
+  api.close();
+}
