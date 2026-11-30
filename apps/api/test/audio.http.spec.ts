@@ -5,7 +5,6 @@ import type { AudioObjectStore, TextToSpeechProvider } from '@truevine/audio';
 import { hashToken } from '@truevine/auth';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buffer } from 'node:stream/consumers';
 import { AudioController } from '../src/audio/audio.controller.js';
 import { AudioService } from '../src/audio/audio.service.js';
 import type { AudioStore, AudioAssetRecord } from '../src/audio/audio.store.js';
@@ -173,16 +172,13 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
       .attach('file', wav(), { filename: 'sample.wav', contentType: 'audio/wav' });
     expect(saved.status).toBe(201);
     const path = `/${saved.body.id}/content`;
-    const parseAudio: Parameters<ReturnType<typeof call>['parse']>[0] = (stream, callback) => {
-      void buffer(stream).then((bytes) => callback(null, bytes), callback);
-    };
-    const playback = await call('get', path).buffer(true).parse(parseAudio);
+    const playback = await call('get', path).responseType('blob');
     expect(playback.status).toBe(200);
     expect(playback.headers['content-type']).toBe('audio/wav');
     expect(playback.headers['content-length']).toBe('46');
     expect(playback.headers['cache-control']).toBe('private, no-store');
     expect(playback.body).toEqual(wav());
-    const range = await call('get', path).set('range', 'bytes=0-1').buffer(true).parse(parseAudio);
+    const range = await call('get', path).set('range', 'bytes=0-1').responseType('blob');
     expect(range.status).toBe(206);
     expect(range.headers['content-range']).toBe('bytes 0-1/46');
     expect(range.headers['content-length']).toBe('2');
