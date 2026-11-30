@@ -2,16 +2,16 @@
 
 ## Status and scope
 
-| Field             | Value                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Task              | W8-02 — Go/no-go + V1 backlog                                                                                             |
-| Authorized status | **In Progress**                                                                                                           |
-| Assessment type   | Preliminary infrastructure decision support                                                                               |
-| Baseline          | Canonical `main` `c282baab74e9d44c43922b828438a4978a4745a6`; active production `6a36014f381d83353f476f99942b071747afaffb` |
-| Evidence cut-off  | 2026-11-30; live health probe at `2026-11-30T12:29:15.075Z`                                                               |
-| Specification     | §36 authoritative text unavailable; all thresholds below are recommendations only                                         |
+| Field             | Value                                                                                                                                     |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Task              | W8-02 — Go/no-go + V1 backlog                                                                                                             |
+| Authorized status | **In Progress**                                                                                                                           |
+| Assessment type   | Preliminary infrastructure decision support                                                                                               |
+| Baseline          | Latest verified canonical `main` `97bd8790307e1286ec53133f0e5c73e9ccedf619`; active production `6a36014f381d83353f476f99942b071747afaffb` |
+| Evidence cut-off  | 2026-11-30; live health probe at `2026-11-30T13:14:02.514Z`                                                                               |
+| Specification     | §36 authoritative text unavailable; all thresholds below are recommendations only                                                         |
 
-This assessment does not provision infrastructure, purchase services, run load tests, deploy, migrate, or modify production. It separates **observed measurements** from **proposed adoption triggers**.
+This assessment does not provision infrastructure, purchase services, run load tests, deploy, migrate, or modify production. It separates **observed measurements** from **proposed assessment triggers**. A threshold or trigger requires an assessment; it does not authorize automatic migration, provisioning or expenditure. Final infrastructure decisions must weigh reliability, cost, recovery, availability and operational requirements together, then receive Project Owner approval.
 
 ## Current verified architecture
 
@@ -22,8 +22,8 @@ This assessment does not provision infrastructure, purchase services, run load t
 | Database                | Native PostgreSQL 18 on the VPS, loopback-only                                                  | `docs/w6-04-resource-review.md`; `docs/w6-03-restore-drill.md`            |
 | Cache/queue             | Redis on the same VPS                                                                           | `docs/runbooks/production-deployment.md`; W6-02 docs                      |
 | Web routing             | Nginx/TLS; customer URL `https://voice.truevinecloud.online/`; dedicated admin host             | `docs/runbooks/production-deployment.md`                                  |
-| Active release          | `6a36014f381d83353f476f99942b071747afaffb`                                                      | Public `/health` at `12:29:15Z`; deployment `8160655713`                  |
-| Latest `main`           | `c282baab74e9d44c43922b828438a4978a4745a6`; deployment attempt failed                           | GitHub commits/deployments APIs                                           |
+| Active release          | `6a36014f381d83353f476f99942b071747afaffb`                                                      | Public `/health` at `13:14:02Z`; deployment `8160655713`                  |
+| Latest `main`           | `97bd8790307e1286ec53133f0e5c73e9ccedf619`; CI green, no matching deployment evidence found     | GitHub commits/check-run/deployment APIs                                  |
 | Audio storage           | PostgreSQL `BYTEA` default; S3 adapter opt-in/provisional                                       | `apps/api/src/audio/storage/storage-router.ts`; ADR 0021; RC1 matrix      |
 | Object storage proposal | Self-hosted MinIO on the same VPS, loopback only, private bucket proposed                       | `infrastructure/minio/README.md`                                          |
 | Backup storage          | Cloudflare R2 proposed; activation pending                                                      | ADR 0031; `docs/runbooks/production-backup-activation.md`                 |
@@ -95,7 +95,7 @@ Relevant evidence:
 - Current Contabo recurring cost is unavailable.
 - No purchase or provisioning is authorized.
 
-### Proposed adoption triggers — recommendations only
+### Proposed assessment triggers — recommendations only
 
 | Trigger ID | Measurable trigger                                                                                          | Measurement method                                                       | Observation period | Risk addressed                           | Responsible owner | Estimated cost implications                     | Migration requirements                                            | Rollback requirements                                                 | Required approval            |
 | ---------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------ | ---------------------------------------- | ----------------- | ----------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------- |
@@ -140,7 +140,7 @@ Production uses native PostgreSQL 18 on the Contabo VPS. The observed database i
 - Current Contabo recurring cost is unavailable.
 - Do not recommend migration solely from theoretical growth.
 
-### Proposed adoption triggers — recommendations only
+### Proposed assessment triggers — recommendations only
 
 | Trigger ID | Measurable trigger                                                                                                                   | Measurement method                                   | Observation period | Risk addressed               | Responsible owner | Estimated cost implications  | Migration requirements                                     | Rollback requirements                                                           | Required approval |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------ | ---------------------------- | ----------------- | ---------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ----------------- |
@@ -187,7 +187,7 @@ Self-hosted MinIO on the same VPS must not be treated as independently managed o
 - Independently managed S3-compatible storage: storage, request and egress costs unknown; no quote available.
 - Current traffic allowance unavailable.
 
-### Proposed adoption triggers — recommendations only
+### Proposed assessment triggers — recommendations only
 
 | Trigger ID | Measurable trigger                                                                                             | Measurement method                       | Observation period | Risk addressed            | Responsible owner | Estimated cost implications                         | Migration requirements                                              | Rollback requirements                                             | Required approval      |
 | ---------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------ | ------------------------- | ----------------- | --------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------- | ---------------------- |
@@ -205,10 +205,10 @@ Self-hosted MinIO on the same VPS must not be treated as independently managed o
 
 ## Summary recommendation
 
-| Improvement        | Immediate recommendation                                                                   | Reassessment point                                                                                                                        |
+| Improvement        | Immediate recommendation                                                                   | Assessment point                                                                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Separate staging   | Do not provision now; define mandatory rehearsal activities and enforce CI/approval gates. | Before controlled pilot if migration/provider/financial rehearsal cannot be proven in disposable CI; before commercial launch by default. |
-| Managed PostgreSQL | No migration now; resource utilization is low and cost data missing.                       | When recovery requirements, growth or compliance triggers are met.                                                                        |
-| Object storage     | Keep PostgreSQL default; MinIO proposal remains unapproved and single-server.              | When measured growth, playback, backup duration, retention or durability triggers are met.                                                |
+| Managed PostgreSQL | No migration now; resource utilization is low and cost data missing.                       | When recovery requirements, growth or compliance triggers are met; the trigger starts assessment, not migration.                          |
+| Object storage     | Keep PostgreSQL default; MinIO proposal remains unapproved and single-server.              | When measured growth, playback, backup duration, retention or durability triggers are met; the trigger starts assessment, not adoption.   |
 
-No infrastructure expenditure is authorized by this assessment. All proposed thresholds require Project Owner approval before becoming policy.
+Final decisions must document reliability, cost, recovery, availability and operational effects, compare them against the current VPS baseline, and obtain Project Owner approval. No infrastructure expenditure is authorized by this assessment. All proposed thresholds require Project Owner approval before becoming policy, and no threshold automatically requires migration or provisioning.

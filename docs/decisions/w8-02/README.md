@@ -23,23 +23,26 @@ No official workplan CSV, specification, ADR, code, CI workflow, production conf
 
 ## Baseline used for this package
 
-Evidence cut-off: **2026-11-30**. The public production health probe was read at `2026-11-30T12:29:15.075Z`.
+Evidence cut-off: **2026-11-30**. The latest public production health probe used here was read at `2026-11-30T13:14:02.514Z`. Findings are tied to the commit and timestamp shown; they are not treated as permanently current.
 
-| Item                                  | Verified value                                                                         | Evidence                                                                                  |
-| ------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Canonical repository                  | `Truevinecloud/TruevineVoice`                                                          | `gh repo view Truevinecloud/TruevineVoice --json ...`                                     |
-| Repository visibility                 | Public, not archived                                                                   | GitHub repository API                                                                     |
-| Default branch                        | `main`                                                                                 | GitHub repository API                                                                     |
-| Latest verified remote `main` SHA     | `c282baab74e9d44c43922b828438a4978a4745a6`                                             | `git ls-remote ... refs/heads/main`; GitHub commits API                                   |
-| Commit date                           | `2026-11-30T11:37:33Z`                                                                 | GitHub commits API                                                                        |
-| Commit subject                        | `fix(w6-02): complete observability acceptance corrections (#163)`                     | GitHub commits API                                                                        |
-| Active production release             | `6a36014f381d83353f476f99942b071747afaffb`                                             | Public `https://voice.truevinecloud.online/health`, `status=ok`, `environment=production` |
-| Last successful production deployment | Deployment `8160655713`, SHA `6a36014f...`, success `2026-11-30T09:15:46Z`             | GitHub deployments and statuses API                                                       |
-| Latest deployment attempt for `main`  | Deployment `8164666476`, SHA `c282baa...`, failure `2026-11-30T11:39:24Z`              | GitHub deployments and statuses API                                                       |
-| Latest CI run for `c282baa...`        | Run `46411053539`, conclusion `failure`; `Unit tests` failed at `2026-11-30T11:57:03Z` | GitHub check-runs API                                                                     |
-| Documentation worktree                | `C:\Users\2ndstreet\TruevineVoice-w8-02-docs`                                          | `git worktree list`                                                                       |
-| Documentation branch                  | `docs/w8-02-go-no-go-v1-backlog`                                                       | `git status --short --branch`                                                             |
-| Worktree base                         | `c282baab74e9d44c43922b828438a4978a4745a6`                                             | `git worktree add -b ...`                                                                 |
+| Item                                  | Verified value                                                                                       | Evidence                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Canonical repository                  | `Truevinecloud/TruevineVoice`                                                                        | `gh repo view Truevinecloud/TruevineVoice --json ...`                                     |
+| Repository visibility                 | Public, not archived                                                                                 | GitHub repository API                                                                     |
+| Default branch                        | `main`                                                                                               | GitHub repository API                                                                     |
+| Latest verified remote `main` SHA     | `97bd8790307e1286ec53133f0e5c73e9ccedf619`                                                           | `git ls-remote ... refs/heads/main`; GitHub commits API                                   |
+| Commit date                           | `2026-11-30T13:10:55Z`                                                                               | GitHub commits API                                                                        |
+| Commit subject                        | `Preserve valid Docker backup inventory (#168)`                                                      | GitHub commits API                                                                        |
+| Active production release             | `6a36014f381d83353f476f99942b071747afaffb`                                                           | Public `https://voice.truevinecloud.online/health`, `status=ok`, `environment=production` |
+| Last successful production deployment | Deployment `8160655713`, SHA `6a36014f...`, success `2026-11-30T09:15:46Z`                           | GitHub deployments and statuses API                                                       |
+| Latest deployment attempt for `main`  | Deployment `8164666476`, SHA `c282baa...`, failure `2026-11-30T11:39:24Z`; no later deployment found | GitHub deployments and statuses API                                                       |
+| Current `main` CI                     | Run `46425805498`, conclusion `success`; all reported checks completed successfully                  | GitHub actions runs and check-runs APIs                                                   |
+| Historical failing CI                 | Run `46411053539` for `c282baa...`; `Unit tests` failed at `2026-11-30T11:57:03Z`                    | GitHub check-runs API; retained as historical evidence                                    |
+| Documentation worktree                | `C:\Users\2ndstreet\TruevineVoice-w8-02-docs`                                                        | `git worktree list`                                                                       |
+| Documentation branch                  | `docs/w8-02-go-no-go-v1-backlog`                                                                     | `git status --short --branch`                                                             |
+| Worktree base                         | `c282baab74e9d44c43922b828438a4978a4745a6`                                                           | `git worktree add -b ...`                                                                 |
+
+`main` is four commits ahead of the active production release: PRs #166, #165, #163 and #168. The only change after the earlier documented baseline `c282baa...` is PR #168, which modifies `infrastructure/backup/backup.sh` and `infrastructure/backup/backup.test.sh` to preserve valid Docker inventory and fail closed on malformed required fields. This affects backup-inventory implementation evidence only; it does not provide production restore acceptance.
 
 The initial assessment was performed on `release/pr42-migration-approval` at `6a1d69dfb6429d2805638f2d351bff44b4f53853`. That commit is now treated as a **historical baseline**, not the sole launch-readiness baseline.
 
@@ -88,7 +91,7 @@ Read-only sources reviewed include:
 
 - GitHub repository, commit, PR, ruleset, environment, deployment, status and check-run APIs for `Truevinecloud/TruevineVoice`.
 - Public production `/health` response at `https://voice.truevinecloud.online/health`.
-- Current-main documentation at `c282baa...`, including:
+- Current-main documentation at `97bd879...` (the W8-02-relevant documentation paths were unchanged from `c282baa...` by PR #168), including:
   - `docs/pilot/w7-01/README.md`
   - `docs/pilot/w7-01/pilot-readiness-assessment.md`
   - `docs/pilot/w7-01/pilot-acceptance-register.md`
@@ -111,45 +114,49 @@ Read-only sources reviewed include:
 
 ## Historical versus current findings
 
-| Earlier finding                                                        | Current revalidation result                                                                                                                                           |
-| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Initial assessment used `release/pr42-migration-approval` at `6a1d69d` | Superseded for this package by canonical `main` at `c282baa`                                                                                                          |
-| W6-04 documents active production SHA `51126236...`                    | Historical: GitHub shows deployment `8156354984` was later `inactive`; live health now reports `6a36014f...`                                                          |
-| W6-03 documents baseline `d8520a9...`                                  | Historical: deployment `8149320399` was later `inactive`; live health now reports `6a36014f...`                                                                       |
-| RC1 matrix records deployed baseline `8fcb552...`                      | Historical and scoped to the RC1 evidence window; later deployments supersede it                                                                                      |
-| W7-01 readiness assessment says W6-02 was staged only on `15928c6`     | Partially superseded: PR #163 merged W6-02 changes into `main` at `c282baa`, but W6-02 is still not production-accepted and no live alert delivery evidence was found |
-| PR #42 migration authorization                                         | Historical and scoped to that release; it does not authorize current deployment                                                                                       |
-| Credential-like paths on PR #131                                       | Still reachable on open PR #131 by filename only; absent from current merged `main` tree; rotation status unavailable                                                 |
+| Earlier finding                                                        | Current revalidation result                                                                                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Initial assessment used `release/pr42-migration-approval` at `6a1d69d` | Superseded by `c282baa...`, then by latest verified `main` at `97bd879...`                                                                                                      |
+| Earlier documented baseline `c282baa...` had failing CI                | CI failure was a backup inventory assertion; PR #168 corrected inventory handling and current `main` at `97bd879...` has green CI. The earlier deployment attempt still failed. |
+| W6-04 documents active production SHA `51126236...`                    | Historical: GitHub shows deployment `8156354984` was later `inactive`; live health now reports `6a36014f...`                                                                    |
+| W6-03 documents baseline `d8520a9...`                                  | Historical: deployment `8149320399` was later `inactive`; live health now reports `6a36014f...`                                                                                 |
+| RC1 matrix records deployed baseline `8fcb552...`                      | Historical and scoped to the RC1 evidence window; later deployments supersede it                                                                                                |
+| W7-01 readiness assessment says W6-02 was staged only on `15928c6`     | Partially superseded: PR #163 merged W6-02 changes into `main`, but W6-02 is still not production-accepted and no live alert delivery evidence was found                        |
+| Backup inventory evidence                                              | Implemented correction at `97bd879...`; no accepted production restore drill. PR #168 must not be treated as W6-03 acceptance.                                                  |
+| PR #42 migration authorization                                         | Historical and scoped to that release; it does not authorize current deployment                                                                                                 |
+| Credential-like paths on PR #131                                       | Still reachable on open PR #131 by filename only; absent from current merged `main` tree; rotation status unavailable                                                           |
 
 ## Relevant unmerged work
 
-Open PRs observed:
+Open PRs observed at the 2026-11-30 revalidation:
 
-|  PR | Title / relevance                                                                                                       | State            |
-| --: | ----------------------------------------------------------------------------------------------------------------------- | ---------------- |
-| 164 | `fix(admin): restore operations metrics proxy and authentication state handling`; duplicate title of merged #165        | Open, no reviews |
-| 131 | `Release: TruevineVoice MVP Production (W1-11 through W6-04)`; provider activation and credential-like artifact concern | Open, no reviews |
-| 129 | `Release: TruevineVoice MVP Production`                                                                                 | Open, no reviews |
-| 126 | `Update README.md`                                                                                                      | Open             |
-| 102 | `Feat/platform admin UI search 2`                                                                                       | Open             |
-| 101 | `fix: restore GET /platform/admin/roles route`                                                                          | Open             |
-|  99 | `feat: improve platform admin UI/UX and add user search`                                                                | Open             |
-|  98 | `feat: improve platform admin UI/UX and add user search`                                                                | Open             |
+|  PR | Title / relevance                                                                                                       | State |
+| --: | ----------------------------------------------------------------------------------------------------------------------- | ----- |
+| 167 | `fix(w6-02): stabilize observability provider monitoring test`; relevant to W6-02 test stability                        | Open  |
+| 164 | `fix(admin): restore operations metrics proxy and authentication state handling`; duplicate title of merged #165        | Open  |
+| 131 | `Release: TruevineVoice MVP Production (W1-11 through W6-04)`; provider activation and credential-like artifact concern | Open  |
+| 129 | `Release: TruevineVoice MVP Production`                                                                                 | Open  |
+| 126 | `Update README.md`                                                                                                      | Open  |
+| 102 | `Feat/platform admin UI search 2`                                                                                       | Open  |
+| 101 | `fix: restore GET /platform/admin/roles route`                                                                          | Open  |
+|  99 | `feat: improve platform admin UI/UX and add user search`                                                                | Open  |
+|  98 | `feat: improve platform admin UI/UX and add user search`                                                                | Open  |
 
-No open PR was found for W7-02, W8-01, W8-02, staging, object storage or a dedicated governance correction. Relevant branches without matching open PRs must not be treated as merged, deployed or accepted functionality.
+No open PR was found for W7-02, W8-01, W8-02, staging, object storage or a dedicated governance correction. Relevant branches and open PRs must not be treated as merged, deployed or accepted functionality.
 
 ## Decision summary
 
 See `go-no-go-decision-record.md`. In brief:
 
-| Readiness level                 | Classification                                                              |
-| ------------------------------- | --------------------------------------------------------------------------- |
-| Internal testing                | CONDITIONAL GO, restricted to non-customer, disposable/engineering activity |
-| Controlled pilot                | DECISION PENDING — insufficient evidence; current posture is NO-GO          |
-| Limited commercial launch       | NO-GO                                                                       |
-| General production availability | NO-GO                                                                       |
+| Readiness level                                      | Classification                                                                                          |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Internal engineering testing                         | CONDITIONAL GO, restricted to non-customer, disposable/engineering activity                             |
+| Controlled pilot — current operational authorization | NO-GO until W7-01 readiness and applicable safety, security, financial and operational gates are met    |
+| Controlled pilot — final outcome assessment          | DECISION PENDING; W7-02 metrics are produced by the pilot and are not a prerequisite to begin the pilot |
+| Limited commercial launch                            | NO-GO                                                                                                   |
+| General production availability                      | NO-GO                                                                                                   |
 
-No classification in this package overrides Project Owner authorization.
+The Project Owner must authorize any controlled pilot separately. No classification in this package overrides that authority.
 
 ## Validation and handoff
 
