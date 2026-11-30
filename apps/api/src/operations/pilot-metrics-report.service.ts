@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 
-import { buildPilotMetricsReport, type PilotMetricsInput, type PilotSpendRecord } from '../analytics/pilot-metrics.js';
+import { buildPilotMetricsReport, serializePilotMetricsReport, type PilotMetricsInput, type PilotSpendRecord } from '../analytics/pilot-metrics.js';
 import {
   PrismaAnalyticsReadAdapter,
   type AnalyticsDatabase,
@@ -15,6 +15,7 @@ interface Query {
   readonly to?: unknown;
   readonly timezone?: unknown;
   readonly organizationIds?: unknown;
+  readonly format?: unknown;
 }
 
 interface PilotMetricsDatabase {
@@ -276,7 +277,9 @@ export class PilotMetricsReportService {
       supportRequests,
     };
 
-    return buildPilotMetricsReport(input);
+    const report = buildPilotMetricsReport(input);
+    if (raw.format === 'markdown') return serializePilotMetricsReport(report);
+    return report;
   }
 }
 
