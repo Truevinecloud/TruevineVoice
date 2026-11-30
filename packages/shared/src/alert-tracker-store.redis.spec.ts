@@ -62,7 +62,7 @@ describe('Redis Alert Tracker Concurrency', () => {
 
     const first = await store1.tryClaim(ruleName, claimId1, 1000);
     expect(first).toBe(true);
-    expect(first).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
 
     // Wait for expiry
     await new Promise((resolve) => setTimeout(resolve, 500));
