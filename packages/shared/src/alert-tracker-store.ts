@@ -136,8 +136,9 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   constructor(
     redis: Redis,
     options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
-    this.redis = redis;
+  ) {
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
+    this.redis = redis;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
     this.claimPrefix = options.claimPrefix ?? 'alert:claim:';
   }
