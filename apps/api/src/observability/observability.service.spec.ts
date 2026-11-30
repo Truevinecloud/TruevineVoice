@@ -26,6 +26,8 @@ describe('ObservabilityService (API) failure counter wiring', () => {
     service.recordProviderFailure();
     service.recordProviderFailure();
 
+    expect(((service as unknown) as { providerFailures: { current: number } }).providerFailures.current).toBe(2);
+
     const state = await service.collectOnce();
     expect(state.samples['provider.failures']).toBeDefined();
     expect(state.samples['provider.failures']?.value).toBe(2);
@@ -129,4 +131,5 @@ describe('ObservabilityService (API) failure counter wiring', () => {
     expect(unknown?.retryable).toBe(false);
   });
 });
+
 
