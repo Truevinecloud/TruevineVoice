@@ -20,8 +20,8 @@ const baseCampaign: Campaign = {
   updatedAt: '2026-10-02T00:00:00.000Z',
 };
 
-const groups = [{ id: 'group-1', name: 'Members' }];
-const assets = [{ id: 'asset-1', name: 'Welcome message' }];
+const groups = [{ id: 'group-1', name: 'Members', memberCount: 3 }];
+const assets = [{ id: 'asset-1', name: 'Welcome message', durationMs: 9000 }];
 
 function setInputValue(input: HTMLInputElement, value: string): void {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
@@ -131,6 +131,32 @@ describe('CampaignBuilder', () => {
     expect(host.textContent).toContain('No contact groups available');
     // The workspace owns these lists; the editor must not fetch per row.
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('advances one visible step at a time and previews saved audio through the private route', async () => {
+    await mount(baseCampaign);
+    function visibleStep(): string | null {
+      return host!.querySelector('form section[aria-labelledby]:not([hidden]) h3')!.textContent;
+    }
+    async function click(label: string): Promise<void> {
+      const button = [...host!.querySelectorAll('button')].find(
+        (item) => item.textContent === label,
+      )!;
+      await act(async () => button.click());
+    }
+    expect(visibleStep()).toBe('Campaign details');
+    await click('Continue');
+    expect(visibleStep()).toBe('Message audio');
+    expect(host!.querySelector('audio')?.getAttribute('src')).toBe(
+      '/api/organizations/org-id/audio-assets/asset-1/content',
+    );
+    await click('Continue');
+    expect(visibleStep()).toBe('Target audience');
+    expect(host!.textContent).toContain('3 contacts');
+    await click('Back');
+    expect(visibleStep()).toBe('Message audio');
+    expect(host!.querySelector<HTMLSelectElement>('#campaign-audio')?.value).toBe('asset-1');
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('displays a stored instant in local time and submits an offset-bearing instant', async () => {

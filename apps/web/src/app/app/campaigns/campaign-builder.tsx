@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import {
@@ -10,15 +10,21 @@ import {
   minimumScheduleValue,
 } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
+import { formatDuration, SavedAudioPlayer } from '../audio/audio-player';
+import styles from './campaign-wizard.module.css';
 
 export interface CampaignGroup {
   readonly id: string;
   readonly name: string;
+  readonly memberCount?: number;
 }
 export interface CampaignAudioAsset {
   readonly id: string;
   readonly name: string;
+  readonly durationMs?: number | null;
 }
+
+const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
 
 /**
  * Draft editor.
@@ -40,6 +46,7 @@ export function CampaignBuilder({
   assets,
   onSaved,
   onCancel,
+  onRefreshResources,
 }: {
   readonly organizationId: string;
   readonly campaign: Campaign | null;
@@ -47,6 +54,7 @@ export function CampaignBuilder({
   readonly assets: readonly CampaignAudioAsset[];
   readonly onSaved: (campaign: Campaign) => void;
   readonly onCancel: () => void;
+  readonly onRefreshResources?: () => Promise<void>;
 }): React.JSX.Element {
   const [name, setName] = useState(campaign?.name ?? '');
   const [audioAssetId, setAudioAssetId] = useState(campaign?.audioAssetId ?? '');
@@ -58,15 +66,73 @@ export function CampaignBuilder({
   const [retryDelayMinutes, setRetryDelayMinutes] = useState(campaign?.retryDelayMinutes ?? 60);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
+  const [refreshingResources, setRefreshingResources] = useState(false);
+  const heading = useRef<HTMLParagraphElement>(null);
+  const shouldFocusStep = useRef(false);
   const organizationQuery = encodeURIComponent(organizationId);
   const audioLibraryHref = `/app/audio?organization=${organizationQuery}`;
   const contactsHref = `/app/contacts?organization=${organizationQuery}`;
   const contactGroupsHref = `/app/contact-groups?organization=${organizationQuery}`;
   const base = `/organizations/${organizationQuery}/campaigns`;
+  const initialSchedule = localDateTimeValue(campaign?.scheduledAt);
+
+  useEffect(() => {
+    if (shouldFocusStep.current) heading.current?.focus();
+  }, [step]);
+
+  function goToStep(next: number): void {
+    shouldFocusStep.current = true;
+    setStep(next);
+  }
+
+  function validateDetails(): boolean {
+    if (name.trim() && name.trim().length <= 200) return true;
+    setError('Enter a campaign name of up to 200 characters.');
+    goToStep(0);
+    return false;
+  }
+
+  function validateSchedule(): boolean {
+    const schedule = isoFromLocalDateTime(scheduledAt);
+    if (
+      (scheduledAt !== initialSchedule &&
+        scheduledAt &&
+        (!schedule ||
+          scheduledAt < minimumScheduleValue() ||
+          scheduledAt > maximumScheduleValue())) ||
+      !Number.isInteger(retryMaxAttempts) ||
+      retryMaxAttempts < 1 ||
+      retryMaxAttempts > 5 ||
+      !Number.isInteger(retryDelayMinutes) ||
+      retryDelayMinutes < 5 ||
+      retryDelayMinutes > 1440
+    ) {
+      setError(
+        'Choose a schedule 5 minutes to 365 days ahead, 1–5 attempts, and a retry delay of 5–1,440 minutes.',
+      );
+      goToStep(3);
+      return false;
+    }
+    return true;
+  }
+
+  async function refreshResources(): Promise<void> {
+    if (!onRefreshResources) return;
+    setRefreshingResources(true);
+    setError('');
+    try {
+      await onRefreshResources();
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setRefreshingResources(false);
+    }
+  }
 
   async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !validateDetails() || !validateSchedule()) return;
     setBusy(true);
     setError('');
     try {
@@ -74,7 +140,9 @@ export function CampaignBuilder({
         name: name.trim(),
         audioAssetId: audioAssetId || null,
         audienceGroupIds,
-        scheduledAt: isoFromLocalDateTime(scheduledAt),
+        ...(!campaign || scheduledAt !== initialSchedule
+          ? { scheduledAt: isoFromLocalDateTime(scheduledAt) }
+          : {}),
         retryMaxAttempts,
         retryDelayMinutes,
       };
@@ -94,10 +162,12 @@ export function CampaignBuilder({
   const selectedGroups = groups.filter((group) => audienceGroupIds.includes(group.id));
 
   return (
-    <section className="campaign-builder" aria-labelledby="campaign-builder-heading">
+    <section
+      className={`campaign-builder ${styles.wizard}`}
+      aria-labelledby="campaign-builder-heading"
+    >
       <header className="campaign-builder__header">
         <div>
-          <p className="campaign-builder__eyebrow">Campaign workspace</p>
           <h2 id="campaign-builder-heading">
             {campaign ? 'Edit campaign draft' : 'Build a campaign draft'}
           </h2>
@@ -106,7 +176,12 @@ export function CampaignBuilder({
             workspace prepares a record; it does not place calls.
           </p>
         </div>
-        <button className="campaign-builder__cancel" type="button" onClick={onCancel} disabled={busy}>
+        <button
+          className="campaign-builder__cancel"
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+        >
           Cancel
         </button>
       </header>
@@ -117,10 +192,16 @@ export function CampaignBuilder({
         </p>
       )}
 
-      <form className="campaign-builder__form" onSubmit={save} noValidate={false}>
-        <section className="campaign-builder__section" aria-labelledby="campaign-details-heading">
+      <p ref={heading} tabIndex={-1} className={styles.step} aria-live="polite">
+        Step {step + 1} of {steps.length} · {steps[step]}
+      </p>
+      <form className="campaign-builder__form" onSubmit={save} noValidate>
+        <section
+          hidden={step !== 0}
+          className="campaign-builder__section"
+          aria-labelledby="campaign-details-heading"
+        >
           <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">01</span>
             <div>
               <h3 id="campaign-details-heading">Campaign details</h3>
               <p>Give this draft a clear name so your team can find it later.</p>
@@ -146,9 +227,12 @@ export function CampaignBuilder({
           </div>
         </section>
 
-        <section className="campaign-builder__section" aria-labelledby="campaign-audio-heading">
+        <section
+          hidden={step !== 1}
+          className="campaign-builder__section"
+          aria-labelledby="campaign-audio-heading"
+        >
           <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">02</span>
             <div>
               <h3 id="campaign-audio-heading">Message audio</h3>
               <p>Choose a recorded or generated audio asset for this campaign.</p>
@@ -176,15 +260,26 @@ export function CampaignBuilder({
               </span>
               <p className="campaign-builder__hint">
                 Record or generate a message in the{' '}
-                <a href={audioLibraryHref}>audio library</a> before returning here. Text to speech
-                fails closed when no provider is configured.
+                <a href={audioLibraryHref} target="_blank" rel="noopener noreferrer">
+                  Audio Library (opens in a new tab)
+                </a>
+                . Return here and refresh the selection after adding audio.
               </p>
+              {selectedAudio && step === 1 && (
+                <SavedAudioPlayer
+                  key={selectedAudio.id}
+                  organizationId={organizationId}
+                  assetId={selectedAudio.id}
+                  name={selectedAudio.name}
+                  durationMs={selectedAudio.durationMs}
+                />
+              )}
               {assets.length === 0 && (
                 <p className="campaign-builder__empty" role="status">
                   <strong>No audio assets yet</strong>
                   <span>
-                    Audio storage and text to speech are not configured in every environment. Add
-                    or record audio in the Audio library before selecting it here.
+                    Audio storage and text to speech are not configured in every environment. Add or
+                    record audio in the Audio library before selecting it here.
                   </span>
                 </p>
               )}
@@ -192,9 +287,12 @@ export function CampaignBuilder({
           </div>
         </section>
 
-        <section className="campaign-builder__section" aria-labelledby="campaign-audience-heading">
+        <section
+          hidden={step !== 2}
+          className="campaign-builder__section"
+          aria-labelledby="campaign-audience-heading"
+        >
           <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">03</span>
             <div>
               <h3 id="campaign-audience-heading">Target audience</h3>
               <p>
@@ -202,9 +300,15 @@ export function CampaignBuilder({
                 during preflight, not assumed here.
               </p>
               <p className="campaign-builder__hint">
-                Prepare the audience in <a href={contactGroupsHref}>contact groups</a> or{' '}
-                <a href={contactsHref}>CSV contact import</a>. Imported rows do not grant consent;
-                record it in Contacts.
+                Open{' '}
+                <a href={contactGroupsHref} target="_blank" rel="noopener noreferrer">
+                  Contact Groups
+                </a>{' '}
+                or{' '}
+                <a href={contactsHref} target="_blank" rel="noopener noreferrer">
+                  Contacts and CSV import
+                </a>{' '}
+                in a new tab. Record consent in Contacts before running preflight.
               </p>
             </div>
           </div>
@@ -232,6 +336,7 @@ export function CampaignBuilder({
                       }
                     />
                     <span>{group.name}</span>
+                    {group.memberCount !== undefined && <small>{group.memberCount} contacts</small>}
                   </label>
                 ))}
               </div>
@@ -239,9 +344,12 @@ export function CampaignBuilder({
           </fieldset>
         </section>
 
-        <section className="campaign-builder__section" aria-labelledby="campaign-schedule-heading">
+        <section
+          hidden={step !== 3}
+          className="campaign-builder__section"
+          aria-labelledby="campaign-schedule-heading"
+        >
           <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">04</span>
             <div>
               <h3 id="campaign-schedule-heading">Schedule &amp; retry settings</h3>
               <p>These settings are saved to the draft. Scheduling does not start execution.</p>
@@ -261,8 +369,8 @@ export function CampaignBuilder({
                 disabled={busy}
               />
               <span className="campaign-builder__hint" id="campaign-scheduled-hint">
-                Shown and saved in your local time. Choose a time at least 5 minutes ahead and within
-                one year.
+                Your time zone is {Intl.DateTimeFormat().resolvedOptions().timeZone}. Choose a time
+                at least 5 minutes ahead and within one year, or leave blank.
               </span>
             </div>
             <div className="campaign-builder__field">
@@ -303,9 +411,12 @@ export function CampaignBuilder({
           </div>
         </section>
 
-        <section className="campaign-builder__section" aria-labelledby="campaign-review-heading">
+        <section
+          hidden={step !== 4}
+          className="campaign-builder__section"
+          aria-labelledby="campaign-review-heading"
+        >
           <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">05</span>
             <div>
               <h3 id="campaign-review-heading">Review before saving</h3>
               <p>Check the selections below. Saving stores a draft record only.</p>
@@ -318,7 +429,11 @@ export function CampaignBuilder({
             </div>
             <div>
               <dt>Message audio</dt>
-              <dd>{selectedAudio?.name ?? 'No audio selected'}</dd>
+              <dd>
+                {selectedAudio?.name ?? 'No audio selected'}
+                {selectedAudio?.durationMs != null &&
+                  ` · ${formatDuration(selectedAudio.durationMs)}`}
+              </dd>
             </div>
             <div>
               <dt>Audience</dt>
@@ -351,20 +466,50 @@ export function CampaignBuilder({
             Saving never places a call, snapshots recipients, or starts a provider. Preflight is a
             current estimate of consented, unsuppressed contacts.
           </p>
-          <div className="campaign-builder__actions">
-            <button className="campaign-builder__save" type="submit" disabled={busy}>
-              {busy ? 'Saving…' : campaign ? 'Save changes' : 'Save draft'}
-            </button>
-            <button
-              className="campaign-builder__preflight-action"
-              type="button"
-              onClick={onCancel}
-              disabled={busy}
-            >
-              Cancel
-            </button>
-          </div>
         </section>
+        <div className={styles.actions}>
+          {step > 0 && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                goToStep(step - 1);
+              }}
+            >
+              Back
+            </button>
+          )}
+          {(step === 1 || step === 2) && onRefreshResources && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={busy || refreshingResources}
+              onClick={() => void refreshResources()}
+            >
+              {refreshingResources ? 'Refreshing…' : 'Refresh choices'}
+            </button>
+          )}
+          <button className="campaign-builder__save" type="submit" disabled={busy}>
+            {busy ? 'Saving…' : campaign ? 'Save changes' : 'Save draft'}
+          </button>
+          {step < steps.length - 1 && (
+            <button
+              className="button-primary"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setError('');
+                if ((step === 0 && !validateDetails()) || (step === 3 && !validateSchedule()))
+                  return;
+                goToStep(step + 1);
+              }}
+            >
+              Continue
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

@@ -53,9 +53,7 @@ function button(label: string): HTMLButtonElement {
 }
 
 function maybeButton(label: string): HTMLButtonElement | undefined {
-  return [...host.querySelectorAll('button')].find(
-    (entry) => entry.textContent?.trim() === label,
-  );
+  return [...host.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === label);
 }
 
 async function click(label: string): Promise<void> {
@@ -83,6 +81,7 @@ async function choose(id: string, value: string): Promise<void> {
 async function mount(
   campaigns: readonly Campaign[],
   options: {
+    readonly canCreate?: boolean;
     readonly canUpdate?: boolean;
     readonly canDelete?: boolean;
     readonly canReadReports?: boolean;
@@ -93,6 +92,7 @@ async function mount(
       <CampaignsWorkspace
         organizationId="org-a"
         initialCampaigns={campaigns}
+        canCreate={options.canCreate ?? options.canUpdate ?? true}
         canUpdate={options.canUpdate ?? true}
         canDelete={options.canDelete ?? true}
         canReadReports={options.canReadReports ?? false}
@@ -192,7 +192,7 @@ describe('CampaignsWorkspace', () => {
         ? json({
             valid: true,
             eligibleContactCount: 4,
-              pricing: { status: 'unavailable' },
+            pricing: { status: 'unavailable' },
             issues: [],
           })
         : undefined;
@@ -207,12 +207,11 @@ describe('CampaignsWorkspace', () => {
     await click('Run preflight');
     expect(host.textContent).toContain('Ready for review');
     expect(host.textContent).toContain('4 currently eligible contacts');
-      expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
-      expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
+    expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
+    expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
     expect(
       requests.some(
-        (request) =>
-          request.method === 'POST' && request.url.endsWith('/campaigns/c1/preflight'),
+        (request) => request.method === 'POST' && request.url.endsWith('/campaigns/c1/preflight'),
       ),
     ).toBe(true);
   });
@@ -221,11 +220,19 @@ describe('CampaignsWorkspace', () => {
     respond = (url, method) =>
       method === 'POST' && url.endsWith('/campaigns/c1/preflight')
         ? json({
-            valid: true, eligibleContactCount: 4, issues: [],
+            valid: true,
+            eligibleContactCount: 4,
+            issues: [],
             pricing: {
-              status: 'estimated', version: 'synthetic-test-v1', expiresAt: '2026-11-29T10:05:00Z',
-              currency: 'UGX', charges: [{ label: 'Synthetic voice estimate', amountMinor: '150' }],
-              totalMinor: '150', shortfallMinor: '50', spendingCapMinor: '140', exceedsSpendingCap: true,
+              status: 'estimated',
+              version: 'synthetic-test-v1',
+              expiresAt: '2026-11-29T10:05:00Z',
+              currency: 'UGX',
+              charges: [{ label: 'Synthetic voice estimate', amountMinor: '150' }],
+              totalMinor: '150',
+              shortfallMinor: '50',
+              spendingCapMinor: '140',
+              exceedsSpendingCap: true,
             },
           })
         : undefined;
@@ -268,7 +275,7 @@ describe('CampaignsWorkspace', () => {
     await mount([]);
 
     expect(host.textContent).toContain('No campaigns yet');
-    await click('New campaign draft');
+    await click('Create campaign');
     await fill('campaign-name', 'New member call');
     await act(async () => {
       host
@@ -281,7 +288,9 @@ describe('CampaignsWorkspace', () => {
     );
     expect(posted).toBeDefined();
     expect((posted!.body as { name: string }).name).toBe('New member call');
-    expect(host.textContent).toContain('Draft saved. Review its readiness below; no call was placed.');
+    expect(host.textContent).toContain(
+      'Draft saved. Review its readiness below; no call was placed.',
+    );
     expect(host.textContent).toContain('Campaign review');
     expect(host.textContent).toContain('New member call');
 
@@ -356,10 +365,7 @@ describe('CampaignsWorkspace', () => {
 
   it('renders a read-only inventory with no forms or action controls', async () => {
     await mount(
-      [
-        campaign('1', 'October members', 'DRAFT'),
-        campaign('2', 'Spring reminder', 'COMPLETED'),
-      ],
+      [campaign('1', 'October members', 'DRAFT'), campaign('2', 'Spring reminder', 'COMPLETED')],
       { canUpdate: false, canDelete: false },
     );
 
@@ -367,7 +373,7 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain('October members');
     expect(host.querySelectorAll('form')).toHaveLength(0);
     expect(host.querySelectorAll('button')).toHaveLength(0);
-    for (const word of ['Launch', 'Edit', 'Delete', 'New campaign draft']) {
+    for (const word of ['Launch', 'Edit', 'Delete', 'Create campaign']) {
       expect(host.textContent).not.toContain(word);
     }
     // A read-only role must not trigger library requests either.

@@ -32,12 +32,14 @@ const PAGE_SIZE = 10;
 export function CampaignsWorkspace({
   organizationId,
   initialCampaigns,
+  canCreate,
   canUpdate,
   canDelete,
   canReadReports,
 }: {
   readonly organizationId: string;
   readonly initialCampaigns: readonly Campaign[];
+  readonly canCreate: boolean;
   readonly canUpdate: boolean;
   readonly canDelete: boolean;
   readonly canReadReports: boolean;
@@ -45,7 +47,8 @@ export function CampaignsWorkspace({
   const [campaigns, setCampaigns] = useState<readonly Campaign[]>(initialCampaigns);
   const [groups, setGroups] = useState<readonly CampaignGroup[]>([]);
   const [assets, setAssets] = useState<readonly CampaignAudioAsset[]>([]);
-  const [libraryLoading, setLibraryLoading] = useState(canUpdate);
+  const canPrepare = canCreate || canUpdate;
+  const [libraryLoading, setLibraryLoading] = useState(canPrepare);
   const [libraryError, setLibraryError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
@@ -60,7 +63,7 @@ export function CampaignsWorkspace({
 
   useEffect(() => {
     mounted.current = true;
-    if (!canUpdate) {
+    if (!canPrepare) {
       // Nothing to load for a read-only role; `libraryLoading` already starts
       // false, so no state update belongs in this effect body.
       return () => {
@@ -89,7 +92,7 @@ export function CampaignsWorkspace({
       mounted.current = false;
     };
     // `base` is derived from organizationId, which is the only reason to refetch.
-  }, [base, canUpdate]);
+  }, [base, canPrepare]);
 
   const filtered = filterCampaigns(campaigns, { query, status });
   const view = paginate(filtered, page, PAGE_SIZE);
@@ -155,36 +158,47 @@ export function CampaignsWorkspace({
     </p>
   );
 
-  const executivePanel = mode === 'create' || mode === 'edit' ? (
-    <CampaignBuilder
-      key={mode === 'edit' ? selectedId : 'new'}
-      organizationId={organizationId}
-      campaign={mode === 'edit' ? selected : null}
-      groups={groups}
-      assets={assets}
-      onSaved={saved}
-      onCancel={closePanel}
-    />
-  ) : mode === 'detail' && selected ? (
-    <CampaignDetail
-      organizationId={organizationId}
-      campaign={selected}
-      groups={groups}
-      assets={assets}
-      canUpdate={canUpdate}
-      canDelete={canDelete}
-      canReadReports={canReadReports}
-      onEdit={() => {
-        setMode('edit');
-        setError('');
-        setSuccess('');
-      }}
-      onDeleted={deleted}
-      onClose={closePanel}
-    />
-  ) : null;
+  const executivePanel =
+    mode === 'create' || mode === 'edit' ? (
+      <CampaignBuilder
+        key={mode === 'edit' ? selectedId : 'new'}
+        organizationId={organizationId}
+        campaign={mode === 'edit' ? selected : null}
+        groups={groups}
+        assets={assets}
+        onSaved={saved}
+        onCancel={closePanel}
+        onRefreshResources={async () => {
+          const [nextGroups, nextAssets] = await Promise.all([
+            request<readonly CampaignGroup[]>(`${base}/contact-groups`),
+            request<readonly CampaignAudioAsset[]>(`${base}/audio-assets`),
+          ]);
+          if (!mounted.current) return;
+          setGroups(nextGroups);
+          setAssets(nextAssets);
+          setLibraryError('');
+        }}
+      />
+    ) : mode === 'detail' && selected ? (
+      <CampaignDetail
+        organizationId={organizationId}
+        campaign={selected}
+        groups={groups}
+        assets={assets}
+        canUpdate={canUpdate}
+        canDelete={canDelete}
+        canReadReports={canReadReports}
+        onEdit={() => {
+          setMode('edit');
+          setError('');
+          setSuccess('');
+        }}
+        onDeleted={deleted}
+        onClose={closePanel}
+      />
+    ) : null;
 
-  if (!canUpdate && !canDelete) {
+  if (!canPrepare && !canDelete) {
     return (
       <>
         <SectionCard
@@ -281,7 +295,7 @@ export function CampaignsWorkspace({
           description="Search and filter this organization’s campaign records. Only drafts can be edited, reviewed or deleted."
           actions={
             <div className="campaign-toolbar__actions">
-              {canUpdate && (
+              {canCreate && (
                 <button
                   className="button-primary"
                   type="button"
@@ -292,7 +306,7 @@ export function CampaignsWorkspace({
                   }}
                   disabled={refreshing}
                 >
-                  New campaign draft
+                  Create campaign
                 </button>
               )}
               <button
