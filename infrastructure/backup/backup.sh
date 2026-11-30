@@ -245,45 +245,69 @@ capture_configuration() {
     ' "$bundle/deployment.json" "$bundle/host-recovery.json" 2>/dev/null \
       || die "$EXIT_PRECONDITION" "reviewed host configuration is invalid JSON"
   elif command -v docker >/dev/null 2>&1; then
+    local containers volumes running inspected entry
+    containers=$(docker ps -a --format '{{.Names}}' | sort) \
+      || die "$EXIT_PRECONDITION" "could not discover Docker containers"
+    volumes=$(docker volume ls -q | sort) \
+      || die "$EXIT_PRECONDITION" "could not discover Docker volumes"
+    running=$(docker ps --format '{{.Names}}' | sort) \
+      || die "$EXIT_PRECONDITION" "could not discover running Docker containers"
     {
       echo "{"
       echo -n '  "captured_at": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'",'
       echo -n '  "containers": ['
       local first=1 c
-      for c in $(docker ps -a --format '{{.Names}}' | sort); do
-        docker inspect "$c" 2>/dev/null \
-          | node -e '
-              let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
-                const i=JSON.parse(s)[0];
-                process.stdout.write(JSON.stringify({
-                  name: i.Name.replace(/^\//,""),
-                  image: i.Config.Image,
-                  running: i.State.Running,
-                  restart_policy: i.HostConfig.RestartPolicy.Name,
-                  mounts: i.Mounts.map(m=>`${m.Type}:${m.Name||m.Source}`),
-                }));
-              });' || continue
+      for c in $containers; do
+        if ! inspected=$(docker inspect "$c" 2>/dev/null); then
+          warn "could not inspect discovered Docker container $c"
+          continue
+        fi
+        entry=$(node -e '
+          const i = JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0];
+          const record = {
+            name: i.Name.replace(/^\//, ""),
+            image: i.Config.Image,
+            running: i.State.Running,
+            restart_policy: i.HostConfig.RestartPolicy.Name,
+            mounts: i.Mounts.map(m => {
+              if (typeof m.Type !== "string" || typeof (m.Name || m.Source) !== "string") process.exit(1);
+              return `${m.Type}:${m.Name || m.Source}`;
+            }),
+          };
+          if (!record.name || typeof record.image !== "string" || !record.image ||
+              typeof record.running !== "boolean" || typeof record.restart_policy !== "string") process.exit(1);
+          process.stdout.write(JSON.stringify(record));
+        ' <<< "$inspected" 2>/dev/null) \
+          || die "$EXIT_PRECONDITION" "could not serialize required Docker container fields for $c"
         [ $first -eq 1 ] || echo -n ','
+        printf '%s' "$entry"
         first=0
       done
       echo '],'
       echo -n '  "volumes": ['
       first=1
       local v
-      for v in $(docker volume ls -q | sort); do
-        docker volume inspect "$v" 2>/dev/null \
-          | node -e '
-              let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
-                const v=JSON.parse(s)[0];
-                process.stdout.write(JSON.stringify({name:v.Name,driver:v.Driver,mountpoint:v.Mountpoint}));
-              });' || continue
+      for v in $volumes; do
+        if ! inspected=$(docker volume inspect "$v" 2>/dev/null); then
+          warn "could not inspect discovered Docker volume $v"
+          continue
+        fi
+        entry=$(node -e '
+          const { Name: name, Driver: driver, Mountpoint: mountpoint } =
+            JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0];
+          if (typeof name !== "string" || !name || typeof driver !== "string" || !driver ||
+              typeof mountpoint !== "string") process.exit(1);
+          process.stdout.write(JSON.stringify({ name, driver, mountpoint }));
+        ' <<< "$inspected" 2>/dev/null) \
+          || die "$EXIT_PRECONDITION" "could not serialize required Docker volume fields for $v"
         [ $first -eq 1 ] || echo -n ','
+        printf '%s' "$entry"
         first=0
       done
       echo '],'
       echo -n '  "published_ports": ['
       first=1
-      for c in $(docker ps --format '{{.Names}}' | sort); do
+      for c in $running; do
         local ports; ports=$(docker port "$c" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')
         [ -n "$ports" ] || continue
         [ $first -eq 1 ] || echo -n ','
@@ -292,12 +316,13 @@ capture_configuration() {
       done
       echo ']'
       echo "}"
-    } > "$bundle/metadata.json" 2>/dev/null || echo '{}' > "$bundle/metadata.json"
-    # A malformed object inventory is a failed capture, not a warning: record it
-    # so a restore review can see that the metadata is absent rather than trust
-    # a silently-truncated file.
-    node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$bundle/metadata.json" \
-      || { warn "object metadata is not valid JSON; recording an empty inventory"; echo '{}' > "$bundle/metadata.json"; }
+    } > "$bundle/metadata.json" || die "$EXIT_PRECONDITION" "could not write Docker inventory"
+    node -e '
+      const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      if (!Array.isArray(m.containers) || !Array.isArray(m.volumes) ||
+          !Array.isArray(m.published_ports)) process.exit(1);
+    ' "$bundle/metadata.json" 2>/dev/null \
+      || die "$EXIT_PRECONDITION" "Docker inventory is invalid; refusing to publish backup"
   fi
 
   # Defence in depth. The archive is encrypted below, so the bucket never sees
