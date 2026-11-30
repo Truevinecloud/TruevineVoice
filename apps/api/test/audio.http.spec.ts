@@ -162,10 +162,17 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     ['get', '/asset-a/content'],
   ] as const;
   it('plays saved upload bytes and serves authorized seek ranges on later requests', async () => {
-    store.completeOperation.mockImplementationOnce(async (_input, blob) => {
+    store.completeOperation.mockImplementationOnce(async (input, blob) => {
       if (!blob) throw new Error('Expected audio bytes with the stored asset');
-      objects.getObject.mockResolvedValue(blob);
-      return asset;
+      const saved = { ...asset, ...input, byteSize: BigInt(input.byteSize) };
+      store.findPlaybackTarget.mockImplementation(async (org, id) =>
+        org === input.organizationId && id === input.id ? saved : undefined,
+      );
+      objects.getObject.mockImplementation(async (key) => {
+        if (key !== saved.storageKey) throw new Error('Unexpected storage key');
+        return blob;
+      });
+      return saved;
     });
     const saved = await call('post', '/recordings')
       .field('name', 'Synthetic upload')
