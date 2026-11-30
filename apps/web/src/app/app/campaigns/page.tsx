@@ -5,6 +5,7 @@ import { fetchCampaigns } from '../../../lib/org-api';
 import { currentSession, hasPermission } from '../../../lib/session';
 import { PageHeader } from '../AppUI';
 import { CampaignsWorkspace } from './campaigns-workspace';
+import styles from './campaign-wizard.module.css';
 
 /**
  * Campaign workspace for organization members with campaign:read.
@@ -28,19 +29,19 @@ export default async function CampaignsPage({
 
   if (!membership || !hasPermission(membership, 'campaign:read')) {
     return (
-      <>
+      <div className={styles.page}>
         <PageHeader title="Campaigns" />
         <p className="notice notice-error" role="alert">
           You do not have campaign access in this organization.
         </p>
-      </>
+      </div>
     );
   }
 
   const campaigns = await fetchCampaigns(membership.organizationId);
 
   return (
-    <>
+    <div className={styles.page}>
       <PageHeader
         title="Campaigns"
         eyebrow={membership.organizationName}
@@ -55,11 +56,12 @@ export default async function CampaignsPage({
           key={membership.organizationId}
           organizationId={membership.organizationId}
           initialCampaigns={campaigns}
+          canCreate={hasPermission(membership, 'campaign:create')}
           canUpdate={hasPermission(membership, 'campaign:update')}
           canDelete={hasPermission(membership, 'campaign:delete')}
           canReadReports={hasPermission(membership, 'reporting:read')}
         />
       )}
-    </>
+    </div>
   );
 }

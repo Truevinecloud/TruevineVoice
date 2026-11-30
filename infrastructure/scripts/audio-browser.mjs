@@ -55,13 +55,21 @@ wav.writeUInt32LE(wav.length - 44, 40);
 
 let mediaRequests = 0;
 let uploadRequests = 0;
+const campaigns = [];
+const campaignPath = '/organizations/audio-demo/campaigns';
 const memberships = [
   {
     organizationId: 'audio-demo',
     organizationSlug: 'audio-demo',
     organizationName: 'Demo Workspace',
     role: 'OWNER',
-    permissions: ['audio:read', 'audio:create'],
+    permissions: [
+      'audio:read',
+      'audio:create',
+      'campaign:read',
+      'campaign:create',
+      'campaign:update',
+    ],
   },
 ];
 const api = createServer((request, response) => {
@@ -81,6 +89,35 @@ const api = createServer((request, response) => {
       memberships,
     });
   if (request.url === audioPath) return json(200, assets);
+  if (request.url === '/organizations/audio-demo/contact-groups')
+    return json(200, [{ id: 'members', name: 'Pilot members', memberCount: 3 }]);
+  if (request.url === campaignPath && request.method === 'GET') return json(200, campaigns);
+  if (request.url === campaignPath && request.method === 'POST') {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => {
+      body += chunk;
+    });
+    request.on('end', () => {
+      const campaign = {
+        ...JSON.parse(body),
+        id: 'draft-1',
+        status: 'DRAFT',
+        createdAt,
+        updatedAt: createdAt,
+      };
+      campaigns.push(campaign);
+      json(201, campaign);
+    });
+    return;
+  }
+  if (request.url === `${campaignPath}/draft-1/preflight` && request.method === 'POST')
+    return json(200, {
+      valid: false,
+      eligibleContactCount: 2,
+      issues: [{ code: 'schedule_required', message: 'Choose a schedule before execution.' }],
+      pricing: { status: 'unavailable' },
+    });
   if (request.url === `${audioPath}/voices`)
     return json(200, { available: false, storageAvailable: true, voices: [] });
   if (request.url === `${audioPath}/recordings` && request.method === 'POST') {
@@ -118,14 +155,19 @@ const web = spawn(
   },
 );
 
-async function openLibrary(browser, options) {
+async function openPage(browser, options, route) {
   const context = await browser.newContext(options);
   await context.addCookies([
     { name: 'tv_session', value: 'synthetic', url: portal, httpOnly: true },
     { name: 'tv_csrf', value: 'synthetic', url: portal },
   ]);
   const page = await context.newPage();
-  await page.goto(`${portal}/app/audio?organization=audio-demo`);
+  await page.goto(`${portal}/app/${route}?organization=audio-demo`);
+  return page;
+}
+
+async function openLibrary(browser, options) {
+  const page = await openPage(browser, options, 'audio');
   await page.getByRole('heading', { name: 'Audio assets' }).waitFor();
   return page;
 }
@@ -268,6 +310,67 @@ try {
     process.stdout.write(
       'Desktop keyboard transport, upload, refresh, organization denial and playback error verified\n',
     );
+
+    const campaign = await openPage(
+      desktop,
+      { viewport: { width: 1440, height: 1024 } },
+      'campaigns',
+    );
+    await campaign.getByRole('button', { name: 'Create campaign' }).click();
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.getByText('Enter a campaign name', { exact: false }).waitFor();
+    await campaign.getByLabel('Campaign name', { exact: true }).fill('Pilot draft');
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.locator('#campaign-audio').selectOption('sample');
+    await campaign.getByRole('button', { name: `Play ${longName}` }).click();
+    await campaign.waitForFunction(
+      () =>
+        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
+          ?.currentTime > 0,
+    );
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.getByRole('checkbox', { name: /Pilot members/ }).check();
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.evaluate(() => globalThis.scrollTo(0, 0));
+    for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
+      await campaign.setViewportSize({ width, height: 1024 });
+      await campaign.evaluate(() => globalThis.scrollTo(0, 0));
+      const layout = await campaign.evaluate(() => {
+        const doc = globalThis.document;
+        const heading = doc.querySelector('main h1').getBoundingClientRect();
+        const header = doc.querySelector('.app-topbar').getBoundingClientRect();
+        return {
+          overflow: doc.documentElement.scrollWidth - globalThis.innerWidth,
+          unobscured: heading.top >= header.bottom,
+        };
+      });
+      assert.ok(
+        layout.overflow <= 1 && layout.unobscured,
+        `Campaign layout at ${width}px: ${JSON.stringify(layout)}`,
+      );
+      if (width === 390 || width === 1440) {
+        await campaign.waitForFunction((mobile) => {
+          const sidebar = globalThis.document.querySelector('.app-sidebar').getBoundingClientRect();
+          return mobile ? sidebar.right <= 0 : sidebar.left >= -1;
+        }, width === 390);
+        await campaign.screenshot({
+          path: `audio-browser-artifacts/campaign-wizard-${width}.png`,
+          fullPage: true,
+        });
+      }
+    }
+    await campaign.getByRole('button', { name: 'Save draft' }).click();
+    await campaign.getByRole('button', { name: 'Run preflight' }).click();
+    await campaign.getByText('Choose a schedule before execution.').waitFor();
+    assert.equal(campaigns.length, 1);
+    assert.deepEqual(campaigns[0].audienceGroupIds, ['members']);
+    assert.equal(campaigns[0].audioAssetId, 'sample');
+    assert.equal(campaigns[0].status, 'DRAFT');
+    process.stdout.write(
+      'Campaign wizard, audio preview, 10 viewport widths, save and preflight verified\n',
+    );
+    await campaign.context().close();
   } finally {
     await desktop.close();
   }
