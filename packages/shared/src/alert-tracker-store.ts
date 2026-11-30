@@ -134,8 +134,8 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly claimPrefix: string;
 
   constructor(
-    redis: AlertTrackerRedisClient,
-    options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    redis: any,
   ) {
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.redis = redis as AlertTrackerRedisClient;
