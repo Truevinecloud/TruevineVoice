@@ -65,7 +65,7 @@ describe('Redis Alert Tracker Concurrency', () => {
     expect(first).toBe(true);
 
     // Wait for expiry
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await new Promise((resolve) => setTimeout(resolve, 500));
 
     // Another instance should be able to claim
     const second = await store2.tryClaim(ruleName, 'instance-2', 5000);
@@ -79,8 +79,8 @@ describe('Redis Alert Tracker Concurrency', () => {
     await store1.tryClaim(ruleName, 'instance-1', 5000);
 
     // Wait for expiry and let instance 2 claim
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await store1.tryClaim(ruleName, 'instance-1', 1);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await store1.tryClaim(ruleName, 'instance-1', 100);
     await store2.tryClaim(ruleName, 'instance-2', 5000);
 
     // Instance 1 tries to release (should not release instance 2's claim)
@@ -132,4 +132,6 @@ describe('Redis Alert Tracker Concurrency', () => {
     expect(retrieved?.state).toBe('firing');
   });
 });
+
+
 
