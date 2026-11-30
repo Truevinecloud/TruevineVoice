@@ -166,7 +166,6 @@ export class ObservabilityService
 
   /** Perform one collection cycle on demand (for testing/on-demand checks). */
   async collectOnce() {
-  async collectOnce() {
     const result = await this.service.collectOnce();
     await this.resourceMetrics.store({
       timestamp: result.timestamp,
@@ -179,5 +178,6 @@ export class ObservabilityService
     return this.resourceMetrics.getHistory(limit, offset);
   }
 }
+
 
 
