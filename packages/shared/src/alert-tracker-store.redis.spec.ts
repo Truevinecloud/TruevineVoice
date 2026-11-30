@@ -80,7 +80,7 @@ describe('Redis Alert Tracker Concurrency', () => {
 
     // Wait for expiry and let instance 2 claim
     await new Promise((resolve) => setTimeout(resolve, 50));
-    await store1.tryClaim(ruleName, 'instance-1', 1);\n    await new Promise((resolve) => setTimeout(resolve, 100));
+    await store1.tryClaim(ruleName, 'instance-1', 1);
     await store2.tryClaim(ruleName, 'instance-2', 5000);
 
     // Instance 1 tries to release (should not release instance 2's claim)
