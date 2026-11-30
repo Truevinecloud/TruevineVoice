@@ -25,7 +25,7 @@ readonly EXIT_ENCRYPT=4
 readonly EXIT_UPLOAD=5
 readonly EXIT_VERIFY=6
 
-# Retention: 7 daily, 4 weekly, 3 monthly.
+# Retention: 14 daily, 4 weekly, 3 monthly.
 readonly KEEP_DAILY=14
 readonly KEEP_WEEKLY=4
 readonly KEEP_MONTHLY=3
@@ -78,6 +78,13 @@ require_cmd() {
 
 # Validates configuration and exits before touching anything if it is wrong.
 validate_config() {
+  if [ -n "${BACKUP_RECIPIENT_FILE:-}" ]; then
+    [ -r "$BACKUP_RECIPIENT_FILE" ] || die "$EXIT_PRECONDITION" "public recipient file is unreadable"
+    BACKUP_RECIPIENT=$(<"$BACKUP_RECIPIENT_FILE")
+    [[ "$BACKUP_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]] \
+      || die "$EXIT_PRECONDITION" "public recipient file must contain one native age recipient"
+  else
+    [ "${BACKUP_STORE:-}" = local ] || die "$EXIT_PRECONDITION" "public recipient file is required for off-site backup"
   [ -n "${BACKUP_KEYFILE:-}" ] || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE is not set"
   [ -f "$BACKUP_KEYFILE" ]     || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE does not exist: $BACKUP_KEYFILE"
   [ -r "$BACKUP_KEYFILE" ]     || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE is not readable"
@@ -97,6 +104,7 @@ validate_config() {
   # precondition failure instead.
   BACKUP_RECIPIENT=$(sed -n 's/^[[:space:]#]*public key:[[:space:]]*\(age1[0-9a-z]*\).*/\1/p' "$BACKUP_KEYFILE" | head -1 || true)
   [ -n "$BACKUP_RECIPIENT" ] || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE has no public key line"
+  fi
 
   case "${BACKUP_STORE:-}" in
     s3|local) : ;;
@@ -109,11 +117,8 @@ validate_config() {
     [ -n "${BACKUP_LOCAL_DIR:-}" ] || die "$EXIT_PRECONDITION" "BACKUP_LOCAL_DIR is not set"
     mkdir -p "$BACKUP_LOCAL_DIR"
   fi
-  if [ -z "${BACKUP_WORK_DIR:-}" ]; then
-    BACKUP_WORK_DIR=$(mktemp -d -t "truevine-backup-XXXXXX")
-    own_work_dir
-  fi
-  mkdir -p "$BACKUP_WORK_DIR"
+  BACKUP_WORK_DIR=$(mktemp -d "${BACKUP_WORK_DIR:-${TMPDIR:-/tmp}}/truevine-backup-XXXXXX")
+  own_work_dir
 }
 
 # ---------------------------------------------------------------- work dir
@@ -122,9 +127,7 @@ validate_config() {
 # Leaving that behind means a plaintext database sitting in /tmp until someone
 # notices, so an auto-created staging directory is always removed on exit.
 #
-# A caller-supplied BACKUP_WORK_DIR is never deleted: the caller may have pointed
-# it somewhere specific and may want to inspect it. Those files are still removed
-# explicitly by the scripts at the point they stop being needed.
+# A caller-supplied BACKUP_WORK_DIR is the parent of that private staging child.
 BACKUP_WORK_DIR_OWNED=""
 
 own_work_dir() {
@@ -157,7 +160,8 @@ sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
 verify_sha256() {
   local file=$1 expected=$2 actual
   actual=$(sha256_of "$file")
-  [ "$actual" = "$expected" ] || die "$EXIT_VERIFY" "sha256 mismatch for $(basename "$file"): expected $expected got $actual"
+  [[ "$expected" =~ ^[a-f0-9]{64}$ && "$actual" = "$expected" ]] \
+    || die "$EXIT_VERIFY" "sha256 mismatch for $(basename "$file")"
   log "sha256 verified for $(basename "$file")"
 }
 
@@ -167,7 +171,7 @@ verify_sha256() {
 encrypt_stream() {
   local out=$1
   require_cmd age
-  if ! age -r "$BACKUP_RECIPIENT" -o "$out"; then
+  if ! age -r "$BACKUP_RECIPIENT" -o "$out" 2>/dev/null; then
     rm -f "$out"
     die "$EXIT_ENCRYPT" "encryption failed; no ciphertext written"
   fi
@@ -179,7 +183,7 @@ decrypt_file() {
   require_cmd age
   # age authenticates its ciphertext. A wrong key or a tampered object fails
   # loudly here rather than yielding garbage that would later be restored.
-  if ! age --decrypt -i "$BACKUP_KEYFILE" -o "$out" "$in"; then
+  if ! age --decrypt -i "$BACKUP_KEYFILE" -o "$out" "$in" 2>/dev/null; then
     rm -f "$out"
     die "$EXIT_VERIFY" "decryption failed (wrong key, or the object is corrupt)"
   fi
@@ -196,6 +200,7 @@ assert_no_secrets() {
   local dir=$1
   require_cmd grep
   local hits
+  local scan_status=0
   # Three separate defects were found here by running the gate against real
   # input, not by reading it:
   #   `[=:]` not just `=`  - YAML uses "KEY: value", so POSTGRES_PASSWORD passed.
@@ -212,7 +217,8 @@ assert_no_secrets() {
   # not have to guess which credentials are harmless.
   hits=$(grep -rIlE \
       "(AGE-SECRET-KEY-1[A-Z0-9]+|BEGIN [A-Z ]*PRIVATE KEY|postgres(ql)?://[^ ]+:[^ ]+@|redis://[^ ]*:[^ ]*@|(PASSWORD|SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY)[A-Z_]*[\"']?[=:][[:space:]]*[^[:space:]]+)" \
-      "$dir" 2>/dev/null || true)
+      "$dir" 2>/dev/null) || scan_status=$?
+  [ "$scan_status" -le 1 ] || die "$EXIT_PRECONDITION" "configuration secret scan could not complete"
   if [ -n "$hits" ]; then
     while read -r f; do
       err "secret pattern detected in config bundle file: ${f#$dir/}"
@@ -233,9 +239,11 @@ store_put() {
       cp "$file" "$BACKUP_LOCAL_DIR/$key" || die "$EXIT_UPLOAD" "local store: copy failed"
       ;;
     s3)
-      local args=(s3 cp "$file" "s3://$BACKUP_BUCKET/$key" --only-show-errors)
+      # R2's conditional create protects committed keys against retries and
+      # avoids granting multipart operations to the upload principal.
+      local args=(s3api put-object --bucket "$BACKUP_BUCKET" --key "$key" --body "$file" --if-none-match '*')
       [ -n "${BACKUP_S3_ENDPOINT:-}" ] && args+=(--endpoint-url "$BACKUP_S3_ENDPOINT")
-      aws "${args[@]}" || die "$EXIT_UPLOAD" "upload failed for $key"
+      aws "${args[@]}" >/dev/null 2>&1 || die "$EXIT_UPLOAD" "upload failed for $key"
       ;;
   esac
 }
@@ -249,9 +257,9 @@ store_get() {
       cp "$BACKUP_LOCAL_DIR/$key" "$file" || die "$EXIT_VERIFY" "local store: copy failed"
       ;;
     s3)
-      local args=(s3 cp "s3://$BACKUP_BUCKET/$key" "$file" --only-show-errors)
+      local args=(s3api get-object --bucket "$BACKUP_BUCKET" --key "$key" "$file")
       [ -n "${BACKUP_S3_ENDPOINT:-}" ] && args+=(--endpoint-url "$BACKUP_S3_ENDPOINT")
-      aws "${args[@]}" || die "$EXIT_VERIFY" "download failed for $key"
+      aws "${args[@]}" >/dev/null 2>&1 || die "$EXIT_VERIFY" "download failed for $key"
       ;;
   esac
 }
@@ -279,14 +287,14 @@ store_list() {
       ( cd "$BACKUP_LOCAL_DIR" && find "$prefix" -type f | sed "s#^$prefix/##" | sort )
       ;;
     s3)
-      local args=(s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix "$prefix/")
+      local args=(s3api list-objects-v2 --bucket "$BACKUP_BUCKET" --prefix "$prefix/" --output json)
       [ -n "${BACKUP_S3_ENDPOINT:-}" ] && args+=(--endpoint-url "$BACKUP_S3_ENDPOINT")
-      aws "${args[@]}" | node -e '
+      aws "${args[@]}" 2>/dev/null | node -e '
         let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{
           const prefix=process.argv[1];
           for(const o of (JSON.parse(s).Contents||[]))
             console.log(o.Key.replace(new RegExp("^"+prefix.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"/"),""));
-        });' "$prefix"
+        });' "$prefix" 2>/dev/null
       ;;
   esac
 }

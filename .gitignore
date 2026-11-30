@@ -61,3 +61,4 @@ Thumbs.db
 /.bootstrap-approval/
 qa-owner-recovery-*.txt
 .email-capture/
+audio-browser-artifacts/

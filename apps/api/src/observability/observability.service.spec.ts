@@ -17,9 +17,11 @@ function makeConfig() {
   } as never;
 }
 
+const stubRedis = {} as never;
+
 describe('ObservabilityService (API) failure counter wiring', () => {
   it('records provider failures and exposes them via collectOnce', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
 
     service.recordProviderFailure();
     service.recordProviderFailure();
@@ -34,7 +36,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('records payment failures and exposes them via collectOnce', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
 
     service.recordPaymentFailure();
 
@@ -48,7 +50,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('counter accumulates across multiple records before snapshot', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
 
     service.recordProviderFailure();
     service.recordProviderFailure();
@@ -59,7 +61,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('provider and payment failure counters are independent', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
 
     service.recordProviderFailure();
     service.recordPaymentFailure();

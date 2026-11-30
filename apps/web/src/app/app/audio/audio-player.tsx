@@ -1,0 +1,160 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { browserApiUrl } from '../../../lib/api-target';
+import styles from './audio-library.module.css';
+
+export function formatDuration(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+export function SavedAudioPlayer({
+  organizationId,
+  assetId,
+  name,
+  durationMs,
+}: {
+  organizationId: string;
+  assetId: string;
+  name: string;
+  durationMs?: number | null;
+}): React.JSX.Element {
+  const media = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
+  const src = browserApiUrl(`/organizations/${organizationId}/audio-assets/${assetId}/content`);
+  const total = duration ?? (durationMs == null ? null : durationMs / 1000);
+
+  function fail(): void {
+    setWaiting(false);
+    setPlaying(false);
+    setFailed(true);
+  }
+
+  function toggle(): void {
+    const audio = media.current;
+    if (!audio) return;
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    setWaiting(true);
+    void audio.play().catch((cause: unknown) => {
+      if (
+        media.current === audio &&
+        !(cause instanceof DOMException && cause.name === 'AbortError')
+      )
+        fail();
+    });
+  }
+
+  return (
+    <div className={styles.player}>
+      <div className={styles.transport}>
+        <button
+          type="button"
+          className={styles.play}
+          onClick={toggle}
+          disabled={failed}
+          aria-label={`${playing ? 'Pause' : 'Play'} ${name}`}
+        >
+          <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span>
+        </button>
+        <div className={styles.timeline}>
+          <input
+            type="range"
+            aria-label={`Seek in ${name}`}
+            min={0}
+            max={total ?? 1}
+            step="0.1"
+            value={Math.min(position, total ?? 1)}
+            disabled={duration === null || failed}
+            aria-valuetext={formatDuration(position * 1000)}
+            onChange={(event) => {
+              if (!media.current) return;
+              media.current.currentTime = event.currentTarget.valueAsNumber;
+              setPosition(media.current.currentTime);
+            }}
+          />
+          <span>
+            {formatDuration(position * 1000)} /{' '}
+            {total === null ? '—' : formatDuration(total * 1000)}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="button-secondary"
+          disabled={duration === null || failed}
+          onClick={() => {
+            const audio = media.current;
+            if (!audio) return;
+            audio.currentTime = 0;
+            setPosition(0);
+            if (audio.paused) toggle();
+          }}
+        >
+          Replay
+        </button>
+      </div>
+      <details className={styles.native}>
+        <summary>Browser controls and volume</summary>
+        <audio
+          key={attempt}
+          ref={media}
+          controls
+          preload="none"
+          src={src}
+          aria-label={`Playback for ${name}`}
+          aria-busy={waiting}
+          onPlay={() => setPlaying(true)}
+          onPlaying={() => {
+            setPlaying(true);
+            setWaiting(false);
+          }}
+          onWaiting={() => setWaiting(true)}
+          onCanPlay={() => setWaiting(false)}
+          onPause={() => {
+            setPlaying(false);
+            setWaiting(false);
+          }}
+          onEnded={() => {
+            setPlaying(false);
+            setWaiting(false);
+          }}
+          onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
+          onDurationChange={(event) => {
+            const value = event.currentTarget.duration;
+            setDuration(Number.isFinite(value) && value > 0 ? value : null);
+          }}
+          onError={fail}
+        />
+      </details>
+      {waiting && <p role="status">Loading audio…</p>}
+      {failed && (
+        <div className="notice notice-error" role="alert">
+          <p>
+            Could not play this audio. Reset the player and try again. If your session expired, sign
+            in again.
+          </p>
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={() => {
+              setFailed(false);
+              setPosition(0);
+              setDuration(null);
+              setAttempt((current) => current + 1);
+            }}
+          >
+            Reset player
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

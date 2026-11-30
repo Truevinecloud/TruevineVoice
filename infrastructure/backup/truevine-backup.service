@@ -8,18 +8,26 @@ Type=oneshot
 User=truevine-backup
 Group=truevine-backup
 EnvironmentFile=/etc/truevine/backup.env
-ExecStart=/usr/bin/flock -n /run/lock/truevine-backup.lock /usr/bin/bash /opt/truevine-qa/infrastructure/backup/backup.sh
+Environment=PATH=/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin
+Environment=AWS_CONFIG_FILE=/etc/truevine/backup-aws.conf AWS_PROFILE=truevine-upload
+Environment=AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true
+UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+RuntimeDirectory=truevine-backup
+RuntimeDirectoryMode=0700
+StateDirectory=truevine-backup
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/flock -n /run/truevine-backup/backup.lock /usr/bin/bash /opt/truevine-backup/current/infrastructure/backup/backup.sh
 Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/truevine-backup /run/lock
+ProtectHome=true
+ReadWritePaths=/var/lib/truevine-backup /run/truevine-backup
 StandardOutput=journal
 StandardError=journal
-# A failure leaves a non-zero exit code and status file for monitoring.
-ExecStopPost=/usr/bin/bash -c 'test "${EXIT_STATUS:-0}" -eq 0 || logger -t truevine-backup "backup failed with status ${EXIT_STATUS}"'
 
 [Install]
 WantedBy=multi-user.target

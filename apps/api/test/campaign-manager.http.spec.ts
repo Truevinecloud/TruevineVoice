@@ -8,6 +8,7 @@ import { AuthExceptionFilter } from '../src/auth/auth-exception.filter.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard, PlatformGuard } from '../src/auth/organization.guard.js';
 import { CsrfGuard } from '../src/auth/csrf.guard.js';
+import { AudioService } from '../src/audio/audio.service.js';
 import { CampaignsController } from '../src/campaigns/campaigns.controller.js';
 import { CampaignsService } from '../src/campaigns/campaigns.service.js';
 import { CAMPAIGN_STORE } from '../src/campaigns/tokens.js';
@@ -167,6 +168,7 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
           provide: ContactsService,
           useValue: { countEligibleForCampaign: vi.fn().mockResolvedValue(0) },
         },
+        { provide: AudioService, useValue: { list: vi.fn().mockResolvedValue([]) } },
         { provide: AUTH_STORE, useValue: auth },
         { provide: ORGANIZATION_STORE, useValue: organizations },
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },

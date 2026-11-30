@@ -36,6 +36,7 @@ export * from './call-event-persistence.js';
 export * from './callback-sources.js';
 export * from './callback-receipts.js';
 export * from './provider-error-classification.js';
+export * from './voice-credentials.js';
 export {
   AFRICA_TALKING_CALLBACK_FIELDS,
   CallbackNormalizationError,

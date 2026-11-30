@@ -1,5 +1,9 @@
 # Truevine Voice
 
+The hosted **Audio Library browser regression** workflow runs
+`npm run test:audio:browser` against a disposable customer portal with synthetic
+sessions and audio. It publishes desktop and mobile screenshot artifacts.
+
 ## RBAC-003 backend authorization verification
 
 `npm run test:rbac-003` runs the focused Campaign Manager HTTP and guard
@@ -25,7 +29,11 @@ or starting execution. Campaign schedules are saved preparation data only; no
 outbound calls or provider services are activated. Preflight requires an audio
 asset, at least one eligible audience contact and a schedule 5 minutes to 365
 days ahead. Retry attempts are 1–5 including the initial attempt; delay is 5–1440
-minutes. See [ADR 0023](docs/adr/0023-campaign-draft-preparation.md).
+minutes. Preparation links open the existing Contacts, CSV import, contact-group
+and Audio Library pages scoped to the selected organization. Preflight re-reads
+the tenant's current audio library and consent/suppression state; pricing and
+spend-cap figures remain server-provided estimates and fail closed until approved
+tariffs exist. See [ADR 0023](docs/adr/0023-campaign-draft-preparation.md).
 
 ## W2-02 Increment 2 — Contact groups
 
@@ -718,13 +726,17 @@ hard-pins the vulnerable `1.9.0`.
 
 Not implemented in this step, by design:
 
-- **Product functionality:** Contacts, Campaigns, Wallet, Billing, Voice,
-  SMS, WhatsApp, RBAC, authentication, admin functionality.
-- **Africa's Talking adapter:** will be the first Voice provider, behind the
-  `@truevine/telephony` interface. Not started. The `VoicePort` interface and a
-  deterministic fake adapter exist; the Africa's Talking adapter, the webhook
-  endpoint and callback signature verification are deferred. See
-  [ADR 0017](./docs/adr/0017-provider-neutral-telephony-port-and-call-domain.md).
+- **Product functionality:** Contacts, Campaigns, Wallet, Billing, SMS, WhatsApp
+  and live Voice call dispatch remain outside this change. Platform Owner
+  voice-provider governance is implemented; it does not enable live calls.
+- **Africa's Talking adapter:** the provider-neutral `VoicePort`, a deterministic
+  fake adapter, the Africa's Talking REST call adapter, callback receipt ingestion
+  and encrypted platform credential configuration all exist behind interfaces.
+  Runtime dispatch from stored configuration is opt-in and off by default, and
+  live calls, provider activation and billing remain separately authorized. See
+  [ADR 0017](./docs/adr/0017-provider-neutral-telephony-port-and-call-domain.md),
+  [ADR 0029](./docs/adr/0029-voice-provider-activation-governance.md) and
+  [ADR 0030](./docs/adr/0030-voice-provider-credential-lifecycle.md).
 - **Call persistence and durable idempotency:** the pure `Call` entity and its
   state machine exist in `@truevine/domain`, but no `Call` database model,
   worker dispatch or idempotency-key uniqueness/replay does. Those belong to a
@@ -805,6 +817,7 @@ The deployment uses an isolated pinned runtime under `/opt/truevine-runtime`
 and preserves the legacy checkout for recovery. See the runbook for first cutover.
 
 See [production setup, secrets, routing and rollback](./docs/runbooks/production-deployment.md),
+[approval-gated backup activation](./docs/runbooks/production-backup-activation.md),
 [deployment audit and verification](./docs/runbooks/deployment-audit.md), and
 [ADR 0005](./docs/adr/0005-production-deployment.md).
 

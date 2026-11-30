@@ -58,7 +58,11 @@ export function CampaignBuilder({
   const [retryDelayMinutes, setRetryDelayMinutes] = useState(campaign?.retryDelayMinutes ?? 60);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const base = `/organizations/${encodeURIComponent(organizationId)}/campaigns`;
+  const organizationQuery = encodeURIComponent(organizationId);
+  const audioLibraryHref = `/app/audio?organization=${organizationQuery}`;
+  const contactsHref = `/app/contacts?organization=${organizationQuery}`;
+  const contactGroupsHref = `/app/contact-groups?organization=${organizationQuery}`;
+  const base = `/organizations/${organizationQuery}/campaigns`;
 
   async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -170,6 +174,11 @@ export function CampaignBuilder({
               <span className="campaign-builder__hint" id="campaign-audio-hint">
                 Audio is attached to the draft only. No call is placed.
               </span>
+              <p className="campaign-builder__hint">
+                Record or generate a message in the{' '}
+                <a href={audioLibraryHref}>audio library</a> before returning here. Text to speech
+                fails closed when no provider is configured.
+              </p>
               {assets.length === 0 && (
                 <p className="campaign-builder__empty" role="status">
                   <strong>No audio assets yet</strong>
@@ -191,6 +200,11 @@ export function CampaignBuilder({
               <p>
                 Select one or more contact groups. Eligibility, consent and suppression are checked
                 during preflight, not assumed here.
+              </p>
+              <p className="campaign-builder__hint">
+                Prepare the audience in <a href={contactGroupsHref}>contact groups</a> or{' '}
+                <a href={contactsHref}>CSV contact import</a>. Imported rows do not grant consent;
+                record it in Contacts.
               </p>
             </div>
           </div>

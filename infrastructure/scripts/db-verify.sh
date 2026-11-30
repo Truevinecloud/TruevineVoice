@@ -42,6 +42,7 @@
 #
 set -euo pipefail
 
+readonly HERE=$(cd "$(dirname "$0")" && pwd)
 readonly BACKUP_DIR="${BACKUP_DIR:-/var/backups/truevinevoice}"
 readonly PROD_DB_NAME="truevine_voice"
 readonly PROD_DB_ROLE="truevine"
@@ -256,6 +257,7 @@ SELECT 'R|_prisma_migrations|' || count(*) FROM _prisma_migrations;
 SELECT 'S|server_major|' || current_setting('server_version_num')::int / 10000;
 SELECT 'S|data_directory|' || current_setting('data_directory');
 SQL
+  cat "$HERE/restore-integrity.sql" >> "$STATE_DIR/fingerprint.sql"
 }
 
 # fingerprint <tag> <container> <dbuser>
@@ -271,6 +273,12 @@ fingerprint() {
   if grep -qiE '^[[:space:]]*(ERROR|FATAL)' "$out" "$STATE_DIR/$tag.err" 2>/dev/null; then
     fail "$tag: psql reported a SQL error (refusing to compare errors as results)"
     sed 's/^/        /' "$STATE_DIR/$tag.err" || true
+    return 1
+  fi
+  local integrity_findings
+  integrity_findings=$(awk -F'|' '($1 == "TI" || $1 == "X") && ($NF + 0) > 0 { print $2 "=" $NF }' "$out")
+  if [ -n "$integrity_findings" ]; then
+    fail "$tag: integrity checks failed (${integrity_findings})"
     return 1
   fi
   pass "$tag: $(wc -l < "$out" | tr -d ' ') fingerprint lines captured"
@@ -397,7 +405,6 @@ restore_into() {
   # out of this script and out of the shell history.
   docker exec "$cname" pg_restore -U postgres -d "$PROD_DB_NAME" \
     --no-owner --no-privileges /tmp/verify.dump || return 1
-  pass "pg_restore completed with no errors"
 }
 
 # ---------------------------------------------------------------- subcommands
@@ -477,7 +484,7 @@ cmd_verify_restore() {
   capture_production_identity
   validate_restore_assumptions "$backup"
 
-  local stamp vol cname expected
+  local stamp vol cname expected restore_start restore_end restore_seconds
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   vol="truevine-verify-restore-${stamp}"
   cname="truevine-verify-restore-${stamp}"
@@ -488,7 +495,12 @@ cmd_verify_restore() {
   info "network none, publishedPorts 0, label ${LABEL_KEY}=${RUN_ID}"
   start_pg "$cname" "$vol" || exit 1
   expected=$ARCHIVE_TABLES
+  restore_start=$(date +%s)
   restore_into "$cname" "$backup" || exit 1
+  restore_end=$(date +%s)
+  restore_seconds=$((restore_end - restore_start))
+  pass "pg_restore completed with no errors in ${restore_seconds}s"
+  info "restore duration: ${restore_seconds}s"
   assert_restored_schema "$cname" "$expected" || exit 1
   fingerprint restored "$cname" postgres || exit 1
   say "result"
@@ -509,7 +521,7 @@ cmd_verify_volume() {
   capture_production_identity
   validate_restore_assumptions "$backup"
 
-  local stamp vol name_a name_b expected
+  local stamp vol name_a name_b expected restore_start restore_end restore_seconds
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   vol="truevine-verify-pg-${stamp}"
   name_a="truevine-verify-pg-a-${stamp}"
@@ -521,7 +533,12 @@ cmd_verify_volume() {
   start_pg "$name_a" "$vol" || exit 1
   local id_a; id_a=$(docker inspect --format '{{.Id}}' "$name_a")
   expected=$ARCHIVE_TABLES
+  restore_start=$(date +%s)
   restore_into "$name_a" "$backup" || exit 1
+  restore_end=$(date +%s)
+  restore_seconds=$((restore_end - restore_start))
+  pass "pg_restore completed with no errors in ${restore_seconds}s"
+  info "restore duration: ${restore_seconds}s"
   assert_restored_schema "$name_a" "$expected" || exit 1
   fingerprint before "$name_a" postgres || exit 1
 

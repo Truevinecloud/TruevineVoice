@@ -13,6 +13,7 @@
 
 import { Module } from '@nestjs/common';
 
+import { AudioModule } from '../audio/audio.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 import { ContactsModule } from '../contacts/contacts.module.js';
@@ -27,7 +28,7 @@ import { CAMPAIGN_STORE } from './tokens.js';
   // global provider being registered before this module is initialised is an
   // ordering assumption, and it fails in a testing module that overrides the
   // client. Declaring the import states the dependency instead of implying it.
-  imports: [AuthModule, InfrastructureModule, ContactsModule],
+  imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule],
   controllers: [CampaignsController],
   providers: [CampaignsService, { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore }],
   exports: [CampaignsService],

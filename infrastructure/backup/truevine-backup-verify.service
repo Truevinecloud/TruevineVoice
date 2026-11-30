@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify a recent Truevine Voice recovery point on the recovery host
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=truevine-recovery
+Group=truevine-recovery
+EnvironmentFile=/etc/truevine/recovery.env
+Environment=PATH=/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin
+Environment=BACKUP_VERIFY_MAX_AGE_HOURS=48 AWS_EC2_METADATA_DISABLED=true
+ExecStart=/usr/bin/bash /opt/truevine-backup/current/infrastructure/backup/restore.sh --latest
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict

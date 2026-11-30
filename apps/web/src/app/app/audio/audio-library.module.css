@@ -1,0 +1,217 @@
+@media (max-width: 760px) {
+  /* Restore the shell's mobile top padding where its legacy shorthand resets it. */
+  :global(.app-main):has(.page) {
+    padding-block-start: 5.25rem;
+  }
+}
+
+.library {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.createGrid {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.card {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card :global(.card-section__header) {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.actions,
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.actions button,
+.dropZone button,
+.transport button,
+.search input {
+  min-height: 44px;
+}
+
+.library :is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 3px;
+}
+
+.micIcon {
+  display: inline-block;
+  position: relative;
+  width: 0.52rem;
+  height: 0.8rem;
+  margin: 0 0.5rem 0.1rem 0.15rem;
+  vertical-align: middle;
+  border: 2px solid currentColor;
+  border-radius: 0.5rem;
+}
+
+.micIcon::after {
+  position: absolute;
+  inset: 0.18rem -0.28rem -0.3rem;
+  border: 1px solid currentColor;
+  border-top: 0;
+  border-radius: 0 0 0.65rem 0.65rem;
+  content: '';
+}
+
+.dropZone {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 1.2rem 0.8rem;
+  border: 1px dashed #8baa9b;
+  border-radius: 0.75rem;
+  background: #f5faf7;
+  text-align: center;
+}
+
+.uploadIcon {
+  display: grid;
+  width: 2.5rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 0.6rem;
+  background: #e3f1e9;
+  color: #195d41;
+  font-size: 1.3rem;
+}
+
+.recording,
+.preview {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.85rem;
+  padding: 0.8rem;
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  background: #fff6f4;
+  color: #853830;
+}
+
+.recording meter {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.library audio {
+  width: 100%;
+  min-width: 0;
+}
+
+.assets {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.asset {
+  display: grid;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: clamp(0.7rem, 2vw, 1rem);
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.75rem;
+}
+
+.assetDetails,
+.player,
+.timeline,
+.search {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.metadata,
+.native,
+.timeline span,
+.search {
+  color: var(--app-muted, #54645b);
+  font-size: 0.875rem;
+}
+
+.metadata span:first-child {
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.35rem;
+  background: #eef5f0;
+  color: #24583f;
+}
+
+.transport {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.transport button {
+  padding-inline: 0.55rem;
+}
+
+.play {
+  min-width: 44px;
+  border-radius: 0.65rem;
+}
+
+.timeline {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.timeline input {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  margin: 0;
+  padding: 0;
+  accent-color: #176746;
+  cursor: pointer;
+}
+
+.native summary {
+  display: list-item;
+  align-content: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+@media (min-width: 700px) {
+  .createGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1100px) {
+  .asset {
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.85fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library :is(button, input, summary) {
+    transition: none;
+  }
+}

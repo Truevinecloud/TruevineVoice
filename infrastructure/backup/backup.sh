@@ -11,7 +11,7 @@
 # migrates, stops or modifies anything.
 #
 # Required environment:
-#   BACKUP_KEYFILE   path to an age identity file (mode 600)
+#   BACKUP_RECIPIENT_FILE path to a file containing one public age recipient
 #   BACKUP_STORE     s3 | local
 #   BACKUP_BUCKET    bucket name                     (BACKUP_STORE=s3)
 #   BACKUP_LOCAL_DIR directory simulating the bucket (BACKUP_STORE=local)
@@ -23,9 +23,7 @@
 #                         Monitoring reads this after the run. Without it the
 #                         status goes to the staging directory, which is deleted
 #                         on exit and is useful for debugging only.
-#   BACKUP_WORK_DIR       staging directory (a mktemp dir by default). A
-#                         directory created here is removed on exit; one you
-#                         supply yourself is left alone.
+#   BACKUP_WORK_DIR       parent directory for private staging, defaults to TMPDIR.
 #   BACKUP_PG_MODE        postgres access mode: docker (default) or host
 #   BACKUP_PG_HOST        PostgreSQL host when BACKUP_PG_MODE=host
 #   BACKUP_PG_PORT        PostgreSQL port when BACKUP_PG_MODE=host
@@ -58,26 +56,42 @@ main() {
   PG_ROLE="${BACKUP_PG_ROLE:-truevine}"
   PG_CONTAINER="${BACKUP_PG_CONTAINER:-truevine-postgres}"
   TIMESTAMP=$(date -u +%Y%m%dT%H%M%SZ)
+  export BACKUP_UPLOAD_TIMESTAMP="$TIMESTAMP"
 
   umask 077
+  trap on_exit EXIT
   log "backup run starting"
   validate_config
   case "$PG_MODE" in
     docker|host) : ;;
     *) die "$EXIT_PRECONDITION" "BACKUP_PG_MODE must be 'docker' or 'host' (got '$PG_MODE')" ;;
   esac
+  if [ "$BACKUP_STORE" = s3 ] && [ "$PG_MODE" != host ]; then
+    die "$EXIT_PRECONDITION" "off-site backup requires native PostgreSQL host mode"
+  fi
   # A single EXIT handler: bash keeps only the last trap set for a signal, so
   # staging cleanup and failure reporting have to live in one function.
-  trap on_exit EXIT
   log "store=$BACKUP_STORE recipient=$(redact "$BACKUP_RECIPIENT")"
 
   # ------------------------------------------------------------ 1. dump
   local dump="$BACKUP_WORK_DIR/$TIMESTAMP.dump"
+  local server_version=unknown dump_version=unknown
   if [ "$PG_MODE" = "host" ]; then
     log "creating pg_dump of $PG_DB on host $PG_HOST:$PG_PORT"
-    require_cmd pg_dump
-    if ! PGPASSWORD="${BACKUP_PG_PASSWORD:-}" pg_dump \
-          -h "$PG_HOST" -p "$PG_PORT" -U "$PG_ROLE" -d "$PG_DB" -Fc > "$dump"; then
+    local pg_bin="${BACKUP_PG_BIN_DIR:+$BACKUP_PG_BIN_DIR/}"
+    local connection=(-h "$PG_HOST" -p "$PG_PORT" -U "$PG_ROLE" -d "$PG_DB" -w)
+    require_cmd "${pg_bin}pg_dump" "${pg_bin}psql"
+    server_version=$(PGPASSWORD="${BACKUP_PG_PASSWORD:-}" "${pg_bin}psql" "${connection[@]}" -XAtc 'SHOW server_version_num' 2>/dev/null) \
+      || die "$EXIT_DUMP" "could not record PostgreSQL server version"
+    [[ "$server_version" =~ ^[0-9]+$ ]] || die "$EXIT_DUMP" "invalid PostgreSQL server version"
+    dump_version=$("${pg_bin}pg_dump" --version)
+    if [ "$BACKUP_STORE" = s3 ]; then
+      [[ "$server_version" =~ ^18[0-9]{4}$ && "$dump_version" =~ ^pg_dump\ \(PostgreSQL\)\ 18\. ]] \
+        || die "$EXIT_DUMP" "off-site backup requires a PostgreSQL 18 server and dump client"
+    fi
+    log "PostgreSQL server_version_num=$server_version dump client=$dump_version"
+    if ! PGPASSWORD="${BACKUP_PG_PASSWORD:-}" "${pg_bin}pg_dump" \
+          "${connection[@]}" -Fc > "$dump" 2>/dev/null; then
       rm -f "$dump"
       die "$EXIT_DUMP" "pg_dump failed; no partial file left behind"
     fi
@@ -118,16 +132,22 @@ main() {
   # actually uploaded. Without that hash a restore has nothing to check the
   # downloaded object against, and "verification" degenerates into comparing a
   # file to itself.
+  local config_key="$CONFIG_PREFIX/config-$TIMESTAMP.tar.gz.age"
+  local config_cipher_sha=""
+  capture_configuration "$config_key"
   local manifest="$BACKUP_WORK_DIR/$TIMESTAMP.manifest.json"
   cat > "$manifest" <<JSON
 {
   "timestamp": "$TIMESTAMP",
   "database": "$PG_DB",
   "source": "$([ "$PG_MODE" = "host" ] && printf 'host:%s:%s' "$PG_HOST" "$PG_PORT" || printf 'docker:%s' "$PG_CONTAINER")",
+  "server_version_num": "$server_version",
+  "dump_client_version": "$dump_version",
   "dump_bytes": $dump_size,
   "dump_sha256": "$dump_sha",
   "cipher_bytes": $cipher_size,
   "cipher_sha256": "$cipher_sha",
+  "config_cipher_sha256": "$config_cipher_sha",
   "format": "PGDMP",
   "encrypted": true,
   "cipher": "age/ChaCha20-Poly1305",
@@ -137,10 +157,15 @@ JSON
 
   # ------------------------------------------------------------ 4. upload
   local dump_key="$KEY_PREFIX/$TIMESTAMP.dump.age"
-  local manifest_key="$KEY_PREFIX/$TIMESTAMP.manifest.json"
+  local manifest_upload="$manifest"
+  if [ "$BACKUP_STORE" = s3 ]; then
+    manifest_upload="$manifest.age"
+    encrypt_stream "$manifest_upload" < "$manifest"
+    rm -f "$manifest"
+  fi
+  local manifest_key="$KEY_PREFIX/$(basename "$manifest_upload")"
   log "uploading ciphertext and manifest"
   store_put "$cipher" "$dump_key"
-  store_put "$manifest" "$manifest_key"
   # Prove the upload is readable and intact before declaring success. A backup
   # that uploaded truncated is not a backup. The comparison is against the
   # ciphertext we just produced, not against the copy we downloaded.
@@ -150,8 +175,13 @@ JSON
   verify_sha256 "$roundtrip" "$cipher_sha"
   rm -f "$roundtrip"
 
-  # ------------------------------------------------------------ 5. config
-  capture_configuration
+  # The manifest is the last object written and marks the point committed.
+  local manifest_sha
+  manifest_sha=$(sha256_of "$manifest_upload")
+  store_put "$manifest_upload" "$manifest_key"
+  store_get "$manifest_key" "$roundtrip"
+  verify_sha256 "$roundtrip" "$manifest_sha"
+  rm -f "$roundtrip"
 
   # ------------------------------------------------------------ 6. status
   write_status "$TIMESTAMP" "$dump_size" "$cipher_size" "$dump_sha" ok
@@ -164,6 +194,7 @@ JSON
 # those hold credentials or are large and regenerable. The secret gate is the
 # backstop in case a "safe" file stops being safe.
 capture_configuration() {
+  local key=$1
   local src="${BACKUP_CONFIG_SOURCE:-$APP_ROOT}"
   local bundle="$BACKUP_WORK_DIR/config"
   rm -rf "$bundle"; mkdir -p "$bundle"
@@ -183,7 +214,7 @@ capture_configuration() {
   #   *.test.sh         test fixtures deliberately contain credential-shaped
   #                     strings, which the gate would then correctly reject
   local rel
-  for rel in deployment.json; do
+  for rel in deployment.json host-recovery.json; do
     [ -f "$src/$rel" ] || continue
     mkdir -p "$bundle/$(dirname "$rel")"
     cp "$src/$rel" "$bundle/$rel"
@@ -205,7 +236,15 @@ capture_configuration() {
   #
   # Emitted as structured JSON objects rather than pipe-joined strings, so the
   # archive is actually usable when rebuilding a host from scratch.
-  if command -v docker >/dev/null 2>&1; then
+  if [ "$PG_MODE" = host ]; then
+    [ -f "$bundle/deployment.json" ] && [ -f "$bundle/host-recovery.json" ] \
+      || die "$EXIT_PRECONDITION" "reviewed deployment and host recovery configuration are required"
+    node -e '
+      const fs = require("node:fs");
+      for (const file of process.argv.slice(1)) JSON.parse(fs.readFileSync(file, "utf8"));
+    ' "$bundle/deployment.json" "$bundle/host-recovery.json" 2>/dev/null \
+      || die "$EXIT_PRECONDITION" "reviewed host configuration is invalid JSON"
+  elif command -v docker >/dev/null 2>&1; then
     {
       echo "{"
       echo -n '  "captured_at": "'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'",'
@@ -267,17 +306,20 @@ capture_configuration() {
   # silently shipped off-box under encryption.
   assert_no_secrets "$bundle"
 
-  local stamp archive cipher
-  stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  archive="$BACKUP_WORK_DIR/config-$stamp.tar.gz"
-  cipher="$BACKUP_WORK_DIR/config-$stamp.tar.gz.age"
+  local archive="$BACKUP_WORK_DIR/config-$TIMESTAMP.tar.gz"
+  local cipher="$archive.age"
   tar -czf "$archive" -C "$bundle" .
 
   # Same rule as the database dump: encrypt on this host before any egress.
   encrypt_stream "$cipher" < "$archive"
   rm -f "$archive"
 
-  store_put "$cipher" "$CONFIG_PREFIX/$(basename "$cipher")"
+  store_put "$cipher" "$key"
+  local roundtrip="$BACKUP_WORK_DIR/config-roundtrip.age"
+  config_cipher_sha=$(sha256_of "$cipher")
+  store_get "$key" "$roundtrip"
+  verify_sha256 "$roundtrip" "$config_cipher_sha"
+  rm -f "$roundtrip"
   log "configuration and metadata uploaded encrypted ($(stat -c %s "$cipher") bytes)"
   rm -rf "$bundle" "$cipher"
 }
@@ -292,7 +334,9 @@ capture_configuration() {
 write_status() {
   local ts=$1 dump_bytes=$2 cipher_bytes=$3 sha=$4 state=$5 exit_code=${6:-0}
   local target="${BACKUP_STATUS_FILE:-$BACKUP_WORK_DIR/status.json}"
-  cat > "$target" <<JSON
+  local staged
+  staged=$(mktemp "${target}.XXXXXX") || return 1
+  if ! cat > "$staged" <<JSON
 {
   "timestamp": "$ts",
   "state": "$state",
@@ -303,7 +347,11 @@ write_status() {
   "store": "$BACKUP_STORE"
 }
 JSON
-  [ -n "${BACKUP_STATUS_FILE:-}" ] && chmod 600 "$target" 2>/dev/null || true
+  then
+    rm -f -- "$staged"
+    return 1
+  fi
+  mv -fT -- "$staged" "$target" || { rm -f -- "$staged"; return 1; }
   log "status recorded: $ts $state -> $target"
 }
 

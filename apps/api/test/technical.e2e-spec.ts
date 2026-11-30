@@ -151,14 +151,23 @@ describe('RBAC-010 technical diagnostics over real PostgreSQL and HTTP', () => {
     expect(me.body).toEqual({ platformRole: 'TECHNICAL_ADMIN' });
   });
 
-  it('reports application health with honestly-unavailable subsystems', async () => {
+  it('reports application health with stored-fact provider readiness', async () => {
     const technical = await signIn(EMAIL_TECHNICAL);
 
     const overview = await technical.get('/platform/technical/overview');
     expect(overview.status).toBe(200);
     expect(overview.body.application).toMatchObject({ service: 'truevine-voice-api' });
     expect(overview.body.application.dependencies).toHaveProperty('postgres');
-    expect(overview.body.subsystems.voiceProvider.status).toBe('not_integrated');
+    expect(overview.body.subsystems.voiceProvider).toMatchObject({
+      status: 'not_ready',
+      configured: false,
+      enabled: false,
+      ready: false,
+    });
+    expect(overview.body.subsystems.voiceProvider.reasons).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'NOT_CONFIGURED' })]),
+    );
+    expect(overview.body.subsystems.voiceProvider.detail).toMatch(/no live provider call/i);
     expect(overview.body.subsystems.queues.status).toBe('not_integrated');
     expect(overview.body.subsystems.logStorage.status).toBe('not_configured');
     expect(overview.body.notAvailable).toContain('log_storage');
@@ -169,14 +178,21 @@ describe('RBAC-010 technical diagnostics over real PostgreSQL and HTTP', () => {
     expect(audit).toMatchObject({ outcome: 'SUCCESS' });
   });
 
-  it('names the voice provider as declared but not integrated', async () => {
+  it('reports provider readiness without claiming live availability', async () => {
     const technical = await signIn(EMAIL_TECHNICAL);
 
     const providers = await technical.get('/platform/technical/providers');
     expect(providers.status).toBe(200);
     expect(providers.body.providers).toEqual([
-      expect.objectContaining({ name: 'africas_talking_voice', status: 'not_integrated' }),
+      expect.objectContaining({
+        name: 'africas_talking_voice',
+        status: 'not_ready',
+        environments: expect.arrayContaining([
+          expect.objectContaining({ environment: 'SANDBOX', ready: false }),
+        ]),
+      }),
     ]);
+    expect(providers.body.providers[0].detail).toMatch(/no live provider call/i);
   });
 
   it('reports no queues and no failed jobs rather than inventing work', async () => {

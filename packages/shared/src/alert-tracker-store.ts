@@ -10,6 +10,23 @@ import type { AlertRuleTracker } from './alert.js';
 import type { AlertSeverity } from './metrics.js';
 import type { Redis } from 'ioredis';
 
+/** Minimal Redis hash surface needed for alert tracker persistence. */
+export interface AlertTrackerRedisClient {
+  hgetall(key: string): Promise<Record<string, string>>;
+  del(key: string): Promise<number>;
+  keys(pattern: string): Promise<string[]>;
+  pipeline(): AlertTrackerRedisPipeline;
+  set(key: string, value: string, mode?: string, duration?: number, flag?: string): Promise<string | null>;
+  eval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown>;
+}
+
+/** Minimal Redis pipeline surface needed for alert tracker writes. */
+export interface AlertTrackerRedisPipeline {
+  hset(key: string, value: Record<string, string>): unknown;
+  expire(key: string, seconds: number): unknown;
+  exec(): Promise<unknown>;
+}
+
 /** Redis key prefix for alert trackers. */
 const ALERT_TRACKER_PREFIX = 'alert:tracker:';
 
@@ -106,21 +123,19 @@ export class InMemoryAlertTrackerStore implements AlertTrackerStore {
  */
 export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly redis: Redis;
-  /** Redis key prefix for alert trackers. */
   private readonly prefix: string;
   /** Default TTL for alert tracker keys (7 days). */
   private readonly ttlSeconds: number;
   /** Redis key prefix for notification claims. */
   private readonly claimPrefix: string;
   private readonly logger = {
-    warn: (msg: string) => console.warn(`[RedisAlertTrackerStore] ${msg}`),
-    error: (msg: string) => console.error(`[RedisAlertTrackerStore] ${msg}`),
+    warn: (msg: string) => console.warn([RedisAlertTrackerStore] ),
+    error: (msg: string) => console.error([RedisAlertTrackerStore] ),
   };
 
   constructor(
     redis: Redis,
     options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
-  ) {
     this.redis = redis;
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
@@ -170,6 +185,21 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
     return `${this.prefix}${ruleName}`;
   }
 
+  private logFailure(outcome: string, error: unknown): void {
+    const entry = buildLogEntry(
+      'truevine-voice-observability',
+      'warn',
+      'Alert tracker operation failed; continuing with local state',
+      generateCorrelationId(),
+      {
+        event: 'alert_tracker',
+        outcome,
+        reason: error instanceof Error ? error.name : 'unknown_error',
+      },
+    );
+    process.stdout.write(`${serializeLogEntry(entry)}\n`);
+  }
+
   async get(ruleName: string): Promise<AlertRuleTracker | undefined> {
     try {
       const data = await this.redis.hgetall(this.key(ruleName));
@@ -183,7 +213,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       }
       return this.deserializeTracker(data);
     } catch (error) {
-      this.logger.warn(`Failed to get tracker for ${ruleName}: ${error}`);
+      this.logFailure('read_failed', error);
       return undefined;
     }
   }
@@ -202,7 +232,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         String(this.ttlSeconds),
       );
     } catch (error) {
-      this.logger.warn(`Failed to set tracker for ${ruleName}: ${error}`);
+      this.logFailure('write_failed', error);
     }
   }
 
@@ -210,7 +240,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
     try {
       await this.redis.del(this.key(ruleName));
     } catch (error) {
-      this.logger.warn(`Failed to delete tracker for ${ruleName}: ${error}`);
+      this.logFailure('delete_failed', error);
     }
   }
 
@@ -234,7 +264,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         }
       }
     } catch (error) {
-      this.logger.warn(`Failed to get all trackers: ${error}`);
+      this.logFailure('read_all_failed', error);
     }
     return trackers;
   }
@@ -257,7 +287,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
 
   private deserializeTracker(data: Record<string, string>): AlertRuleTracker {
     return {
-      name: data.name,
+      name: data.name ?? '',
       consecutiveBreaches: Number(data.consecutiveBreaches) || 0,
       breachStartTime: data.breachStartTime ? Number(data.breachStartTime) : undefined,
       lastNotificationTime: data.lastNotificationTime ? Number(data.lastNotificationTime) : undefined,
@@ -275,7 +305,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  * Otherwise returns an InMemoryAlertTrackerStore.
  */
 export function createAlertTrackerStore(
-  redis: Redis | undefined,
+  redis: AlertTrackerRedisClient | undefined,
   options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
@@ -287,3 +317,4 @@ export function createAlertTrackerStore(
   }
   return new InMemoryAlertTrackerStore();
 }
+

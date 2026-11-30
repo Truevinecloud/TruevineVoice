@@ -142,6 +142,9 @@ export class AudioService {
       requestFingerprint,
     });
     if (operation.state === 'COMPLETED') return this.toView(operation.asset);
+    // A durable failed TTS operation must not call the paid provider again. The
+    // same key replays the recorded failure; a separate request needs a new key.
+    if (operation.state === 'FAILED') throw audioProviderUnavailable();
     if (operation.state !== 'STARTED') throw this.operationError(operation.state);
 
     let result: Awaited<ReturnType<TextToSpeechProvider['synthesize']>>;

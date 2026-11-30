@@ -5,13 +5,7 @@
  * and notification destinations without code changes.
  */
 
-import type { AlertRule, AlertSeverity } from './metrics.js';
-
-/** Parses a comma-separated string of numbers. */
-function parseNumberList(value: string | undefined): number[] {
-  if (!value) return [];
-  return value.split(',').map((v) => Number(v.trim())).filter((n) => Number.isFinite(n));
-}
+import type { AlertRule } from './metrics.js';
 
 /** Parses a threshold string like "warning=80,critical=90". */
 function parseThresholds(value: string | undefined): { warning?: number; critical?: number } {
@@ -38,11 +32,6 @@ function getBoolean(key: string, defaultValue: boolean): boolean {
   const value = process.env[key];
   if (value === undefined) return defaultValue;
   return value.toLowerCase() === 'true' || value === '1';
-}
-
-/** Gets a string from environment with a default. */
-function getString(key: string, defaultValue: string): string {
-  return process.env[key] ?? defaultValue;
 }
 
 /** Observability configuration loaded from environment. */
@@ -148,11 +137,6 @@ export function loadObservabilityConfig(): ObservabilityEnvConfig {
     'OBSERVABILITY_ALERT_QUEUE_RETRY_RATE_HIGH': 'queue_retry_rate_high',
     'OBSERVABILITY_ALERT_QUEUE_TOTAL_RETRIES_HIGH': 'queue_total_retries_high',
   };
-
-  // Default rules as a map for easy lookup
-  const defaultRulesMap = new Map<string, AlertRule>();
-  // We'll import DEFAULT_ALERT_RULES from metrics.ts when needed
-  // For now, build custom rules from env
 
   for (const [envKey, ruleName] of Object.entries(thresholdEnvMap)) {
     const envValue = process.env[envKey];

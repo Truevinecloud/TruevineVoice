@@ -112,6 +112,8 @@ const FORWARDED_REQUEST_HEADERS = [
   'idempotency-key',
   'accept',
   'accept-language',
+  'range',
+  'if-range',
 ] as const;
 
 /** Response headers passed back, so the API can set its cookies. */
@@ -217,13 +219,20 @@ export async function buildUpstreamResponse(upstream: Response): Promise<NextRes
 
   // Never cache an authenticated response.
   responseHeaders.set('cache-control', 'no-store');
+  for (const name of ['accept-ranges', 'content-range']) {
+    const value = upstream.headers.get(name);
+    if (value !== null) responseHeaders.set(name, value);
+  }
 
   // 204 and 304 must be constructed with a null body. Passing even an empty
   // string throws `Invalid response status code 204`, which surfaces as a 500
   // from the proxy for every sign-out, terms acceptance, member removal and
   // invitation revocation - the whole write side of the application.
-  const bodiless = upstream.status === 204 || upstream.status === 304;
-  const payload = bodiless ? null : await upstream.text();
+  const bodiless = [204, 205, 304].includes(upstream.status);
+  const payload = bodiless ? null : await upstream.arrayBuffer();
+  if (payload && upstream.headers.get('content-type')?.startsWith('audio/')) {
+    responseHeaders.set('content-length', String(payload.byteLength));
+  }
 
   return new NextResponse(payload, {
     status: upstream.status,

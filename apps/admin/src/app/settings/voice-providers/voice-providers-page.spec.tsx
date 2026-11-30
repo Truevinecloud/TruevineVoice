@@ -15,6 +15,34 @@ const mockApi = vi.mocked(api);
 let root: Root;
 let host: HTMLDivElement;
 
+const BASE = '/platform/voice-providers';
+
+const sandboxReadiness = {
+  ready: false,
+  configured: false,
+  keyDecryptable: false,
+  verified: false,
+  verificationTimePresent: false,
+  voiceNumberValid: false,
+  enabled: false,
+  productionAuthorized: true,
+  emergencyStop: false,
+  reasons: [{ code: 'NOT_CONFIGURED', message: 'Save the provider configuration first.' }],
+};
+
+const productionReadiness = {
+  ready: true,
+  configured: true,
+  keyDecryptable: true,
+  verified: true,
+  verificationTimePresent: true,
+  voiceNumberValid: true,
+  enabled: false,
+  productionAuthorized: true,
+  emergencyStop: false,
+  reasons: [],
+};
+
 const configurations = [
   {
     environment: 'SANDBOX',
@@ -24,6 +52,9 @@ const configurations = [
     keyPresent: false,
     checkedAt: null,
     checkResult: null,
+    version: 0,
+    voiceReady: false,
+    readiness: sandboxReadiness,
   },
   {
     environment: 'PRODUCTION',
@@ -33,8 +64,56 @@ const configurations = [
     keyPresent: true,
     checkedAt: '2026-11-29T06:00:00.000Z',
     checkResult: 'verified',
+    version: 4,
+    voiceReady: true,
+    readiness: productionReadiness,
   },
 ] as const;
+
+const historyEvent = {
+  occurredAt: '2026-11-29T06:00:00.000Z',
+  actorUserId: '00000000-0000-4000-8000-000000000001',
+  action: 'platform.voice_provider.credentials_rotated',
+  outcome: 'SUCCESS',
+  metadata: {
+    environment: 'PRODUCTION',
+    credentialsReplaced: true,
+    keyFingerprint: 'abcd1234',
+    reason: 'credential_rotation',
+    apiKey: 'must-not-render',
+    ciphertext: 'ciphertext-must-not-render',
+  },
+};
+
+function responseFor(path: string, enabledProduction: boolean): unknown {
+  if (path === BASE) {
+    return enabledProduction
+      ? configurations.map((item) => item.environment === 'PRODUCTION'
+        ? { ...item, enabled: true, voiceReady: true, readiness: { ...productionReadiness, enabled: true } }
+        : item)
+      : configurations;
+  }
+  if (path.endsWith('/readiness')) {
+    return path.includes('PRODUCTION')
+      ? { ...productionReadiness, enabled: enabledProduction }
+      : sandboxReadiness;
+  }
+  if (path.endsWith('/history')) return path.includes('PRODUCTION') ? [historyEvent] : [];
+  if (path.endsWith('/activation')) {
+    return {
+      ...configurations[1],
+      enabled: path.includes('activation'),
+      readiness: { ...productionReadiness, enabled: true },
+    };
+  }
+  return { ...configurations[1] };
+}
+
+function installApi(options: { enabledProduction?: boolean } = {}) {
+  const enabledProduction = options.enabledProduction ?? false;
+  mockApi.mockImplementation(((path: string) =>
+    Promise.resolve(responseFor(path, enabledProduction)) as never));
+}
 
 async function mount() {
   host = document.createElement('div');
@@ -43,10 +122,18 @@ async function mount() {
   await act(async () => root.render(<VoiceProvidersPage />));
 }
 
+/** React tracks `value`; use the native setter so controlled inputs see changes. */
+function setNativeValue(element: HTMLInputElement | HTMLSelectElement, value: string) {
+  const prototype = element instanceof HTMLSelectElement
+    ? HTMLSelectElement.prototype
+    : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value);
+}
+
 async function chooseProduction() {
   const select = host.querySelector('select')!;
   await act(async () => {
-    select.value = 'PRODUCTION';
+    setNativeValue(select, 'PRODUCTION');
     select.dispatchEvent(new Event('change', { bubbles: true }));
   });
 }
@@ -59,13 +146,30 @@ function button(label: string): HTMLButtonElement {
   return found;
 }
 
+async function setValue(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    setNativeValue(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+async function submit(form: HTMLFormElement) {
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+}
+
+function initFor(path: string): RequestInit | undefined {
+  return mockApi.mock.calls.filter(([actual]) => actual === path).at(-1)?.[1];
+}
+
 afterEach(() => {
   if (root) act(() => root.unmount());
   host?.remove();
   vi.resetAllMocks();
 });
 
-describe('Voice Providers page', () => {
+describe('Voice Providers page governance', () => {
   it('shows an accessible loading state before the configuration is available', async () => {
     mockApi.mockImplementation(() => new Promise(() => {}));
     await mount();
@@ -74,31 +178,33 @@ describe('Voice Providers page', () => {
       'Loading voice provider configuration',
     );
     expect(host.textContent).toContain('Settings');
-    expect(host.textContent).toContain('Configure and manage your platform voice integrations.');
+    expect(host.textContent).toContain('Platform Owner access to voice-provider');
   });
 
-  it('presents an unconfigured provider with unavailable actions explained', async () => {
-    mockApi.mockResolvedValue(configurations);
+  it('shows readiness reasons and sanitized history with no stale unavailable copy', async () => {
+    installApi();
     await mount();
 
     expect(host.querySelector('[aria-label="Breadcrumb"]')).not.toBeNull();
     expect(host.textContent).toContain('Not configured');
     expect(host.textContent).toContain('Untested');
+    expect(host.textContent).toContain('NOT_CONFIGURED');
+    expect(host.textContent).toContain('No provider changes have been recorded.');
     expect(host.textContent).toContain('Callback and event URLs');
-    expect(host.textContent).toContain('HTTPS callback handling is not available in this release.');
+    expect(host.textContent).not.toContain('withheld in this release');
+    expect(host.textContent).not.toContain('unavailable in this release');
     expect(host.textContent).toContain('encrypted at rest with AES-256-GCM');
     expect(button('Save Configuration').disabled).toBe(false);
     expect(button('Test Connection').disabled).toBe(true);
     expect(button('Activate Provider').disabled).toBe(true);
     expect(host.textContent).toContain('Save an API key before testing the connection.');
-    expect(host.textContent).toContain('Provider activation is withheld in this release');
 
     await act(async () => button('Activate Provider').click());
     expect(mockApi.mock.calls.some(([path]) => String(path).includes('/activation'))).toBe(false);
   });
 
-  it('shows configured values without exposing the saved API key and keeps activation blocked', async () => {
-    mockApi.mockResolvedValue(configurations);
+  it('shows configured values, connection status and sanitized history without the saved key', async () => {
+    installApi();
     await mount();
     await chooseProduction();
 
@@ -106,63 +212,152 @@ describe('Voice Providers page', () => {
     expect(host.textContent).toContain('Configured, disabled');
     expect(host.textContent).toContain('prod-user');
     expect(host.textContent).toContain('+256700000000');
+    expect(host.textContent).toContain('Connection status');
     expect(host.textContent).toContain('Successfully verified');
     expect(host.textContent).toContain('Last verification');
     expect(host.textContent).toContain('Replace API key');
+    expect(host.textContent).toContain('Ready');
+    expect(host.textContent).toContain('All recorded activation conditions are satisfied.');
+    expect(host.textContent).toContain('platform.voice_provider.credentials_rotated');
+    expect(host.textContent).toContain('abcd1234');
+    expect(host.textContent).not.toContain('must-not-render');
+    expect(host.textContent).not.toContain('ciphertext-must-not-render');
     expect((host.querySelector('#vp-api-key') as HTMLInputElement).value).toBe('');
     expect((host.querySelector('#vp-api-key') as HTMLInputElement).type).toBe('password');
     expect(button('Test Connection').disabled).toBe(false);
-    expect(button('Activate Provider').disabled).toBe(true);
-
-    await act(async () => button('Activate Provider').click());
-    expect(mockApi.mock.calls.some(([path]) => String(path).endsWith('/activation'))).toBe(false);
+    expect(button('Activate Provider').disabled).toBe(false);
   });
 
-  it('clears the API key field after saving the selected environment', async () => {
-    mockApi
-      .mockResolvedValueOnce(configurations)
-      .mockResolvedValueOnce({ ...configurations[1], keyPresent: true });
+  it('allows activation when the only readiness blocker is the disabled state', async () => {
+    mockApi.mockImplementation(((path: string) => {
+      if (path === BASE) return Promise.resolve(configurations);
+      if (path.endsWith('/readiness')) {
+        return path.includes('PRODUCTION')
+          ? Promise.resolve({
+            ...productionReadiness,
+            ready: false,
+            reasons: [{ code: 'DISABLED', message: 'The selected environment is disabled.' }],
+          })
+          : Promise.resolve(sandboxReadiness);
+      }
+      if (path.endsWith('/history')) return Promise.resolve([]);
+      return Promise.resolve(configurations[1]);
+    }) as never);
     await mount();
     await chooseProduction();
 
-    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
-    await act(async () => {
-      apiKey.value = 'example-api-key';
-      apiKey.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await act(async () => {
-      host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    });
+    expect(host.textContent).toContain('DISABLED');
+    expect(button('Activate Provider').disabled).toBe(false);
+  });
 
-    expect(apiKey.value).toBe('');
-    expect(mockApi).toHaveBeenLastCalledWith(
-      '/platform/voice-providers/PRODUCTION',
-      expect.objectContaining({
-        method: 'PUT',
-        body: expect.stringContaining('example-api-key'),
+  it('requires the explicit word ACTIVATE before calling the activation endpoint', async () => {
+    installApi();
+    await mount();
+    await chooseProduction();
+
+    await act(async () => button('Activate Provider').click());
+    expect(host.textContent).toContain('Confirm activation');
+    expect(button('Confirm ACTIVATE').disabled).toBe(true);
+
+    await setValue(host.querySelector('#vp-confirmation-value') as HTMLInputElement, 'activate');
+    expect(button('Confirm ACTIVATE').disabled).toBe(true);
+
+    await setValue(host.querySelector('#vp-confirmation-value') as HTMLInputElement, 'ACTIVATE');
+    await act(async () => button('Confirm ACTIVATE').click());
+
+    expect(initFor(`${BASE}/PRODUCTION/activation`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: true,
+        authorization: 'PLATFORM_OWNER_ACTIVATION',
       }),
-    );
-    expect(host.textContent).toContain('API key saved. The field was cleared for safety');
+    }));
+  });
+
+  it('requires the explicit word DEACTIVATE and records the disabled state', async () => {
+    installApi({ enabledProduction: true });
+    await mount();
+    await chooseProduction();
+
+    await act(async () => button('Deactivate Provider').click());
+    await setValue(host.querySelector('#vp-confirmation-value') as HTMLInputElement, 'DEACTIVATE');
+    await act(async () => button('Confirm DEACTIVATE').click());
+
+    expect(initFor(`${BASE}/PRODUCTION/activation`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({
+        enabled: false,
+        authorization: 'PLATFORM_OWNER_ACTIVATION',
+      }),
+    }));
+  });
+
+  it('rotates with a write-only key and clears the field immediately', async () => {
+    installApi();
+    await mount();
+    await chooseProduction();
+
+    const rotationKey = host.querySelector('#vp-rotation-key') as HTMLInputElement;
+    await setValue(rotationKey, 'replacement-secret');
+    await submit(host.querySelectorAll('form')[1]!);
+
+    expect(rotationKey.value).toBe('');
+    expect(host.textContent).not.toContain('replacement-secret');
+    expect(initFor(`${BASE}/PRODUCTION/rotation`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ apiKey: 'replacement-secret' }),
+    }));
+    expect(host.textContent).toContain('Verification was cleared and the environment was disabled.');
+  });
+
+  it('confirms re-encryption without accepting or displaying a secret', async () => {
+    installApi();
+    await mount();
+    await chooseProduction();
+
+    await act(async () => button('Re-encrypt credential').click());
+    expect(host.textContent).toContain('Confirm re-encryption');
+    await act(async () => button('Confirm re-encryption').click());
+
+    expect(initFor(`${BASE}/PRODUCTION/reencryption`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: '{}',
+    }));
+    expect(host.textContent).not.toContain('replacement-secret');
   });
 
   it('tests the selected environment without calling the activation endpoint', async () => {
-    mockApi
-      .mockResolvedValueOnce(configurations)
-      .mockResolvedValueOnce({ ...configurations[1], checkResult: 'verified' });
+    installApi();
     await mount();
     await chooseProduction();
     await act(async () => button('Test Connection').click());
 
-    expect(mockApi).toHaveBeenLastCalledWith(
-      '/platform/voice-providers/PRODUCTION/connection',
-      expect.objectContaining({ method: 'PUT' }),
-    );
+    expect(initFor(`${BASE}/PRODUCTION/connection`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+    }));
     expect(mockApi.mock.calls.some(([path]) => String(path).endsWith('/activation'))).toBe(false);
     expect(host.textContent).toContain('Connection check completed.');
   });
 
+  it('clears the API key field after saving the selected environment', async () => {
+    installApi();
+    await mount();
+    await chooseProduction();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'example-api-key');
+    await submit(host.querySelector('form')!);
+
+    expect(apiKey.value).toBe('');
+    expect(initFor(`${BASE}/PRODUCTION`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: expect.stringContaining('example-api-key'),
+    }));
+    expect(host.textContent).toContain('API key saved. The field was cleared for safety');
+  });
+
   it('shows field-level validation messages for invalid credentials', async () => {
-    mockApi.mockResolvedValue(configurations);
+    installApi();
     await mount();
     await chooseProduction();
 

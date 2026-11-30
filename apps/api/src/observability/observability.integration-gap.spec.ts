@@ -15,9 +15,11 @@ function makeConfig() {
   } as never;
 }
 
+const stubRedis = {} as never;
+
 describe('API/Worker observability integration gap', () => {
   it('API observability service does NOT collect queue metrics', async () => {
-    const apiService = new ObservabilityService(makeConfig());
+    const apiService = new ObservabilityService(makeConfig(), stubRedis);
     const state = await apiService.collectOnce();
 
     // API has no BullMQ access, so no queue metrics
@@ -27,8 +29,8 @@ describe('API/Worker observability integration gap', () => {
   });
 
   it('API and Worker observability services are independent (no shared memory)', async () => {
-    const serviceA = new ObservabilityService(makeConfig());
-    const serviceB = new ObservabilityService(makeConfig());
+    const serviceA = new ObservabilityService(makeConfig(), stubRedis);
+    const serviceB = new ObservabilityService(makeConfig(), stubRedis);
 
     serviceA.recordProviderFailure();
     serviceA.recordProviderFailure();

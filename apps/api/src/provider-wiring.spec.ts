@@ -1,11 +1,17 @@
 import { RequestMethod } from '@nestjs/common';
+import { canActAsPlatform, PLATFORM_ROLES } from '@truevine/auth';
 import {
   GUARDS_METADATA,
   METHOD_METADATA,
   MODULE_METADATA,
   PATH_METADATA,
 } from '@nestjs/common/constants';
-import { CALLBACK_SOURCES, CallbackReceipts } from '@truevine/telephony';
+import {
+  CALLBACK_SOURCES,
+  CallbackReceipts,
+  VOICE_CREDENTIAL_KEY,
+  voiceKeyFromEnv,
+} from '@truevine/telephony';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
@@ -19,6 +25,7 @@ import {
 } from './auth/permission.decorators.js';
 import { SessionGuard } from './auth/session.guard.js';
 import { ObservabilityController } from './observability/observability.controller.js';
+import { TechnicalModule } from './technical/technical.module.js';
 import { ObservabilityModule } from './observability/observability.module.js';
 import { SmsFallbackController } from './sms/sms-fallback.controller.js';
 import {
@@ -29,8 +36,11 @@ import { DATABASE_CLIENT } from './tokens.js';
 import { VoiceProvidersController } from './voice-providers/voice-providers.module.js';
 import { VoiceProvidersModule } from './voice-providers/voice-providers.module.js';
 import {
+  VOICE_CREDENTIAL_KEY_PREVIOUS,
+  VOICE_EMERGENCY_STOP,
+  VOICE_FETCH,
+  VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
   VoiceProvidersService,
-  voiceKeyFromEnv,
 } from './voice-providers/voice-providers.service.js';
 
 function guardsOf(target: object): readonly unknown[] {
@@ -51,8 +61,11 @@ describe('fail-closed API provider wiring', () => {
     );
   });
 
-  it('keeps voice provider writes behind platform-owner authorization', () => {
-    for (const name of ['list', 'save', 'check', 'activate'] as const) {
+  it('keeps voice provider reads and writes behind platform-owner authorization', () => {
+    const routes = [
+      'list', 'readiness', 'history', 'save', 'check', 'activate', 'rotate', 'reencrypt',
+    ] as const;
+    for (const name of routes) {
       const route = VoiceProvidersController.prototype[name];
       expect(guardsOf(route), name).toEqual(
         expect.arrayContaining([SessionGuard, PlatformGuard]),
@@ -61,9 +74,51 @@ describe('fail-closed API provider wiring', () => {
         'platform:technical:write',
       );
     }
-    for (const name of ['save', 'check', 'activate'] as const) {
+    for (const name of ['save', 'check', 'activate', 'rotate', 'reencrypt'] as const) {
       expect(guardsOf(VoiceProvidersController.prototype[name]), name).toContain(CsrfGuard);
     }
+    // Reads need no CSRF guard, and Platform Owner is the only role with this
+    // permission, so activation remains a Platform Owner action.
+    for (const name of ['readiness', 'history'] as const) {
+      expect(guardsOf(VoiceProvidersController.prototype[name]), name).not.toContain(CsrfGuard);
+    }
+  });
+
+  it('mounts the new governance routes with their expected methods', () => {
+    const expectations = [
+      ['readiness', RequestMethod.GET, ':environment/readiness'],
+      ['history', RequestMethod.GET, ':environment/history'],
+      ['activate', RequestMethod.PUT, ':environment/activation'],
+      ['rotate', RequestMethod.PUT, ':environment/rotation'],
+      ['reencrypt', RequestMethod.PUT, ':environment/reencryption'],
+    ] as const;
+    for (const [name, method, path] of expectations) {
+      const route = VoiceProvidersController.prototype[name];
+      expect(Reflect.getMetadata(METHOD_METADATA, route), name).toBe(method);
+      expect(Reflect.getMetadata(PATH_METADATA, route), name).toBe(path);
+    }
+  });
+
+  it('wires fail-closed voice credential and activation gate tokens', () => {
+    const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, VoiceProvidersModule) as
+      | readonly { readonly provide?: unknown; readonly inject?: readonly unknown[] }[]
+      | undefined;
+    for (const token of [
+      VOICE_CREDENTIAL_KEY,
+      VOICE_CREDENTIAL_KEY_PREVIOUS,
+      VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
+      VOICE_EMERGENCY_STOP,
+      VOICE_FETCH,
+    ]) {
+      expect(providers?.some((provider) => provider.provide === token), String(token)).toBe(true);
+    }
+    expect(PLATFORM_ROLES.filter((role) => canActAsPlatform(role, 'platform:technical:write')))
+      .toEqual(['PLATFORM_OWNER']);
+  });
+
+  it('gives technical diagnostics stored-fact provider readiness', () => {
+    const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, TechnicalModule) as readonly unknown[];
+    expect(imports).toContain(VoiceProvidersModule);
   });
 
   it('keeps SMS fallback behind session, organization scope, terms and CSRF', () => {
@@ -120,6 +175,9 @@ describe('fail-closed API provider wiring', () => {
     const service = new VoiceProvidersService(
       db as unknown as ConstructorParameters<typeof VoiceProvidersService>[0],
       null,
+      null,
+      false,
+      false,
       fetchMock,
     );
 

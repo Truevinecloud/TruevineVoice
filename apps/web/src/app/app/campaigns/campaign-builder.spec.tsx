@@ -97,6 +97,13 @@ describe('CampaignBuilder', () => {
     expect(host!.textContent).toContain('Members');
     expect(host!.querySelector('button[type="submit"]')?.textContent).toBe('Save draft');
     expect(host!.textContent?.toLowerCase()).not.toContain('launch');
+    for (const href of [
+      '/app/audio?organization=org-id',
+      '/app/contacts?organization=org-id',
+      '/app/contact-groups?organization=org-id',
+    ]) {
+      expect(host!.querySelector(`a[href="${href}"]`)).not.toBeNull();
+    }
   });
 
   it('shows an empty audience and audio state without requesting them', async () => {

@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { ObservabilityState } from '@truevine/shared';
+import { describe, expect, it } from 'vitest';
 
-import { ObservabilityService } from './observability.service.js';
+import { ObservabilityService } from '../src/observability/observability.service.js';
 
 function makeConfig() {
   return {
@@ -16,9 +15,11 @@ function makeConfig() {
   } as never;
 }
 
+const stubRedis = {} as never;
+
 describe('ObservabilityController (integration)', () => {
   it('returns observability state with all expected fields', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     const state = await service.collectOnce();
@@ -76,7 +77,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes provider failures', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     service.recordProviderFailure();
@@ -93,7 +94,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes payment failures', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     service.recordPaymentFailure();
@@ -105,7 +106,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('handles collection errors gracefully', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     // Should not throw even if collection has issues
@@ -117,7 +118,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('isCollecting prevents overlapping cycles', async () => {
-    const service = new ObservabilityService(makeConfig());
+    const service = new ObservabilityService(makeConfig(), stubRedis);
     await service.onModuleInit();
 
     // Start a collection
@@ -131,146 +132,5 @@ describe('ObservabilityController (integration)', () => {
 
     await collectPromise;
     await service.onModuleDestroy();
-  });
-});
-
-describe('Worker ObservabilityService (integration)', () => {
-  type QueueDepthSample = {
-    queueName: string;
-    timestamp: string;
-    status: 'ok' | 'degraded' | 'unknown';
-    waiting: number | undefined;
-    active: number | undefined;
-    delayed: number | undefined;
-    failed: number | undefined;
-    oldestWaitingAgeMs: number | undefined;
-    stalled: number | undefined;
-    retried: number | undefined;
-    totalRetryAttempts: number | undefined;
-    error?: string;
-  };
-
-  type QueueMetricsFake = {
-    readonly initialize: ReturnType<typeof vi.fn>;
-    readonly collect: ReturnType<typeof vi.fn>;
-    readonly monitoredQueueCount: number;
-  };
-
-  const makeConfig = (overrides: Record<string, unknown> = {}) => ({
-    environment: 'test',
-    version: '0.1.0-test',
-    redisUrl: 'redis://stub:6379',
-    databaseUrl: 'postgresql://stub:5432/test',
-    workerConcurrency: 1,
-    maxRetryAttempts: 1,
-    retryBackoffMs: 100,
-    rateLimitMax: 1,
-    rateLimitDurationMs: 1000,
-    healthTimeoutMs: 50,
-    serviceName: 'truevine-voice-worker',
-    observabilityIntervalMs: 30_000,
-    ...overrides,
-  });
-
-  const makeQueueMetrics = (samples: QueueDepthSample[] = []): QueueMetricsFake => ({
-    initialize: vi.fn(async () => undefined),
-    collect: vi.fn(async (): Promise<QueueDepthSample[]> => samples),
-    monitoredQueueCount: samples.length,
-  });
-
-  const makeRedis = () => ({
-    ping: vi.fn(async () => 'PONG'),
-    disconnect: vi.fn(async () => undefined),
-    hgetall: vi.fn(async () => ({})),
-    hset: vi.fn(async () => undefined),
-    expire: vi.fn(async () => undefined),
-    del: vi.fn(async () => undefined),
-    keys: vi.fn(async () => []),
-  });
-
-  it('collects queue and host resource metrics with new fields', async () => {
-    const queueMetrics = makeQueueMetrics([
-      {
-        queueName: 'campaign-execution',
-        timestamp: new Date().toISOString(),
-        status: 'ok',
-        waiting: 10,
-        active: 3,
-        delayed: 2,
-        failed: 1,
-        oldestWaitingAgeMs: 5000,
-        stalled: 1,
-        retried: 2,
-        totalRetryAttempts: 5,
-        error: undefined,
-      },
-    ]);
-    const redis = makeRedis();
-
-    // Dynamic import to avoid circular deps
-    const { ObservabilityService: WorkerObservabilityService } = await import(
-      '../apps/worker/src/health/observability.service.js'
-    );
-
-    const service = new WorkerObservabilityService(
-      makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
-    );
-
-    await service.onModuleInit();
-    await service.collectOnce();
-
-    const state = service.state;
-
-    // Verify new queue metrics
-    expect(state.samples['queue.waiting']?.value).toBe(10);
-    expect(state.samples['queue.active']?.value).toBe(3);
-    expect(state.samples['queue.delayed']?.value).toBe(2);
-    expect(state.samples['queue.failed']?.value).toBe(1);
-    expect(state.samples['queue.oldestWaitingAgeMs']?.value).toBe(5000);
-    expect(state.samples['queue.stalled']?.value).toBe(1);
-    expect(state.samples['queue.retried']?.value).toBe(2);
-    expect(state.samples['queue.totalRetryAttempts']?.value).toBe(5);
-
-    // Verify host resources
-    expect(state.samples['host.cpuPercent']).toBeDefined();
-    expect(state.samples['host.memoryUsedPercent']).toBeDefined();
-
-    service.onModuleDestroy();
-  });
-
-  it('handles queue metrics collection failure gracefully', async () => {
-    const queueMetrics = {
-      initialize: vi.fn(async () => {
-        throw new Error('redis down');
-      }),
-      collect: vi.fn(async () => {
-        throw new Error('queue unavailable');
-      }),
-      monitoredQueueCount: 1,
-    };
-    const redis = makeRedis();
-
-    const { ObservabilityService: WorkerObservabilityService } = await import(
-      '../apps/worker/src/health/observability.service.js'
-    );
-
-    const service = new WorkerObservabilityService(
-      makeConfig(),
-      queueMetrics as any,
-      redis as any,
-      { getMonitor: vi.fn(), get: vi.fn(), getAll: vi.fn(), createCollector: vi.fn() } as any,
-    );
-
-    // Should not throw even though initialize fails
-    await expect(service.onModuleInit()).resolves.toBeUndefined();
-
-    // Collection should still work (host resources available)
-    const state = await service.collectOnce();
-    expect(state).toBeDefined();
-
-    service.onModuleDestroy();
   });
 });

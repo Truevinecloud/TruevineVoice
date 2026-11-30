@@ -31,6 +31,7 @@ import { TechnicalController } from '../src/technical/technical.controller.js';
 import { TechnicalService } from '../src/technical/technical.service.js';
 import { TechnicalRateLimitGuard } from '../src/technical/technical-rate-limit.guard.js';
 import { TECHNICAL_STORE } from '../src/technical/tokens.js';
+import { VoiceProvidersService } from '../src/voice-providers/voice-providers.service.js';
 import {
   FakeAuditStore,
   FakeAuthStore,
@@ -98,6 +99,12 @@ describe('Technical Admin HTTP security boundary', () => {
         { provide: TERMS_VERSION, useValue: 'test-terms' },
         { provide: RATE_LIMITER, useValue: { consume: async () => ({ allowed: true }) } },
         { provide: TECHNICAL_STORE, useValue: { platformAuditEvents } },
+        {
+          // Stored-fact provider status only. This harness must not be able to
+          // reach a live provider through a diagnostics read.
+          provide: VoiceProvidersService,
+          useValue: { diagnostics: async () => [] },
+        },
         {
           provide: HealthService,
           useValue: {

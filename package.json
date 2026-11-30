@@ -39,6 +39,7 @@
                     "test:e2e":  "npm run test:e2e --workspaces --if-present",
                     "test:rbac-003": "npm run build:packages && npm run test --workspace @truevine/api -- campaign-manager.http.spec.ts audio.http.spec.ts billing.http.spec.ts contacts.http.spec.ts contact-groups.http.spec.ts route-guards.spec.ts authorization.guard.spec.ts disposable-database.spec.ts campaigns.service.spec.ts",
                     "test:audio:e2e": "npm run build:packages \u0026\u0026 npm run test:e2e --workspace @truevine/api -- audio-assets.e2e-spec.ts",
+                    "test:audio:browser": "node infrastructure/scripts/audio-browser.mjs",
                     "test:sensitive-audit:e2e": "npm run test:e2e --workspace @truevine/api -- sensitive-audit.e2e-spec.ts",
                     "test:tenant-isolation:e2e": "npm run test:e2e --workspace @truevine/api -- tenant-isolation.e2e-spec.ts",
                     "test:rbac-012:qa": "npm run build:packages && node infrastructure/scripts/run-tenant-isolation-qa.mjs",
