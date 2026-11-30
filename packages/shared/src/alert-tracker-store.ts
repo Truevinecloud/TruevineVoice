@@ -160,7 +160,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         ttlSeconds,
       );
       return result === 'OK';
-    } catch (error) {
+    } catch (_error) {
       // On Redis failure, allow the operation to proceed (fail-open for availability)
       return true;
     }
@@ -176,7 +176,9 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         this.claimKey(ruleName),
         claimId,
       );
-    } catch (_error) {\n      // ignore\n    }
+    } catch (_error) {
+      // ignore
+    }
   }
 
   private key(ruleName: string): string {
@@ -210,7 +212,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         return this.deserializeTracker(parsed);
       }
       return this.deserializeTracker(data);
-    } catch (error) {
+    } catch (_error) {
       this.logFailure('read_failed', error);
       return undefined;
     }
@@ -229,7 +231,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         json,
         String(this.ttlSeconds),
       );
-    } catch (error) {
+    } catch (_error) {
       this.logFailure('write_failed', error);
     }
   }
@@ -237,7 +239,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   async delete(ruleName: string): Promise<void> {
     try {
       await this.redis.del(this.key(ruleName));
-    } catch (error) {
+    } catch (_error) {
       this.logFailure('delete_failed', error);
     }
   }
@@ -261,7 +263,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
           trackers.set(ruleName, tracker);
         }
       }
-    } catch (error) {
+    } catch (_error) {
       this.logFailure('read_all_failed', error);
     }
     return trackers;
