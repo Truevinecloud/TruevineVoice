@@ -20,7 +20,7 @@ export interface AlertTrackerRedisClient {
   del(key: string): Promise<number>;
   keys(pattern: string): Promise<string[]>;
   pipeline(): AlertTrackerRedisPipeline;
-  set(key: string, value: string, mode?: string, duration?: number, flag?: string): Promise<string | null>;
+  set(key: string, value: string, ...args: (string | number)[]): Promise<string | null>;
   eval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown>;
 }
 
