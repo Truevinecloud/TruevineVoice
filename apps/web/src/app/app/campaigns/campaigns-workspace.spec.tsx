@@ -192,6 +192,7 @@ describe('CampaignsWorkspace', () => {
         ? json({
             valid: true,
             eligibleContactCount: 4,
+            activation: { status: 'unavailable' },
             pricing: { status: 'unavailable' },
             issues: [],
           })
@@ -207,6 +208,8 @@ describe('CampaignsWorkspace', () => {
     await click('Run preflight');
     expect(host.textContent).toContain('Ready for review');
     expect(host.textContent).toContain('4 currently eligible contacts');
+    expect(host.textContent).toContain('Starting and scheduling are unavailable.');
+    expect(maybeButton('Start Campaign')).toBeUndefined();
     expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
     expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
     expect(

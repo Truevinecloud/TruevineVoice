@@ -301,6 +301,7 @@ describe('CampaignsService', () => {
         valid: true,
         selectedGroupCount: 1,
         eligibleContactCount: 3,
+        activation: { status: 'unavailable' },
         pricing: { status: 'unavailable' },
         issues: [],
       });
