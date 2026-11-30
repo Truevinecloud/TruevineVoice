@@ -35,6 +35,8 @@ export const SAFE_LOG_FIELDS = {
   reason: true,
   policyVersion: true,
   severity: true,
+  previousSeverity: true,
+  resolutionInfo: true,
 } as const;
 
 export type SafeLogField = keyof typeof SAFE_LOG_FIELDS;

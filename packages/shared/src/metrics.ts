@@ -105,6 +105,10 @@ export interface AlertEvaluation {
   readonly consecutiveBreaches: number;
   readonly suppressed: boolean;
   readonly reason?: string;
+  /** Previous severity before this evaluation (for recovery events). */
+  readonly previousSeverity?: AlertSeverity;
+  /** Resolution information for recovery events. */
+  readonly resolutionInfo?: string;
 }
 
 /**

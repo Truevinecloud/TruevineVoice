@@ -34,6 +34,8 @@ export interface AlertRuleTracker {
   lastNotificationTime: number | undefined;
   state: AlertState;
   lastValue: number | undefined;
+  /** Previous severity for recovery events. */
+  lastSeverity: AlertSeverity;
 }
 
 /**
@@ -47,6 +49,7 @@ function createTracker(rule: AlertRule): AlertRuleTracker {
     lastNotificationTime: undefined,
     state: 'ok',
     lastValue: undefined,
+    lastSeverity: 'ok',
   };
 }
 
@@ -135,6 +138,15 @@ export function evaluateRule(
     }
   }
 
+  const updatedTracker: AlertRuleTracker = {
+    ...tracker,
+    consecutiveBreaches,
+    breachStartTime,
+    state,
+    lastValue: value,
+    lastSeverity: severity,
+  };
+
   const evaluation: AlertEvaluation = {
     ruleName: rule.name,
     severity,
@@ -145,14 +157,8 @@ export function evaluateRule(
     consecutiveBreaches,
     suppressed,
     reason,
-  };
-
-  const updatedTracker: AlertRuleTracker = {
-    ...tracker,
-    consecutiveBreaches,
-    breachStartTime,
-    state,
-    lastValue: value,
+    previousSeverity: shouldRecover ? tracker.lastSeverity : undefined,
+    resolutionInfo: shouldRecover ? `Recovered from ${tracker.lastSeverity} state` : undefined,
   };
 
   return { evaluation, tracker: updatedTracker };
