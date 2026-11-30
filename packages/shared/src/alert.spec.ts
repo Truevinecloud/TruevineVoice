@@ -8,6 +8,7 @@ function makeTracker(): AlertRuleTracker {
     name: 'test',
     consecutiveBreaches: 0,
     breachStartTime: undefined,
+    lastSeverity: 'ok',
     lastNotificationTime: undefined,
     state: 'ok',
     lastValue: undefined,
