@@ -1,9 +1,5 @@
 /**
  * Historical resource metric retention using Redis lists.
- *
- * Stores compact resource snapshots as JSON strings in a Redis list
- * with automatic TTL-based expiration. Uses standard Redis commands
- * (LPUSH, LTRIM, EXPIRE) — no Redis modules required.
  */
 
 export interface ResourceMetricSnapshot {
@@ -17,17 +13,20 @@ export interface ResourceMetricStoreOptions {
   readonly ttlSeconds?: number;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RedisLike = any;
+
 export class ResourceMetricStore {
-  private readonly redis: any;
+  private readonly redis: RedisLike;
   private readonly key: string;
   private readonly maxSamples: number;
   private readonly ttlSeconds: number;
 
-  constructor(redis: any, options: ResourceMetricStoreOptions = {}) {
+  constructor(redis: RedisLike, options: ResourceMetricStoreOptions = {}) {
     this.redis = redis;
     this.key = options.key ?? 'truevine:resource:metrics';
-    this.maxSamples = options.maxSamples ?? 20160; // 7 days at 30s intervals
-    this.ttlSeconds = options.ttlSeconds ?? 604800; // 7 days
+    this.maxSamples = options.maxSamples ?? 20160;
+    this.ttlSeconds = options.ttlSeconds ?? 604800;
   }
 
   async store(snapshot: ResourceMetricSnapshot): Promise<void> {
@@ -38,7 +37,7 @@ export class ResourceMetricStore {
       await this.redis.ltrim(this.key, 0, this.maxSamples - 1);
       await this.redis.expire(this.key, this.ttlSeconds);
     } catch {
-      // Redis failure — skip storage (fail-open)
+      // Redis failure - skip storage
     }
   }
 
@@ -81,7 +80,7 @@ export class ResourceMetricStore {
 }
 
 export function createResourceMetricStore(
-  redis: any,
+  redis: RedisLike,
   options?: ResourceMetricStoreOptions,
 ): ResourceMetricStore {
   return new ResourceMetricStore(redis, options);
