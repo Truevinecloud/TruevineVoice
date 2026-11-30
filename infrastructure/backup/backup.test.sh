@@ -514,12 +514,8 @@ WRAPPER
     [ "$kept_id" = "$FIXTURE_ID" ] && [ "$kept_label" = "$TEST_RUN_ID" ] && [ "$kept_mount" = "$FIXTURE_MOUNT" ] && [ "$kept_vlabel" = "$TEST_RUN_ID" ] \
       && ok "unrelated pre-existing container and volume survived unchanged" \
       || bad "isolated restore changed or removed unrelated fixture resources"
-    if [ "$kept_label" = "$TEST_RUN_ID" ]; then
-      docker rm -f "$FIXTURE_ID" >/dev/null && [ -z "$(docker inspect "$FIXTURE_ID" 2>/dev/null || true)" ] && FIXTURE_ID=""
-    fi
-    if [ "$kept_vlabel" = "$TEST_RUN_ID" ] && [ "$kept_mount" = "$FIXTURE_MOUNT" ]; then
-      docker volume rm "$LEGACY_VOLUME" >/dev/null && [ -z "$(docker volume inspect "$LEGACY_VOLUME" 2>/dev/null || true)" ] && FIXTURE_VOLUME=""
-    fi
+    # Retain these positively identified resources for the inventory checks.
+    # The EXIT trap removes them after rechecking the run label and mountpoint.
   fi
 
   echo
@@ -786,6 +782,94 @@ printf '{\n  "webUrl": "https://voice.truevinecloud.online/",\n  "region": "eu-w
   else
     bad "no encrypted configuration archive found"
   fi
+
+  echo
+  echo "=== 14a. inventory preserves real entries across inspection failures ==="
+  inventory_wrapper="$WORK/docker-inventory"
+  mkdir -p "$inventory_wrapper"
+  cat > "$inventory_wrapper/docker" <<'WRAPPER'
+#!/usr/bin/env bash
+set -eu
+list_inventory() {
+  case "$INVENTORY_CASE" in
+    zero) ;;
+    one|bad-container|bad-volume) printf '%s\n' "$1" ;;
+    many) printf '%s\n' "$1" "$INVENTORY_MISSING" "$2" ;;
+  esac
+}
+case "${1:-} ${2:-}" in
+  'ps -a') list_inventory "$INVENTORY_CONTAINER" "$INVENTORY_SECOND_CONTAINER"; exit 0 ;;
+  'ps --format') exit 0 ;;
+  'volume ls') list_inventory "$INVENTORY_VOLUME" "$INVENTORY_SECOND_VOLUME"; exit 0 ;;
+  "inspect $INVENTORY_MISSING") exit 1 ;;
+  'volume inspect')
+    [ "${3:-}" != "$INVENTORY_MISSING" ] || exit 1
+    if [ "$INVENTORY_CASE" = bad-volume ]; then printf '[{"Name":"fixture"}]'; exit 0; fi
+    ;;
+esac
+if [ "$INVENTORY_CASE" = bad-container ] && [ "${1:-}" = inspect ]; then
+  printf '[{"Name":"/fixture"}]'
+  exit 0
+fi
+exec "$REAL_DOCKER" "$@"
+WRAPPER
+  chmod +x "$inventory_wrapper/docker"
+
+  for inventory_case in zero one many bad-container bad-volume; do
+    inventory_store="$WORK/inventory-$inventory_case"
+    out=$(PATH="$inventory_wrapper:$PATH" REAL_DOCKER="$REAL_DOCKER" \
+      INVENTORY_CASE="$inventory_case" INVENTORY_MISSING="truevine-inventory-missing-$TEST_RUN_ID" \
+      INVENTORY_CONTAINER="$TEST_CONTAINER" INVENTORY_SECOND_CONTAINER="$LEGACY_CONTAINER" \
+      INVENTORY_VOLUME="$TEST_VOLUME" INVENTORY_SECOND_VOLUME="$LEGACY_VOLUME" \
+      BACKUP_LOCAL_DIR="$inventory_store" bash "$BACKUP" 2>&1); rc=$?
+    case "$inventory_case" in
+      bad-*)
+        if [ "$rc" = 2 ] && [[ "$out" = *"could not serialize required Docker"* ]] &&
+          [ -z "$(find "$inventory_store" -type f -print -quit)" ]; then
+          ok "$inventory_case fails without publishing backup evidence"
+        else
+          bad "$inventory_case did not fail closed (exit $rc)"
+          printf '%s\n' "$out" | sed 's/^/        /'
+        fi
+        continue ;;
+      many)
+        [[ "$out" = *"could not inspect discovered Docker container truevine-inventory-missing-"* &&
+           "$out" = *"could not inspect discovered Docker volume truevine-inventory-missing-"* ]] \
+          || bad "failed inspections were not reported"
+        ;;
+    esac
+    if [ "$rc" -ne 0 ]; then
+      bad "$inventory_case backup failed (exit $rc)"
+      printf '%s\n' "$out" | sed 's/^/        /'
+      continue
+    fi
+    cfg=$(find "$inventory_store" -name 'config-*.tar.gz.age' -type f)
+    if age --decrypt -i "$BACKUP_KEYFILE" "$cfg" | tar -xOzf - ./metadata.json > "$WORK/inventory.json"; then
+      node -e '
+        const assert = require("node:assert/strict");
+        const [file, mode, container, secondContainer, volume, secondVolume] = process.argv.slice(1);
+        const expected = (a,b) => mode === "zero" ? [] : mode === "one" ? [a] : [a,b].sort();
+        const m = JSON.parse(require("node:fs").readFileSync(file,"utf8"));
+        assert.deepEqual(m.containers.map(c => c.name), expected(container,secondContainer));
+        assert.deepEqual(m.volumes.map(v => v.name), expected(volume,secondVolume));
+        assert.deepEqual(m.published_ports, []);
+        for (const c of m.containers) {
+          assert.equal(c.image, "postgres:18-alpine");
+          assert.equal(typeof c.running, "boolean");
+          assert.equal(typeof c.restart_policy, "string");
+          assert.ok(c.mounts.includes("volume:" + (c.name === container ? volume : secondVolume)));
+        }
+        for (const v of m.volumes) {
+          assert.equal(v.driver, "local");
+          assert.ok(typeof v.mountpoint === "string" && v.mountpoint.length > 0);
+        }
+      ' "$WORK/inventory.json" "$inventory_case" "$TEST_CONTAINER" "$LEGACY_CONTAINER" "$TEST_VOLUME" "$LEGACY_VOLUME" \
+        && ok "$inventory_case encrypted archive preserves the expected inventory" \
+        || bad "$inventory_case encrypted archive has incorrect inventory"
+    else
+      bad "$inventory_case inventory archive could not be decrypted or extracted"
+    fi
+  done
 
 else
   skip_or_fail "$skip_reason" "database-backed tests"
