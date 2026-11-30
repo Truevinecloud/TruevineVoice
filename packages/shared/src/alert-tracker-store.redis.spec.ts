@@ -4,12 +4,24 @@ import { RedisAlertTrackerStore } from './alert-tracker-store.js';
 import type { AlertRuleTracker } from './alert.js';
 
 /**
+ * Test isolation: Require explicit REDIS_URL for test execution.
+ * No localhost fallback - tests must be run against an explicitly configured
+ * isolated test Redis instance.
+ */
+const REDIS_URL = process.env['REDIS_URL'];
+if (!REDIS_URL) {
+  throw new Error(
+    'REDIS_URL environment variable is required for Redis concurrency tests. ' +
+    'Set REDIS_URL to an isolated test Redis instance (e.g., redis://test-redis:6379).'
+  );
+}
+
+/**
  * Test isolation: Use a unique namespace per test run to prevent
  * interference with other developers' test data or production Redis.
  * The namespace includes a random suffix to ensure uniqueness.
  */
 const TEST_RUN_ID = `w602-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 
 describe('Redis Alert Tracker Concurrency', () => {
   let redis1: Redis;
@@ -17,14 +29,37 @@ describe('Redis Alert Tracker Concurrency', () => {
   let store1: RedisAlertTrackerStore;
   let store2: RedisAlertTrackerStore;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     // Fail fast if REDIS_URL points to production
     if (REDIS_URL.includes('production') || REDIS_URL.includes('prod') || REDIS_URL.includes('truevinecloud')) {
       throw new Error('REDIS_URL appears to point to production. Set REDIS_URL to a test instance.');
     }
 
-    redis1 = new Redis(REDIS_URL);
-    redis2 = new Redis(REDIS_URL);
+    redis1 = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 3,
+      retryStrategy: (times) => times > 3 ? null : Math.min(times * 100, 2000),
+      connectTimeout: 10000,
+      lazyConnect: true,
+    });
+    redis2 = new Redis(REDIS_URL, {
+      maxRetriesPerRequest: 3,
+      retryStrategy: (times) => times > 3 ? null : Math.min(times * 100, 2000),
+      connectTimeout: 10000,
+      lazyConnect: true,
+    });
+
+    // Verify connectivity before starting tests
+    try {
+      await Promise.all([redis1.connect(), redis2.connect()]);
+      await Promise.all([redis1.ping(), redis2.ping()]);
+    } catch (error) {
+      await Promise.all([redis1.quit(), redis2.quit()]);
+      throw new Error(
+        `Failed to connect to Redis at ${REDIS_URL}: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
+      );
+    }
+
     store1 = new RedisAlertTrackerStore(redis1, { prefix: `test:${TEST_RUN_ID}:alert:tracker:`, ttlSeconds: 60 });
     store2 = new RedisAlertTrackerStore(redis2, { prefix: `test:${TEST_RUN_ID}:alert:tracker:`, ttlSeconds: 60 });
   });

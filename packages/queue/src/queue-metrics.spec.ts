@@ -7,6 +7,7 @@ describe('queue metrics', () => {
     ({
       name: 'test-queue',
       getWaiting: async () => [],
+      getActive: async () => [],
       getJobCounts: async () => ({
         waiting: 0,
         active: 0,
