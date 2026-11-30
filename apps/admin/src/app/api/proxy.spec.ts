@@ -119,13 +119,12 @@ describe('platform session proxy', () => {
     expect(unreviewed.status).toBe(404);
   });
 
-  it('keeps unapproved provider and metrics routes outside the admin proxy allowlist', async () => {
+  it('keeps unapproved provider routes outside the admin proxy allowlist', async () => {
     const paths = [
       ['platform', 'voice-providers', 'PRODUCTION', 'test-connection'],
       ['platform', 'voice-providers', 'STAGING', 'activation'],
       ['platform', 'voice-providers', 'production', 'activation'],
       ['platform', 'voice-providers', 'PRODUCTION', 'activation', 'extra'],
-      ['metrics'],
       ['webhooks', 'africastalking'],
       ['organizations', 'org', 'campaigns', 'campaign', 'sms-fallback'],
     ];
@@ -136,6 +135,29 @@ describe('platform session proxy', () => {
       expect(response.status, path.join('/')).toBe(404);
       expect(await response.json()).toEqual({ error: 'not_found' });
     }
+  });
+
+  it('allows the platform operations metrics endpoint', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ overallSeverity: 'ok', samples: {}, evaluations: [], firing: [], recovering: [] }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const request = new NextRequest('https://admin.example.test/admin/api/platform/operations/metrics', {
+      headers: { cookie: 'tv_session=opaque-session' },
+    });
+
+    const response = await GET(request, { params: Promise.resolve({ path: ['platform', 'operations', 'metrics'] }) });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const [target] = fetchMock.mock.calls[0]!;
+    expect(target).toEqual(new URL('/platform/operations/metrics', 'https://api.example.test'));
   });
 
   it('forwards voice-provider configuration and connection routes with credentials and CSRF', async () => {
