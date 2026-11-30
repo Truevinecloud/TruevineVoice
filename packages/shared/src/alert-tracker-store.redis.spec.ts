@@ -73,7 +73,7 @@ describe('Redis Alert Tracker Concurrency', () => {
   });
 
   it('stale claim owners cannot release newer claims', async () => {
-    const ruleName = `stale-rule-${Date.now()}``
+    const ruleName = `stale-rule-${Date.now()}`
 
     // Instance 1 claims with short TTL
     const first = await store1.tryClaim(ruleName, 'instance-1', 1000);
