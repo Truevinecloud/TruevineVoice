@@ -51,10 +51,10 @@ This directory contains the operational documentation for controlled onboarding 
 
 | Dependency | Requirement | Status |
 |------------|-------------|--------|
-| W6-01 | Operational safety and emergency controls | **Unverified** — implementation exists, acceptance pending |
-| W6-02 | Recovery-related requirements | **Unverified** — backup scripts exist, restore drill evidence pending |
-| W6-03 | Backup restore drill | **Unverified** — CI workflow exists, isolated restore evidence pending |
-| W6-04 | Resource collection and monitoring | **Unverified** — observability staged, deployment and baseline pending |
+| W6-01 | Operational safety and emergency controls | **Unverified** — implementation exists in main, acceptance pending |
+| W6-02 | Resource collection and monitoring | **Unverified** — implementation in main; staged changes in `fix/w6-02-observability-acceptance`; not deployed; no baselines |
+| W6-03 | Backup restore drill | **Unverified** — scripts exist in main; CI workflow exists; no measured restore time or wallet/campaign integrity evidence |
+| W6-04 | Resource collection and monitoring | **Unverified** — independent assignment with separate acceptance requirements; not subsumed by W6-02 |
 | Section 33 | Authoritative specification | **Missing** — not found in repository |
 | Email transport | Production invitation delivery | **Unconfigured** — no provider configured |
 | Africa's Talking | Production voice provider | **Unconfigured** — credentials not activated |
@@ -63,11 +63,12 @@ This directory contains the operational documentation for controlled onboarding 
 ## Known Limitations
 
 1. **No Section 33 specification** — compliance cannot be verified against unavailable specification
-2. **Week 6 acceptance unverified** — implementation ≠ deployment ≠ operational acceptance
+2. **Week 6 acceptance unverified** — implementation ≠ staged changes ≠ CI verification ≠ production deployment ≠ operational acceptance
 3. **No production email provider** — pilot invitations cannot be delivered without configuration
 4. **No production voice provider** — real campaigns cannot execute without Africa's Talking activation
 5. **Admin app test failure** — `@testing-library/dom` dependency missing (pre-existing)
 6. **Documentation-only scope** — no code, schema, or infrastructure changes authorized
+7. **W6-04 independent** — W6-04 is a separate assignment with its own acceptance requirements; not subsumed by W6-02
 
 ## Acceptance Requirements (per AGENTS.md §15)
 

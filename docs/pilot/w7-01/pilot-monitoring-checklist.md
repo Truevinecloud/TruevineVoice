@@ -204,7 +204,7 @@ Operational checklist for resource monitoring during pilot period. References ex
 - [ ] Observability services deployed to production (API + Worker)
 - [ ] Redis-backed AlertTrackerStore operational
 - [ ] Notification delivery configured (webhook/email) and tested
-- [ ] Baseline measurements recorded for 7 days pre-pilot
+- [ ] **Proposed**: Baseline measurements recorded for 7 days pre-pilot (pending owner approval; not an approved mandatory requirement unless supported by authoritative specification)
 - [ ] Thresholds approved by Platform Owner and Operations
 - [ ] Alert rules configured in `ObservabilityService` (via env/config)
 - [ ] Dashboard (OperationsDashboard) displays all pilot metrics

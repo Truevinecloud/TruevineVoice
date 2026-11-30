@@ -6,6 +6,19 @@
 **Audience**: Designated Organization Administrators (OWNER role)
 **Duration**: ~2.5 hours total (can be split across sessions)
 
+### Functionality Status Legend
+
+Throughout this guide, features are tagged with status indicators:
+
+| Tag | Meaning |
+|-----|---------|
+| ✅ **Implemented** | Code exists in repository at base commit `15928c6` (main) |
+| 🔍 **Verified in Dev** | Tested in development/disposable environment |
+| ⚙️ **Requires Prod Config** | Needs production configuration (email, provider credentials, etc.) |
+| ⏳ **Pending Op Acceptance** | Awaits formal operational acceptance per AGENTS.md §15 |
+
+Features without tags are implemented but not yet verified in production.
+
 ---
 
 ## Prerequisites

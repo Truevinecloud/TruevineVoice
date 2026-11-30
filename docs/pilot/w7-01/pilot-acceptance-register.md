@@ -4,6 +4,8 @@
 
 Structured register for tracking up to five pilot organizations from identification through final acceptance. Operational statuses only — **not implemented as database enums**.
 
+**Important**: The pilot organizations listed below (PILOT-001 through PILOT-005) represent **planned pilot slots**, not active or onboarded organizations. No real pilot organizations have been onboarded. All statuses are ☐ Pending. This register documents the intended structure and process for when actual pilot organizations are identified and approved.
+
 ---
 
 ## Operational Status Definitions

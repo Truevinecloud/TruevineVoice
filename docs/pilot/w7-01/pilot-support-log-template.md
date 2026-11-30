@@ -50,12 +50,14 @@ Operational support register for pilot organization issues. This template define
 
 ## Severity Levels
 
+**Note**: The following severity-based response and resolution SLAs are **proposed operational values pending approval**. Where no approved SLA exists in authoritative project documentation, these values are marked as pending approval.
+
 | Severity | Code | Definition | Response SLA | Resolution SLA |
 |----------|------|------------|--------------|----------------|
-| **Critical** | `critical` | Production campaign failing, data loss, security breach, multiple orgs affected | 15 minutes | 2 hours |
-| **High** | `high` | Single org campaign blocked, core feature unavailable, compliance risk | 1 hour | 8 hours |
-| **Medium** | `medium` | Degraded performance, non-critical feature issue, single user affected | 4 hours | 24 hours |
-| **Low** | `low` | Cosmetic issue, documentation gap, enhancement request | 24 hours | 5 business days |
+| **Critical** | `critical` | Production campaign failing, data loss, security breach, multiple orgs affected | 15 minutes ⚠️ *Pending approval* | 2 hours ⚠️ *Pending approval* |
+| **High** | `high` | Single org campaign blocked, core feature unavailable, compliance risk | 1 hour ⚠️ *Pending approval* | 8 hours ⚠️ *Pending approval* |
+| **Medium** | `medium` | Degraded performance, non-critical feature issue, single user affected | 4 hours ⚠️ *Pending approval* | 24 hours ⚠️ *Pending approval* |
+| **Low** | `low` | Cosmetic issue, documentation gap, enhancement request | 24 hours ⚠️ *Pending approval* | 5 business days ⚠️ *Pending approval* |
 
 ---
 

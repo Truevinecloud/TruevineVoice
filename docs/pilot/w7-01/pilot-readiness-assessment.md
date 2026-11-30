@@ -2,6 +2,13 @@
 
 ## Existing Functionality Identified for Reuse
 
+**Status Legend**:
+- **Implemented** — Code exists in repository at base commit `15928c6` (main)
+- **Staged** — Additional changes in `fix/w6-02-observability-acceptance` branch, not yet merged to main
+- **CI Verified** — Passes in CI pipeline against disposable infrastructure
+- **Production Deployed** — Running in production environment
+- **Operationally Accepted** — Formally accepted for live use per AGENTS.md §15
+
 ### Organization & Identity Management
 | Capability | Status | Repository Reference |
 |------------|--------|---------------------|
@@ -67,7 +74,7 @@
 | Call attempt persistence | Implemented | `CallAttempt` model |
 | Call events (provider evidence) | Implemented | `CallEvent` model |
 
-### Observability & Monitoring (W6-02 — Staged)
+### Observability & Monitoring (W6-02 — Staged Changes)
 | Capability | Status | Repository Reference |
 |------------|--------|---------------------|
 | Host resource collection (CPU, memory, disk) | Staged | `packages/shared/src/observability.ts:HostResourceCollector` |
@@ -114,13 +121,14 @@
 
 | Milestone | W6-01 Emergency Controls | W6-02 Observability | W6-03 Backup Restore | W6-04 Monitoring |
 |-----------|--------------------------|---------------------|----------------------|------------------|
-| **Implementation** | ✅ Complete | ✅ Staged (current branch) | ✅ Complete | ✅ Complete (in W6-02) |
-| **Automated Testing** | ✅ Unit + E2E | ⚠️ Staged tests | ✅ Unit (scripts) | ⚠️ In W6-02 |
+| **Implementation (main)** | ✅ Complete | ✅ Complete | ✅ Complete | ⚠️ Independent assignment |
+| **Staged Changes** | — | ✅ In `fix/w6-02-observability-acceptance` | — | — |
+| **CI Verification** | ✅ Unit + E2E | ⚠️ Staged tests | ✅ Unit (scripts) | ⚠️ Independent |
 | **Production Deployment** | ❌ Not deployed | ❌ Not deployed | ❌ Not deployed | ❌ Not deployed |
 | **Operational Acceptance** | ❌ Not accepted | ❌ Not accepted | ❌ Not accepted | ❌ Not accepted |
-| **Evidence** | Code exists | Code staged | Scripts exist | Code staged |
+| **Evidence** | Code exists | Code staged | Scripts exist | Independent |
 
-**Key Distinction**: Implementation ≠ Deployment ≠ Operational Acceptance. All Week 6 dependencies remain **unverified for live pilot operation**.
+**Key Distinction**: Implementation ≠ Staged Changes ≠ CI Verification ≠ Production Deployment ≠ Operational Acceptance. All Week 6 dependencies remain **unverified for live pilot operation**. W6-04 is an independent assignment with its own acceptance requirements; it is not subsumed by W6-02.
 
 ---
 
@@ -153,8 +161,9 @@
 - **Verdict**: **UNVERIFIED** for live pilot operation
 
 ### W6-04: Resource Collection and Monitoring
-- **Note**: W6-04 requirements are subsumed by W6-02 observability implementation
-- **Same status as W6-02**: **UNVERIFIED**
+- **Status**: Independent assignment with its own acceptance requirements
+- **Relationship to W6-02**: Not subsumed; W6-04 has separate workplan scope and acceptance criteria
+- **Verdict**: **UNVERIFIED** — separate from W6-02 observability implementation
 
 ---
 
@@ -244,7 +253,7 @@
 | Provider expenditure | Payment monitor | Staged | Not measured | Not approved |
 | Security incidents | Audit events | Implemented | Not measured | Not approved |
 
-**Status**: **Implementation staged, deployment and baselines pending**
+**Status**: **Implementation staged, deployment and baselines pending**. A proposed seven-day pre-pilot monitoring baseline is documented as an operational approach pending owner approval; it is not an approved mandatory requirement unless supported by the authoritative specification.
 
 ---
 
