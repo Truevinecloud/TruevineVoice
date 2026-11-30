@@ -264,17 +264,19 @@ capture_configuration() {
         fi
         entry=$(node -e '
           const i = JSON.parse(require("node:fs").readFileSync(0, "utf8"))[0];
-          const name = i.Name.replace(/^\//, "");
-          const image = i.Config.Image;
-          const running = i.State.Running;
-          const restart_policy = i.HostConfig.RestartPolicy.Name;
-          const mounts = i.Mounts.map(m => {
-            if (typeof m.Type !== "string" || typeof (m.Name || m.Source) !== "string") process.exit(1);
-            return `${m.Type}:${m.Name || m.Source}`;
-          });
-          if (!name || typeof image !== "string" || !image || typeof running !== "boolean" ||
-              typeof restart_policy !== "string") process.exit(1);
-          process.stdout.write(JSON.stringify({ name, image, running, restart_policy, mounts }));
+          const record = {
+            name: i.Name.replace(/^\//, ""),
+            image: i.Config.Image,
+            running: i.State.Running,
+            restart_policy: i.HostConfig.RestartPolicy.Name,
+            mounts: i.Mounts.map(m => {
+              if (typeof m.Type !== "string" || typeof (m.Name || m.Source) !== "string") process.exit(1);
+              return `${m.Type}:${m.Name || m.Source}`;
+            }),
+          };
+          if (!record.name || typeof record.image !== "string" || !record.image ||
+              typeof record.running !== "boolean" || typeof record.restart_policy !== "string") process.exit(1);
+          process.stdout.write(JSON.stringify(record));
         ' <<< "$inspected" 2>/dev/null) \
           || die "$EXIT_PRECONDITION" "could not serialize required Docker container fields for $c"
         [ $first -eq 1 ] || echo -n ','
@@ -316,7 +318,7 @@ capture_configuration() {
       echo "}"
     } > "$bundle/metadata.json" || die "$EXIT_PRECONDITION" "could not write Docker inventory"
     node -e '
-      const m = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
       if (!Array.isArray(m.containers) || !Array.isArray(m.volumes) ||
           !Array.isArray(m.published_ports)) process.exit(1);
     ' "$bundle/metadata.json" 2>/dev/null \
