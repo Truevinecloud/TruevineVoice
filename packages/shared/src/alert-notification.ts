@@ -183,6 +183,8 @@ export class NotificationService implements AlertNotifier {
       consecutiveBreaches: evaluation.consecutiveBreaches,
       suppressed: evaluation.suppressed,
       reason: evaluation.reason,
+      previousSeverity: evaluation.previousSeverity,
+      resolutionInfo: evaluation.resolutionInfo,
     };
     // Redact any sensitive fields that might have leaked into the evaluation
     return redactRecord(rawPayload);
@@ -362,8 +364,36 @@ export function createNotificationServiceFromEnv(): NotificationService {
     });
   }
 
+  // Deduplicate destinations by URL: same URL means same endpoint, so
+  // register only one destination per unique URL regardless of severity.
+  // Severity routing is handled by the destination's minSeverity field.
+  const seenUrls = new Set<string>();
+  const deduplicatedDestinations: NotificationDestination[] = [];
+  for (const dest of destinations) {
+    if (dest.channel === 'webhook') {
+      const url = (dest as WebhookDestination).url;
+      if (seenUrls.has(url)) {
+        // Merge severity: take the lowest minSeverity so nothing is lost
+        const existing = deduplicatedDestinations.find(
+          (d) => d.channel === 'webhook' && (d as WebhookDestination).url === url,
+        );
+        if (existing) {
+          const severityOrder: AlertSeverity[] = ['ok', 'warning', 'critical'];
+          const existingIdx = severityOrder.indexOf(existing.minSeverity);
+          const newIdx = severityOrder.indexOf(dest.minSeverity);
+          if (newIdx < existingIdx) {
+            (existing as { minSeverity: AlertSeverity }).minSeverity = dest.minSeverity;
+          }
+        }
+        continue;
+      }
+      seenUrls.add(url);
+    }
+    deduplicatedDestinations.push(dest);
+  }
+
   return new NotificationService({
-    destinations,
+    destinations: deduplicatedDestinations,
     defaultWebhookTimeoutMs: 10_000,
     defaultWebhookRetries: 3,
     defaultWebhookBackoffMs: 1_000,
@@ -398,6 +428,8 @@ export class StructuredLogNotifierWithDelivery implements AlertNotifier {
         consecutiveBreaches: evaluation.consecutiveBreaches,
         suppressed: evaluation.suppressed,
         reason: evaluation.reason,
+        previousSeverity: evaluation.previousSeverity,
+        resolutionInfo: evaluation.resolutionInfo,
         correlationId,
       },
     );

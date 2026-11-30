@@ -369,13 +369,30 @@ export class AlertEvaluationService {
       const previous = previousByRule.get(evaluation.ruleName);
 
       // Notify on transition into firing or into recovering
-      if (evaluation.state === 'firing' && previous?.state !== 'firing') {
+      const shouldNotify =
+        (evaluation.state === 'firing' && previous?.state !== 'firing') ||
+        (evaluation.state === 'recovering' && previous?.state === 'firing');
+
+      if (!shouldNotify) continue;
+
+      // Atomic claim: only one instance sends the notification
+      const claimId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const claimAcquired = this.trackerStore
+        ? await this.trackerStore.tryClaim(evaluation.ruleName, claimId, 30_000)
+        : true;
+
+      if (!claimAcquired) {
+        // Another instance already claimed this notification
+        continue;
+      }
+
+      try {
         await this.notifier.notify(evaluation).catch(() => undefined);
-      } else if (
-        evaluation.state === 'recovering' &&
-        previous?.state === 'firing'
-      ) {
-        await this.notifier.notify(evaluation).catch(() => undefined);
+      } finally {
+        // Release the claim after delivery attempt
+        if (this.trackerStore) {
+          await this.trackerStore.releaseClaim(evaluation.ruleName, claimId);
+        }
       }
     }
 

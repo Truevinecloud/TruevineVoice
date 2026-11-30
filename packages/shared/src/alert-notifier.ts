@@ -52,6 +52,8 @@ export class StructuredLogNotifier implements AlertNotifier {
           consecutiveBreaches: evaluation.consecutiveBreaches,
           suppressed: evaluation.suppressed,
           reason: evaluation.reason,
+          previousSeverity: evaluation.previousSeverity,
+          resolutionInfo: evaluation.resolutionInfo,
           correlationId,
         },
       );

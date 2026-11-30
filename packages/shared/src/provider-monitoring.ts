@@ -9,9 +9,10 @@ import type { MetricCollector } from './observability.js';
 import type { MetricSamplePoint } from './observability.js';
 
 /**
- * Provider-neutral error taxonomy mirrored structurally from
- * `@truevine/telephony`. Shared must not depend on a provider package; callers
- * pass their classified errors into these ports without leaking SDK types.
+ * Provider-neutral error taxonomy. Mirrors the TelephonyErrorKind from
+ * @truevine/telephony structurally, but defined locally to avoid a
+ * dependency from shared to telephony (AGENTS.md dependency direction).
+ * Callers must ensure their error kinds conform to this taxonomy.
  */
 export type ProviderErrorKind =
   | 'invalid_request'

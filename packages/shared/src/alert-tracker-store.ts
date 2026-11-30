@@ -7,6 +7,7 @@
  */
 
 import type { AlertRuleTracker } from './alert.js';
+import type { AlertSeverity } from './metrics.js';
 import {
   buildLogEntry,
   generateCorrelationId,
@@ -19,6 +20,8 @@ export interface AlertTrackerRedisClient {
   del(key: string): Promise<number>;
   keys(pattern: string): Promise<string[]>;
   pipeline(): AlertTrackerRedisPipeline;
+  set(key: string, value: string, ...args: (string | number)[]): Promise<string | null>;
+  eval(script: string, numKeys: number, ...args: (string | number)[]): Promise<unknown>;
 }
 
 /** Minimal Redis pipeline surface needed for alert tracker writes. */
@@ -50,6 +53,20 @@ export interface AlertTrackerStore {
   /** Get all trackers. */
   getAll(): Promise<Map<string, AlertRuleTracker>>;
 
+  /**
+   * Atomically attempt to claim notification ownership for a rule.
+   * Returns true if this instance acquired the claim, false otherwise.
+   * Claims expire after the specified TTL to allow stale claim recovery.
+   */
+  tryClaim(ruleName: string, claimId: string, ttlMs: number): Promise<boolean>;
+
+  /**
+   * Release a previously acquired notification claim.
+   * Only releases if the claim ID matches (prevents stale owners from
+   * releasing newer claims).
+   */
+  releaseClaim(ruleName: string, claimId: string): Promise<void>;
+
   /** Close the store. */
   close(): Promise<void>;
 }
@@ -76,8 +93,28 @@ export class InMemoryAlertTrackerStore implements AlertTrackerStore {
     return new Map(this.trackers);
   }
 
+  private readonly claims = new Map<string, { claimId: string; expiresAt: number }>();
+
+  async tryClaim(ruleName: string, claimId: string, ttlMs: number): Promise<boolean> {
+    const now = Date.now();
+    const existing = this.claims.get(ruleName);
+    if (existing && existing.expiresAt > now && existing.claimId !== claimId) {
+      return false;
+    }
+    this.claims.set(ruleName, { claimId, expiresAt: now + ttlMs });
+    return true;
+  }
+
+  async releaseClaim(ruleName: string, claimId: string): Promise<void> {
+    const existing = this.claims.get(ruleName);
+    if (existing && existing.claimId === claimId) {
+      this.claims.delete(ruleName);
+    }
+  }
+
   async close(): Promise<void> {
     this.trackers.clear();
+    this.claims.clear();
   }
 }
 
@@ -91,15 +128,58 @@ export class InMemoryAlertTrackerStore implements AlertTrackerStore {
 export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly redis: AlertTrackerRedisClient;
   private readonly prefix: string;
+  /** Default TTL for alert tracker keys (7 days). */
   private readonly ttlSeconds: number;
+  /** Redis key prefix for notification claims. */
+  private readonly claimPrefix: string;
 
   constructor(
-    redis: AlertTrackerRedisClient,
-    options: { prefix?: string; ttlSeconds?: number } = {},
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    redis: any,
+    options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
   ) {
-    this.redis = redis;
+    this.redis = redis as AlertTrackerRedisClient;
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
+    this.claimPrefix = options.claimPrefix ?? 'alert:claim:';
+  }
+
+  private claimKey(ruleName: string): string {
+    return `${this.claimPrefix}${ruleName}`;
+  }
+
+  async tryClaim(ruleName: string, claimId: string, ttlMs: number): Promise<boolean> {
+    try {
+      // Atomic SET NX EX: only succeeds if the key doesn't exist
+      // TTL is in seconds, so convert ms to seconds (minimum 1 second)
+      const ttlSeconds = Math.max(1, Math.ceil(ttlMs / 1000));
+      const result = await this.redis.set(
+        this.claimKey(ruleName),
+        claimId,
+        'NX',
+        'EX',
+        ttlSeconds,
+      );
+      return result === 'OK';
+    } catch (_error) {
+      // On Redis failure, allow the operation to proceed (fail-open for availability)
+      return true;
+    }
+  }
+
+  async releaseClaim(ruleName: string, claimId: string): Promise<void> {
+    try {
+      // Only delete if the claim ID matches (prevents stale owners from
+      // releasing newer claims)
+      await this.redis.eval(
+        `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end`,
+        1,
+        this.claimKey(ruleName),
+        claimId,
+      );
+    } catch (_error) {
+      // ignore
+    }
   }
 
   private key(ruleName: string): string {
@@ -127,9 +207,14 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       if (!data || Object.keys(data).length === 0) {
         return undefined;
       }
+      // Handle both old format (direct fields) and new format (JSON in 'data' field)
+      if (data.data) {
+        const parsed = JSON.parse(data.data) as Record<string, string>;
+        return this.deserializeTracker(parsed);
+      }
       return this.deserializeTracker(data);
-    } catch (error) {
-      this.logFailure('read_failed', error);
+    } catch (_error) {
+      this.logFailure('read_failed', _error);
       return undefined;
     }
   }
@@ -137,20 +222,26 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   async set(ruleName: string, tracker: AlertRuleTracker): Promise<void> {
     try {
       const serialized = this.serializeTracker(tracker);
-      const pipeline = this.redis.pipeline();
-      pipeline.hset(this.key(ruleName), serialized);
-      pipeline.expire(this.key(ruleName), this.ttlSeconds);
-      await pipeline.exec();
-    } catch (error) {
-      this.logFailure('write_failed', error);
+      const json = JSON.stringify(serialized);
+      // Atomic set using Lua script: sets all fields and TTL in a single operation
+      // This prevents partial writes and ensures TTL is always set
+      await this.redis.eval(
+        `redis.call('DEL', KEYS[1]); redis.call('HSET', KEYS[1], 'data', ARGV[1]); redis.call('EXPIRE', KEYS[1], ARGV[2]); return 'OK'`,
+        1,
+        this.key(ruleName),
+        json,
+        String(this.ttlSeconds),
+      );
+    } catch (_error) {
+      this.logFailure('write_failed', _error);
     }
   }
 
   async delete(ruleName: string): Promise<void> {
     try {
       await this.redis.del(this.key(ruleName));
-    } catch (error) {
-      this.logFailure('delete_failed', error);
+    } catch (_error) {
+      this.logFailure('delete_failed', _error);
     }
   }
 
@@ -162,12 +253,19 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
         const data = await this.redis.hgetall(key);
         if (data && Object.keys(data).length > 0) {
           const ruleName = key.slice(this.prefix.length);
-          const tracker = this.deserializeTracker(data);
+          // Handle both old format and new format
+          let tracker: AlertRuleTracker;
+          if (data.data) {
+            const parsed = JSON.parse(data.data) as Record<string, string>;
+            tracker = this.deserializeTracker(parsed);
+          } else {
+            tracker = this.deserializeTracker(data);
+          }
           trackers.set(ruleName, tracker);
         }
       }
-    } catch (error) {
-      this.logFailure('read_all_failed', error);
+    } catch (_error) {
+      this.logFailure('read_all_failed', _error);
     }
     return trackers;
   }
@@ -184,6 +282,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       lastNotificationTime: tracker.lastNotificationTime !== undefined ? String(tracker.lastNotificationTime) : '',
       state: tracker.state,
       lastValue: tracker.lastValue !== undefined ? String(tracker.lastValue) : '',
+      lastSeverity: tracker.lastSeverity,
     };
   }
 
@@ -195,6 +294,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
       lastNotificationTime: data.lastNotificationTime ? Number(data.lastNotificationTime) : undefined,
       state: data.state as AlertRuleTracker['state'],
       lastValue: data.lastValue ? Number(data.lastValue) : undefined,
+      lastSeverity: (data.lastSeverity as AlertSeverity) ?? 'ok',
     };
   }
 }
@@ -206,7 +306,8 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  * Otherwise returns an InMemoryAlertTrackerStore.
  */
 export function createAlertTrackerStore(
-  redis: AlertTrackerRedisClient | undefined,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  redis: any,
   options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
@@ -218,3 +319,6 @@ export function createAlertTrackerStore(
   }
   return new InMemoryAlertTrackerStore();
 }
+
+
+
