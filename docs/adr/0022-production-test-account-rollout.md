@@ -25,14 +25,24 @@ consumed privately through the existing audited CSRF-protected HTTP completion
 contract with a custodian-controlled password; no emailed/tester-facing link or
 alternate bootstrap/claim is introduced. Existing owner/password conflicts refuse.
 
-The other ten accounts and two dedicated synthetic tenants commit together with
-append-only identity audits. The completed provision audit uses the approved
+The other ten accounts, primary synthetic tenant and its two suppressed
+synthetic contacts commit together with append-only identity audits. The foreign
+tenant is an existing, separately approved synthetic organization with its own
+owner. The completed provision audit uses the approved
 operation UUID as its database primary key: existing uniqueness plus a fixed
 advisory transaction lock and serializable preflight fence retries/concurrency
 without a new schema. That record binds exact role/user/tenant IDs, inventory,
 bootstrap and initial release. A later approved active tool release may verify or
 disable the original batch by its initial release and operation provenance.
 Unrelated matching emails/slugs are never adopted. No audit or claim is deleted.
+
+W2-03 binds a custodian reference and UTC fixture expiry to each signed provision
+action and stores those fields and tenant-scoped contact IDs in the batch audit.
+Once expired, the batch cannot be provisioned again or used for CLI verification.
+HTTP verification observes the earlier of the action and fixture deadlines.
+An operator separately signs and runs `disable` to retire account access by the
+fixture deadline. The fixture timestamp does not automatically suspend accounts.
+The retirement audit records that the synthetic records were retained.
 
 Actual native HTTP verification is separate from database verification. It checks
 deployed version before sending credentials, uses private isolated jars, refuses

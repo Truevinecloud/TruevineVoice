@@ -7,7 +7,7 @@ import { checkPassword, hashPassword, verifyPassword } from '@truevine/auth/pass
 import { createDatabaseClient } from '@truevine/database';
 import { INVENTORY } from './qa-role-test-kit.mjs';
 import { bootstrapPlatformOwner, readBootstrapApproval } from './bootstrap-platform-owner.mjs';
-import { readPinnedOwnerPublicKey, verifyOwnerAuthorization } from './production-test-rollout-owner-auth.mjs';
+import { readPinnedOwnerPublicKey, validFixtureWindow, verifyOwnerAuthorization } from './production-test-rollout-owner-auth.mjs';
 import { executePrivateHttp } from './production-test-http.mjs';
 
 export const ROLLOUT_ACCOUNTS = INVENTORY.map(account => ({ ...account, email: account.email.replace('@example.invalid', '@truevoice.com') }));
@@ -17,6 +17,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const OWNER = 'qa-platform-owner@truevoice.com';
 const ACTIONS = ['bootstrap', 'initialize', 'provision', 'verify', 'http', 'disable'];
+// NANP 555-0100 through 555-0199 are reserved for fictional use. These
+// contacts have no consent and are explicitly suppressed at creation.
+const FIXTURE_CONTACTS = [
+  { label: 'W2-03 Synthetic Contact 01', destination: '+12025550100' },
+  { label: 'W2-03 Synthetic Contact 02', destination: '+12025550101' },
+];
 const fail = () => { throw new Error('Rollout refused; reconcile approved operation securely.'); };
 
 export function validateRollout(approval, credentials, environment, confirmProduction = false, now = Date.now(), pinnedOwnerPublicKeyDer) {
@@ -64,6 +70,7 @@ export function validateRollout(approval, credentials, environment, confirmProdu
   if (!['bootstrap', 'provision'].includes(approval.action) &&
       [approval.bootstrapOperationId, approval.provisionOperationId].includes(approval.operationId)) fail();
   if (approval.action === 'provision' && (approval.operationId !== approval.provisionOperationId || approval.provisioningReleaseSha !== approval.releaseSha)) fail();
+  if (approval.action === 'provision' && !validFixtureWindow(approval, now)) fail();
   if (['initialize', 'http'].includes(approval.action) && approval.httpAuthorized !== true) fail();
   if (credentials?.version !== 1 || Object.keys(credentials.passwords ?? {}).length !== 11 ||
       Object.keys(credentials.passwords).some(email => !ROLLOUT_ACCOUNTS.some(account => account.email === email)) ||
@@ -149,11 +156,26 @@ export async function executeRollout(approval, credentials, options = {}, depend
       // approved existing synthetic tenant; never create an ownerless fixture or
       // add a second membership to a working test identity/preserved admin.
       if (!isolation || !['truevoice-testing-isolation', 'truevine-voice-qa'].includes(isolation.slug) || isolation.suspendedAt) fail();
-      if (batch && (batch.action !== 'test_rollout.provisioned' || batch.actorUserId !== owner.id || batch.metadata.source !== SOURCE || batch.metadata.inventoryDigest !== INVENTORY_DIGEST ||
+      if (batch && (batch.action !== 'test_rollout.provisioned' || batch.outcome !== 'SUCCESS' || batch.actorUserId !== owner.id || batch.metadata.source !== SOURCE || batch.metadata.inventoryDigest !== INVENTORY_DIGEST ||
           batch.metadata.releaseSha !== approval.provisioningReleaseSha || batch.metadata.bootstrapOperationId !== claim.operationId ||
           batch.metadata.organizationId !== organization?.id || batch.metadata.isolationOrganizationId !== isolation?.id)) fail();
       if (!batch && (organization || approval.action !== 'provision')) fail();
       if (organization?.suspendedAt || isolation?.suspendedAt) fail();
+      let fixture = batch?.metadata.fixture;
+      if (batch && approval.action !== 'disable') {
+        if (!fixture ||
+            !validFixtureWindow({ fixtureExpiresAt: fixture.expiresAt, fixtureCustodianReference: fixture.custodianReference }, Date.now()) ||
+            (approval.action === 'provision' && (fixture.expiresAt !== approval.fixtureExpiresAt ||
+              fixture.custodianReference !== approval.fixtureCustodianReference))) fail();
+        if (!Array.isArray(fixture.contactIds) || fixture.contactIds.length !== FIXTURE_CONTACTS.length ||
+            new Set(fixture.contactIds).size !== FIXTURE_CONTACTS.length || fixture.contactIds.some(id => !UUID.test(id))) fail();
+        for (const [index, id] of fixture.contactIds.entries()) {
+          const contact = await tx.contact.findUnique({ where: { organizationId_id: { organizationId: organization.id, id } } });
+          const expected = FIXTURE_CONTACTS[index];
+          if (!contact || contact.destination !== expected.destination || contact.phoneE164 !== expected.destination ||
+              !contact.suppressedAt || contact.voiceConsentAt || contact.smsConsent !== false) fail();
+        }
+      }
       const accounts = [];
       for (const account of ROLLOUT_ACCOUNTS.filter(item => item.role !== 'PLATFORM_OWNER')) {
         const user = await tx.user.findUnique({ where: { email: account.email }, include });
@@ -176,7 +198,17 @@ export async function executeRollout(approval, credentials, options = {}, depend
           userIds[account.role] = id;
           await audit(tx, randomUUID(), 'test_rollout.account_created', { targetUserId: id, role: account.role, organizationId: account.scope === 'organization' ? organization.id : null });
         }
-        await audit(tx, approval.provisionOperationId, 'test_rollout.provisioned', { organizationId: organization.id, isolationOrganizationId: isolation.id, userIds });
+        const contactIds = [];
+        for (const contact of FIXTURE_CONTACTS) {
+          const row = await tx.contact.create({ data: {
+            organizationId: organization.id, createdById: userIds.OWNER,
+            ...contact, phoneE164: contact.destination, suppressedAt: new Date(),
+            suppressionReason: 'W2-03 synthetic fixture', smsConsent: false,
+          }, select: { id: true } });
+          contactIds.push(row.id);
+        }
+        fixture = { expiresAt: approval.fixtureExpiresAt, custodianReference: approval.fixtureCustodianReference, contactIds };
+        await audit(tx, approval.provisionOperationId, 'test_rollout.provisioned', { organizationId: organization.id, isolationOrganizationId: isolation.id, userIds, fixture });
       }
       if (approval.action === 'disable') {
         const prior = await tx.identityAuditEvent.findUnique({ where: { id: approval.operationId } });
@@ -194,13 +226,17 @@ export async function executeRollout(approval, credentials, options = {}, depend
             for (const session of sessions) await tx.supportAccessSession.update({ where: { organizationId_id: { organizationId, id: session.id } }, data: { revokedAt: now } });
           }
         }
-        if (!prior) await audit(tx, approval.operationId, 'test_rollout.disabled', { organizationId: organization.id });
+        if (!prior) await audit(tx, approval.operationId, 'test_rollout.disabled', {
+          organizationId: organization.id, ...(fixture ? { fixture, fixtureDisposition: 'retained' } : {}),
+        });
       }
       if (['verify', 'http'].includes(approval.action))
         await recordOwnerAuthorization(tx, approval, options, audit, validation.ownerAuthorization);
       if (Date.parse(approval.expiresAt) <= Date.now()) fail();
+      if (approval.action !== 'disable' && Date.parse(fixture?.expiresAt) <= Date.now()) fail();
       return { operationId: approval.operationId, organizationId: organization.id, isolationOrganizationId: isolation.id,
         preservedAdminId: admin.id, ownerId: owner.id, accountCount: 11, state: approval.action === 'disable' ? 'ten-disabled-owner-preserved' : 'verified',
+        ...(fixture ? { fixtureExpiresAt: fixture.expiresAt, fixtureContactCount: fixture.contactIds.length } : {}),
         ...(validation.ownerAuthorization ? { ownerAuthorizationKeyId: validation.ownerAuthorization.keyId,
           ownerAuthorizationDigest: validation.ownerAuthorization.digest } : {}) };
     }, { isolationLevel: 'Serializable', timeout: 120000 });
@@ -234,6 +270,7 @@ export async function rolloutMain(argv = process.argv.slice(2)) {
         email: OWNER, actorUserId: null, preservedAdmin: { userId: null, organizationId: null },
         isolationOrganizationId: null, isolationFixtureAuthorized: false,
         approvalReference: null, operatorReference: null, credentialReference: null, rehearsalReference: null, expiresAt: null,
+        fixtureExpiresAt: null, fixtureCustodianReference: null,
         ownerAuthorization: null,
         database: { hostname: null, port: null, name: null, systemIdentifier: null }, applicationOrigin: 'https://voice.truevinecloud.online', httpAuthorized: false,
       }, credentials: { version: 1, reference: null, passwords: Object.fromEntries(ROLLOUT_ACCOUNTS.map(account => [account.email, null])) } }, null, 2)}\n`); return;

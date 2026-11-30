@@ -10,8 +10,8 @@ The root entry point is `npm run rollout:test-accounts -- <action> ...`.
 - `template`: prints an **invalid/unapproved blank** approval/credential shape. All secret values are null. Use a private editor/password manager to separate the `approval` and `credentials` objects into protected files and populate them; do not put real secrets in stdout, shell arguments, env variables, heredocs, CI, source or Git.
 - `bootstrap`: delegates to the existing first-owner bootstrap, with all its original checks. Needs both opt-in flags, approval/credentials paths and a private activation directory.
 - `initialize`: privately consumes that bootstrap artifact through the actual CSRF-protected password completion endpoint. It verifies the claim/audit/token owner/hash first, requires the correct deployed HTTP health version/environment, and verifies the consumed token and configured password afterward. No email, link delivery, query-string secret or direct replacement of an existing unrelated password.
-- `provision`: creates the other ten identities plus `truevoice-testing` and an empty `truevoice-testing-isolation` tenant. Both names must be unused unless already bound to the same durable operation. The five platform operators have no customer memberships. The five customer users have exactly one test-tenant membership. Records each creation and the completed batch in append-only identity audit.
-- `verify`: checks the actual cluster, preserved admin, approved bootstrap owner, batch provenance, all credential hashes/statuses and exact scopes, without changing credentials/roles.
+- `provision`: creates the other ten identities, `truevoice-testing`, and two suppressed synthetic contacts in that tenant. It binds an existing, independently approved and owned synthetic tenant as the foreign isolation fixture. The five platform operators have no customer memberships. The five customer users have exactly one test-tenant membership. The append-only batch audit binds exact tenant, user and contact IDs, a custodian reference and a UTC expiry.
+- `verify`: checks the actual cluster, preserved admin, approved bootstrap owner, batch provenance, all credential hashes/statuses, exact scopes and the active fixture window. Contact checks require the approved tenant, reserved destinations, suppression, no voice consent and explicit SMS denial.
 - `http`: performs native HTTP sign-ins, wrong-password rejection, role/organization permission checks, ten representative allowed/denied read probes per account, tenant isolation and stale-session rejection after logout. Does not fabricate terms acceptance or exercise paid/privileged mutations. Emits only non-secret final outcomes after every identity passes; failures are fixed diagnostics, never raw errors or partial success claims.
 - `disable`: suspends only the ten batch-owned accounts, revokes authentication sessions, expires unused reset tokens, revokes support rows within the two approved fixture tenants and records a durable disable audit. Authentication-session revocation also invalidates support access elsewhere without editing other tenants. Preserves `admin@truevoice.com`, the bootstrap owner, all passwords, assignments, immutable claim, tenant records and audit history. Repeats safely. No automatic reactivation or delete/reset command exists.
 
@@ -97,6 +97,22 @@ The private credential file has version 1, `reference` matching `credentialRefer
 11. Retire tokens/jars/private shares after confirmed initialization/verification under the approved retention policy. Keep the private credential configuration available only to authorized custodians until approved disable/recovery; never attach it to a review or report.
 
 ## Disable, rollback and uncertain outcomes
+
+Before signing `provision`, supply `fixtureCustodianReference` as a non-secret
+operator register reference and `fixtureExpiresAt` as a future canonical UTC
+timestamp with milliseconds. These signed fields are separate from the
+approval's 24-hour validity. The provision audit is the authoritative fixture
+register. Record the batch UUID, fixture owner, tenant IDs, deadline and
+retirement approval/run references in the private operator register. Do not put
+credentials, customer contact data or provider responses in the register.
+
+The custodian arranges a separately signed `disable` operation by the fixture
+deadline and records its audit event and stale-session checks. The expiry blocks
+the operator's provision and verification commands and caps HTTP verification.
+Application access ends when the authorized `disable` operation runs. Escalate
+an overdue batch to the owner for immediate signed retirement. Synthetic contacts,
+tenant records and audit events are retained as review evidence. Existing batches
+without fixture provenance may be retired through the same signed procedure.
 
 Prepare a separately authorized disable approval with a new stable operation UUID, same provision/bootstrap IDs, original provisioning SHA and the current active tool release SHA. Use action `disable` with its private approval/credential paths and `--confirm-production`. Ten accounts become SUSPENDED; passwords/assignments remain; sessions/reset tokens and fixture support sessions are invalidated. A durable disable audit makes repeating the same operation safe. The two existing owners remain ACTIVE and unchanged. Verify disabled sign-ins and stale sessions through separately approved manual/HTTP checks. The general `http` action requires active accounts and will refuse a disabled batch; its refusal is not a complete post-disable acceptance report.
 

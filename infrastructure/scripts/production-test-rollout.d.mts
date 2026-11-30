@@ -11,6 +11,8 @@ export interface RolloutState {
   preservedAdminId: string;
   ownerId: string;
   accountCount?: number;
+  fixtureExpiresAt?: string;
+  fixtureContactCount?: number;
   state?: string;
   initialized?: boolean;
 }

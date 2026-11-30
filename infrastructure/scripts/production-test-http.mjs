@@ -88,7 +88,9 @@ export async function executePrivateHttp(approval, credentials, options = {}, de
   assert(['initialize', 'http'].includes(approval.action));
   const inspect = dependencies.inspect ?? executeRollout;
   const state = await inspect(approval, credentials, options, dependencies);
-  const controls = { expiresAt: approval.expiresAt, intervalMs: approval.environment === 'production' ? 1000 : 0,
+  const expiresAt = state.fixtureExpiresAt && Date.parse(state.fixtureExpiresAt) < Date.parse(approval.expiresAt)
+    ? state.fixtureExpiresAt : approval.expiresAt;
+  const controls = { expiresAt, intervalMs: approval.environment === 'production' ? 1000 : 0,
     secureCookies: approval.environment === 'production' };
   const health = await privateHttpClient(origin, dependencies.transport, controls).call('GET', '/health');
   assert(health.status === 200 && health.payload?.version === approval.releaseSha && health.payload?.environment === approval.environment);
@@ -108,7 +110,7 @@ export async function executePrivateHttp(approval, credentials, options = {}, de
   }
   const results = [];
   for (const account of ROLLOUT_ACCOUNTS) {
-    assert(Date.parse(approval.expiresAt) > Date.now());
+    assert(Date.parse(expiresAt) > Date.now());
     const client = privateHttpClient(origin, dependencies.transport, controls);
     assert((await client.call('GET', '/api/auth/terms')).status === 200 && client.hasCsrf());
     const incorrect = await client.call('POST', '/api/auth/sign-in', { email: account.email, password: randomBytes(32).toString('base64url') });
