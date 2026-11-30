@@ -126,7 +126,7 @@ export class InMemoryAlertTrackerStore implements AlertTrackerStore {
  * so alert evaluation continues with local state if Redis is unavailable.
  */
 export class RedisAlertTrackerStore implements AlertTrackerStore {
-  private readonly redis: AlertTrackerRedisClient;
+  private readonly redis: any;
   private readonly prefix: string;
   /** Default TTL for alert tracker keys (7 days). */
   private readonly ttlSeconds: number;
@@ -305,7 +305,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  * Otherwise returns an InMemoryAlertTrackerStore.
  */
 export function createAlertTrackerStore(
-  redis: AlertTrackerRedisClient | undefined,
+  redis: any,
   options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
