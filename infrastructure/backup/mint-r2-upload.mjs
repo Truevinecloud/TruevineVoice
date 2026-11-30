@@ -62,6 +62,6 @@ try {
     }),
   );
 } catch {
-  console.error('R2 signing request rejected');
+  process.stderr.write('R2 signing request rejected\n');
   process.exitCode = 1;
 }

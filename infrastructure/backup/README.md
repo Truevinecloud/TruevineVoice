@@ -4,7 +4,7 @@ W1-10 remains **In Progress**. The application deployment ships the reviewed
 source. Installation, storage provisioning, key generation and timers require
 owner approval. Follow the [production activation runbook](../../docs/runbooks/production-backup-activation.md).
 
-The nightly systemd service runs at 02:00 UTC with a five-minute jitter window.
+The nightly systemd service is scheduled for 02:00 UTC.
 It uses native PostgreSQL 18 with a dedicated read-only login, private staging,
 and a root-owned tool installation pinned independently of PM2 and application
 releases. Production receives a public age recipient only.

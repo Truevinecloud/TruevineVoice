@@ -384,13 +384,17 @@ esac
 SH
   chmod 700 "$WORK/native-bin/"*
   export MOCK_S3="$WORK/mock-s3"
-  native_out=$(env -u BACKUP_KEYFILE PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test +    BACKUP_RECIPIENT_FILE="$WORK/recipient.txt" BACKUP_PG_MODE=host BACKUP_PG_BIN_DIR="$WORK/native-bin" +    BACKUP_CONFIG_SOURCE="$WORK/native-config" BACKUP_STATUS_FILE="$WORK/native-status.json" +    bash "$BACKUP" 2>&1); rc=$?
+  native_out=$(env -u BACKUP_KEYFILE PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test \
+    BACKUP_RECIPIENT_FILE="$WORK/recipient.txt" BACKUP_PG_MODE=host BACKUP_PG_BIN_DIR="$WORK/native-bin" \
+    BACKUP_CONFIG_SOURCE="$WORK/native-config" BACKUP_STATUS_FILE="$WORK/native-status.json" \
+    bash "$BACKUP" 2>&1); rc=$?
   if [ "$rc" = 0 ] && [[ "$native_out" = *"server_version_num=180007"* ]] &&
       [ "$(wc -l < "$MOCK_S3/uploads")" = 3 ] &&
       [[ "$(tail -1 "$MOCK_S3/uploads")" = *.manifest.json.age ]]; then
     ok "native mode publishes only ciphertext with the public recipient and commits manifest last"
     native_ts=$(basename "$(tail -1 "$MOCK_S3/uploads")" .manifest.json.age)
-    native_verify=$(PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test +      BACKUP_PG_BIN_DIR="$WORK/native-bin" bash "$RESTORE" --backup "$native_ts" 2>&1); rc=$?
+    native_verify=$(PATH="$WORK/native-bin:$PATH" BACKUP_STORE=s3 BACKUP_BUCKET=test \
+      BACKUP_PG_BIN_DIR="$WORK/native-bin" bash "$RESTORE" --backup "$native_ts" 2>&1); rc=$?
     if [ "$rc" = 0 ] && [[ "$native_verify" = *"VERIFY OK"* && "$native_verify" = *"source server_version_num=180007"* ]]; then
       ok "off-site object contract authenticates both archives and records version evidence"
     else
@@ -789,7 +793,41 @@ fi
 
 echo
 echo "=== 15. retention maths (7 daily / 4 weekly / 3 monthly) ==="
-# Pure function; sourced directly.
+signer_settings="$WORK/signer.json"
+cat > "$signer_settings" <<'JSON'
+{"accountId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accessKeyId":"fixture-id","secretAccessKey":"fixture-only","bucket":"test","endpoint":"https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com","keyPrefix":"prod/postgres","configPrefix":"prod/config"}
+JSON
+signer_stamp=$(date -u +%Y%m%dT%H%M%SZ)
+if SSH_ORIGINAL_COMMAND="$signer_stamp" node "$HERE/mint-r2-upload.mjs" "$signer_settings" |
+  node -e '
+    const assert = require("node:assert/strict");
+    const { createHash } = require("node:crypto");
+    const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const stamp = process.argv[1];
+    const token = Buffer.from(data.SessionToken, "base64").toString();
+    assert.ok(token.startsWith("jwt/"));
+    const jwt = token.slice(4);
+    const claims = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url"));
+    assert.equal(data.SecretAccessKey, createHash("sha256").update(jwt).digest("hex"));
+    assert.deepEqual(claims.actions, ["PutObject", "GetObject"]);
+    assert.equal(claims.scope, undefined);
+    assert.equal(claims.exp - claims.iat, 3600);
+    assert.deepEqual(claims.paths, {prefixPaths: [], objectPaths: [
+      "prod/postgres/" + stamp + ".dump.age",
+      "prod/postgres/" + stamp + ".manifest.json.age",
+      "prod/config/config-" + stamp + ".tar.gz.age",
+    ]});
+  ' "$signer_stamp"; then
+  ok "R2 signer issues only exact-key upload and readback scope"
+else
+  bad "R2 signer credential scope did not match its contract"
+fi
+if SSH_ORIGINAL_COMMAND=20200101T020000Z node "$HERE/mint-r2-upload.mjs" "$signer_settings" >/dev/null 2>&1; then
+  bad "R2 signer issued a credential for a historical point"
+else
+  ok "R2 signer rejects historical points"
+fi
+
 monitor="$HERE/monitor-backup.sh"
 monitor_status="$WORK/monitor-status.json"
 for state in current future stale invalid malformed failed; do

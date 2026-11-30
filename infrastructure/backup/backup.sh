@@ -173,9 +173,11 @@ JSON
   rm -f "$roundtrip"
 
   # The manifest is the last object written and marks the point committed.
+  local manifest_sha
+  manifest_sha=$(sha256_of "$manifest_upload")
   store_put "$manifest_upload" "$manifest_key"
   store_get "$manifest_key" "$roundtrip"
-  verify_sha256 "$roundtrip" "$(sha256_of "$manifest_upload")"
+  verify_sha256 "$roundtrip" "$manifest_sha"
   rm -f "$roundtrip"
 
   # ------------------------------------------------------------ 6. status

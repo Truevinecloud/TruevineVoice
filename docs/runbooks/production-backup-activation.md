@@ -22,7 +22,8 @@ aws s3api put-object --generate-cli-skeleton input | grep -F '"IfNoneMatch"'
 /usr/lib/postgresql/18/bin/pg_dump --version
 
 getent passwd truevine-backup >/dev/null ||
-  sudo useradd --system --user-group --no-create-home --home-dir /nonexistent +    --shell /usr/sbin/nologin truevine-backup
+  sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin truevine-backup
 sudo install -d -o root -g truevine-backup -m 0750 /etc/truevine/backup-capture
 sudo install -d -o truevine-backup -g truevine-backup -m 0700 /var/lib/truevine-backup
 
@@ -32,11 +33,13 @@ DEST="/opt/truevine-backup/releases/$SHA"
 test -d "$SOURCE/infrastructure/backup"
 sudo install -d -o root -g root -m 0755 "$DEST/infrastructure/backup/lib"
 for name in backup.sh monitor-backup.sh request-r2-upload.sh lib/common.sh; do
-  sudo install -o root -g root -m 0644 +    "$SOURCE/infrastructure/backup/$name" "$DEST/infrastructure/backup/$name"
+  sudo install -o root -g root -m 0644 \
+    "$SOURCE/infrastructure/backup/$name" "$DEST/infrastructure/backup/$name"
 done
 sudo ln -s "$DEST" /opt/truevine-backup/current.pending
 sudo mv -Tf /opt/truevine-backup/current.pending /opt/truevine-backup/current
-for name in truevine-backup.service truevine-backup.timer +    truevine-backup-freshness.service truevine-backup-freshness.timer; do
+for name in truevine-backup.service truevine-backup.timer \
+    truevine-backup-freshness.service truevine-backup-freshness.timer; do
   sudo install -o root -g root -m 0644 "$SOURCE/infrastructure/backup/$name" "/etc/systemd/system/$name"
 done
 ```
@@ -71,7 +74,8 @@ confirmed database, schema and migration owner. Replace the
 `actual_migration_owner` value with the real role before execution.
 
 ```bash
-sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d truevine_voice +  -v migration_owner='<actual_migration_owner>' <<'SQL'
+sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d truevine_voice \
+  -v migration_owner='<actual_migration_owner>' <<'SQL'
 CREATE ROLE truevine_backup LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS;
 GRANT CONNECT ON DATABASE truevine_voice TO truevine_backup;
 GRANT USAGE ON SCHEMA public TO truevine_backup;
@@ -112,7 +116,21 @@ grants or reviewed policy. An incomplete dump is a failed backup.
 After resource approval, create a dedicated private R2 bucket with no public
 endpoint or public access. Use the jurisdiction endpoint and region `auto`.
 Apply two-day bucket locks (`172800` seconds) to `prod/postgres/` and
-`prod/config/`. Use a separately administered storage configuration identity.
+`prod/config/`. Use the separately administered storage configuration identity
+on the admin host. For a new dedicated bucket, save this policy and apply it with
+`wrangler r2 bucket lock set "$BUCKET" --file "$LOCK_RULES"` using the approved
+Wrangler installation, then read it back with
+`wrangler r2 bucket lock list "$BUCKET"`.
+
+```json
+{
+  "rules": [
+    {"id":"postgres-upload-window","enabled":true,"prefix":"prod/postgres/","condition":{"type":"Age","maxAgeSeconds":172800}},
+    {"id":"config-upload-window","enabled":true,"prefix":"prod/config/","condition":{"type":"Age","maxAgeSeconds":172800}}
+  ]
+}
+```
+
 Leave lifecycle expiration of both completed-object prefixes disabled. Retain
 the provider default abandoned multipart cleanup. Review lock status and
 verify lock behavior in an approved disposable prefix before acceptance.
@@ -187,8 +205,7 @@ sudo systemctl show truevine-backup-freshness.service -p Result -p ExecMainStatu
 Configure an external monitor for failed services and missed daily/weekly
 success observations, including an unreachable host. Verify the alert delivery
 path before enabling scheduling. The default local freshness threshold is 30h,
-the daily check runs at 06:00 UTC, and nightly backup runs at 02:00 UTC with up
-to five minutes of systemd jitter.
+the daily check runs at 06:00 UTC, and nightly backup is scheduled for 02:00 UTC.
 
 On the approved recovery host install the pinned Node runtime, age, AWS CLI,
 PostgreSQL 18 client, and the reviewed backup and integrity scripts into the
