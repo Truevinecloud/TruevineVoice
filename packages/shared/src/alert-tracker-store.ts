@@ -136,9 +136,10 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   constructor(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
     redis: any,
+    options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
   ) {
-    this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.redis = redis as AlertTrackerRedisClient;
+    this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
     this.claimPrefix = options.claimPrefix ?? 'alert:claim:';
   }
