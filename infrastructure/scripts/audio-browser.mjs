@@ -142,7 +142,9 @@ try {
     await delay(500);
   }
   await mkdir('audio-browser-artifacts', { recursive: true });
-  const desktop = await chromium.launch({ args: ['--use-fake-device-for-media-stream'] });
+  const desktop = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+  });
   try {
     const page = await openLibrary(desktop, {
       viewport: { width: 1440, height: 1000 },
@@ -193,7 +195,11 @@ try {
     await pause.click();
 
     await page.getByRole('button', { name: 'Start recording' }).click();
-    await page.getByText('Recording', { exact: true }).waitFor();
+    const recording = page.getByText('Recording', { exact: true });
+    const recorderError = page.getByRole('alert');
+    await recording.or(recorderError).waitFor();
+    assert.ok(await recording.isVisible(), (await recorderError.allTextContents()).join('\n'));
+    await page.getByLabel('Elapsed recording time').filter({ hasText: /^0:0[1-9]$/ }).waitFor();
     await page.getByRole('button', { name: 'Stop recording' }).click();
     await page.getByLabel('Recording preview', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
