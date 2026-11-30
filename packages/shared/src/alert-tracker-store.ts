@@ -306,6 +306,7 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  * Otherwise returns an InMemoryAlertTrackerStore.
  */
 export function createAlertTrackerStore(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   redis: any,
   options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
 ): AlertTrackerStore {
