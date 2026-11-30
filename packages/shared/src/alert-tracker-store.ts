@@ -306,12 +306,12 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
  * Otherwise returns an InMemoryAlertTrackerStore.
  */
 export function createAlertTrackerStore(
-  redis: AlertTrackerRedisClient | undefined,
+  redis: any,
   options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
   if (enabled && redis) {
-    return new RedisAlertTrackerStore(redis as AlertTrackerRedisClient, {
+    return new RedisAlertTrackerStore(redis, {
       prefix: options.prefix,
       ttlSeconds: options.ttlSeconds,
     });
