@@ -10,6 +10,7 @@ import { auditJustification, type PlatformRole } from '@truevine/auth';
 
 import { HealthService } from '../health/health.service.js';
 import { ObservabilityService } from '../observability/observability.service.js';
+import { PilotMetricsReportService } from './pilot-metrics-report.service.js';
 import { EMERGENCY_STOP_REASON_CODES, type CampaignOperationRecord } from './operations.store.js';
 import { OPERATIONS_STORE } from './tokens.js';
 import type { OperationsStore } from './operations.store.js';
@@ -20,6 +21,7 @@ export class OperationsService {
     @Inject(OPERATIONS_STORE) private readonly operations: OperationsStore,
     @Inject(HealthService) private readonly health: HealthService,
     @Inject(ObservabilityService) private readonly observability: ObservabilityService,
+    @Inject(PilotMetricsReportService) private readonly pilotMetrics: PilotMetricsReportService,
   ) {}
 
   async listOrganizations() {
@@ -92,6 +94,10 @@ export class OperationsService {
       stopResult: result.kind,
       voiceDispatchStopped: false,
     };
+  }
+
+  async pilotMetricsReport(query: unknown) {
+    return this.pilotMetrics.report(query as Record<string, unknown>);
   }
 
   private toCampaignView(campaign: CampaignOperationRecord) {

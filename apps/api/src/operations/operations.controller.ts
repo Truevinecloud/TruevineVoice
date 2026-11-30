@@ -7,6 +7,7 @@ import {
   Inject,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 
@@ -54,6 +55,13 @@ export class OperationsController {
   @RequirePlatformPermission('platform:operations:read')
   metrics() {
     return this.operations.metrics();
+  }
+
+  @Get('pilot-metrics/report')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:operations:read')
+  pilotMetricsReport(@Query() query: unknown) {
+    return this.operations.pilotMetricsReport(query);
   }
 
   @Post('organizations/:organizationId/campaigns/:campaignId/emergency-stop')
