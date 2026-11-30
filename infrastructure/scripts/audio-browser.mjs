@@ -196,7 +196,7 @@ try {
 
     await page.getByRole('button', { name: 'Start recording' }).click();
     const recording = page.getByText('Recording', { exact: true });
-    const recorderError = page.getByRole('alert');
+    const recorderError = page.locator('.notice-error[role="alert"]');
     await recording.or(recorderError).waitFor();
     assert.ok(await recording.isVisible(), (await recorderError.allTextContents()).join('\n'));
     await page.getByLabel('Elapsed recording time').filter({ hasText: /^0:0[1-9]$/ }).waitFor();
