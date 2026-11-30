@@ -31,7 +31,7 @@ export const BULLMQ_MAX_RETRIES_PER_REQUEST: null = null;
  * `prefix` is pinned so that queue key names are stable and namespaced.
  */
 export interface BullConnectionOptions {
-  readonly connection: RedisOptions;
+  readonly connection: RedisOptions | Redis;
 }
 
 /** The minimal surface a health probe needs from a Redis client. */
@@ -85,7 +85,7 @@ export function createBullConnection(client: Redis): BullConnectionOptions {
  * its own client from these options. BullMQ reads `url` out of the options and
  * passes the remainder to ioredis.
  */
-export function createBullConnectionOptions(redisUrl: string): BullConnectionOptions {
+export function createBullConnectionOptions(redisUrl: string): BullConnectionOptions & { connection: RedisOptions } {
   return { connection: { ...createRedisConnectionOptions(), url: redisUrl } };
 }
 

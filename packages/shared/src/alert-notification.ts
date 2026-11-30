@@ -7,13 +7,16 @@
  */
 
 import { createHmac } from 'node:crypto';
-import type { AlertEvaluation, AlertSeverity } from './alert.js';
+import type { AlertEvaluation } from './alert.js';
+import type { AlertSeverity } from './metrics.js';
 import type { AlertNotifier } from './alert.js';
 import {
   buildLogEntry,
   generateCorrelationId,
   redactRecord,
   serializeLogEntry,
+  StructuredLogger,
+  consoleStructuredLogger,
 } from './logging.js';
 
 /** Notification destination types. */
@@ -84,14 +87,11 @@ export interface DeliveryResult {
 export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
-  private readonly logger = {
-    log: (msg: string) => console.log(msg),
-    warn: (msg: string) => console.warn(msg),
-    error: (msg: string) => console.error(msg),
-  };
+  private readonly logger: StructuredLogger;
 
-  constructor(config: NotificationServiceConfig) {
+  constructor(config: NotificationServiceConfig, logger?: StructuredLogger) {
     this.config = config;
+    this.logger = logger ?? consoleStructuredLogger;
   }
 
   /** Get enabled destinations that match the severity. */
@@ -119,11 +119,11 @@ export class NotificationService implements AlertNotifier {
     );
 
     // Log results
-    for (let i = 0; i < results.length; i++) {
-      const result = results[i];
+    results.forEach((result, i) => {
       const dest = destinations[i];
+      if (!dest) return;
       if (result.status === 'fulfilled') {
-        const delivery = result.value;
+        const delivery: DeliveryResult = result.value;
         if (delivery.success) {
           this.logger.log(
             `Alert notification delivered to ${dest.name} (${delivery.latencyMs}ms)`,
@@ -134,17 +134,18 @@ export class NotificationService implements AlertNotifier {
           );
         }
       } else {
+        const reason: unknown = result.reason;
         this.logger.error(
-          `Alert notification threw for ${dest.name}: ${result.reason}`,
+          `Alert notification threw for ${dest.name}: ${reason instanceof Error ? reason.message : String(reason)}`,
         );
       }
-    }
+    });
   }
 
   /** Build the notification payload with sensitive data redacted. */
   private buildPayload(evaluation: AlertEvaluation, correlationId: string) {
     const rawPayload = {
-      event: 'alert_evaluation',
+      event: evaluation.state === 'recovering' ? 'alert_recovery' : 'alert_evaluation',
       correlationId,
       timestamp: new Date().toISOString(),
       ruleName: evaluation.ruleName,
@@ -157,6 +158,13 @@ export class NotificationService implements AlertNotifier {
       consecutiveBreaches: evaluation.consecutiveBreaches,
       suppressed: evaluation.suppressed,
       reason: evaluation.reason,
+      // Include recovery-specific fields
+      ...(evaluation.state === 'recovering' && {
+        recovered: true,
+        previousSeverity: evaluation.reason?.includes('was:')
+          ? evaluation.reason.split('was:')[1]?.split(' ')[0]
+          : evaluation.severity,
+      }),
     };
     // Redact any sensitive fields that might have leaked into the evaluation
     return redactRecord(rawPayload);
@@ -166,7 +174,7 @@ export class NotificationService implements AlertNotifier {
   private async deliverToDestination(
     destination: NotificationDestination,
     payload: Record<string, unknown>,
-    evaluation: AlertEvaluation,
+    _evaluation: AlertEvaluation,
   ): Promise<DeliveryResult> {
     const startTime = Date.now();
 
@@ -283,8 +291,8 @@ export class NotificationService implements AlertNotifier {
  * - ALERT_EMAIL_TO: Comma-separated email addresses (optional)
  * - ALERT_EMAIL_FROM: Sender email (optional)
  */
-export function createNotificationServiceFromEnv(): NotificationService {
-  const destinations: NotificationDestination[] = [];
+export function createNotificationServiceFromEnv(logger?: StructuredLogger): NotificationService {
+  let destinations: NotificationDestination[] = [];
 
   // Critical webhook
   const criticalWebhookUrl = process.env['ALERT_WEBHOOK_URL'];
@@ -300,9 +308,9 @@ export function createNotificationServiceFromEnv(): NotificationService {
     });
   }
 
-  // Warning webhook (separate or same URL - both get registered)
+  // Warning webhook (separate URL only - if same as critical, we use single destination)
   const warningWebhookUrl = process.env['ALERT_WEBHOOK_WARNING_URL'];
-  if (warningWebhookUrl) {
+  if (warningWebhookUrl && warningWebhookUrl !== criticalWebhookUrl) {
     destinations.push({
       name: 'warning-webhook',
       channel: 'webhook',
@@ -312,16 +320,17 @@ export function createNotificationServiceFromEnv(): NotificationService {
       hmacSecret,
     });
   } else if (criticalWebhookUrl) {
-    // If no separate warning URL, still register the critical URL for warnings
-    // so both severities can be delivered to the same endpoint
-    destinations.push({
-      name: 'warning-webhook',
-      channel: 'webhook',
-      url: criticalWebhookUrl,
-      minSeverity: 'warning',
-      enabled: true,
-      hmacSecret,
-    });
+    // If no separate warning URL or it's the same as critical,
+    // use a single destination that covers both warning and critical
+    // (the critical-webhook already covers critical; update its minSeverity)
+    const existing = destinations.find(d => d.name === 'critical-webhook');
+    if (existing) {
+      destinations = destinations.map(d =>
+        d.name === 'critical-webhook'
+          ? { ...d, name: 'webhook', minSeverity: 'warning' as AlertSeverity }
+          : d
+      );
+    }
   }
 
   // Email (placeholder - requires integration)
@@ -342,7 +351,7 @@ export function createNotificationServiceFromEnv(): NotificationService {
     defaultWebhookTimeoutMs: 10_000,
     defaultWebhookRetries: 3,
     defaultWebhookBackoffMs: 1_000,
-  });
+  }, logger);
 }
 
 /**

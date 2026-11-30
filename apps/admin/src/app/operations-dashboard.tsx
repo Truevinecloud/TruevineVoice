@@ -155,47 +155,70 @@ export default function OperationsDashboard() {
     setLoading(true);
     setError('');
     try {
+      // First, authenticate the operator - this must succeed for any dashboard access
       const me = await api<Operator>('/platform/operations/me');
-      const [orgRows, campaignRows, healthReport, observabilityReport] = await Promise.all([
+      setOperator(me);
+
+      // Then fetch dashboard data independently - metrics failure shouldn't clear auth
+      const [orgRows, campaignRows, healthReport] = await Promise.all([
         api<Organization[]>('/platform/operations/organizations'),
         api<Campaign[]>('/platform/operations/campaigns'),
         api<Health>('/platform/operations/health'),
-        api<ObservabilityState>('/platform/operations/metrics'),
       ]);
-      setOperator(me);
       setOrganizations(orgRows);
       setCampaigns(campaignRows);
       setHealth(healthReport);
-      setObservability(observabilityReport);
-      setLastUpdated(new Date().toLocaleString());
-      setMessage('');
-    } catch (caught) {
-      const status = (caught as Error & { status?: number }).status;
-      setOperator(null);
-      if (status === 403) {
-        const supportAccess = await api<{ platformRole: string } | null>('/platform/support/me').catch(() => null);
-        if (supportAccess) {
-          router.push('/support');
-          return;
-        }
-        const technicalAccess = await api<{ platformRole: string } | null>('/platform/technical/me').catch(() => null);
-        if (technicalAccess) {
-          router.push('/technical');
-          return;
-        }
-        const auditorAccess = await api<{ platformRole: string } | null>('/platform/audit/me').catch(() => null);
-        if (auditorAccess) {
-          router.push('/auditor');
-          return;
+
+      // Fetch metrics independently - failure shouldn't clear authenticated operator
+      try {
+        const observabilityReport = await api<ObservabilityState>('/platform/operations/metrics');
+        setObservability(observabilityReport);
+      } catch (metricsError) {
+        const metricsStatus = (metricsError as Error & { status?: number }).status;
+        setObservability(null);
+        if (metricsStatus === 404) {
+          setMessage('System metrics endpoint not available. Dashboard data loaded.');
+        } else if (metricsStatus === 403) {
+          setMessage('Insufficient permissions for system metrics.');
+        } else if (metricsStatus === 401) {
+          setMessage('Session expired. Please sign in again.');
+        } else {
+          setMessage('System metrics temporarily unavailable. Dashboard data loaded.');
         }
       }
-      setError(
-        status === 401
-          ? 'Sign in with an approved platform account.'
-          : status === 403
-            ? 'This account does not have Operations Admin access.'
-            : 'Operations data is temporarily unavailable.',
-      );
+
+      setLastUpdated(new Date().toLocaleString());
+    } catch (caught) {
+      const status = (caught as Error & { status?: number }).status;
+      // Only clear operator on authentication/authorization failures
+      if (status === 401 || status === 403) {
+        setOperator(null);
+        if (status === 403) {
+          const supportAccess = await api<{ platformRole: string } | null>('/platform/support/me').catch(() => null);
+          if (supportAccess) {
+            router.push('/support');
+            return;
+          }
+          const technicalAccess = await api<{ platformRole: string } | null>('/platform/technical/me').catch(() => null);
+          if (technicalAccess) {
+            router.push('/technical');
+            return;
+          }
+          const auditorAccess = await api<{ platformRole: string } | null>('/platform/audit/me').catch(() => null);
+          if (auditorAccess) {
+            router.push('/auditor');
+            return;
+          }
+        }
+        setError(
+          status === 401
+            ? 'Sign in with an approved platform account.'
+            : 'This account does not have Operations Admin access.',
+        );
+      } else {
+        // Network or server errors - keep operator but show error
+        setError('Operations data is temporarily unavailable.');
+      }
     } finally {
       setLoading(false);
     }

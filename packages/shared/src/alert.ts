@@ -117,13 +117,18 @@ export function evaluateRule(
     shouldNotify = true;
   } else if (shouldRecover) {
     state = 'recovering';
+    shouldNotify = true;
+    reason = `recovered from ${tracker.state} (was: ${tracker.lastValue !== undefined ? tracker.lastValue : 'unknown'})`;
   } else {
     state = tracker.state;
   }
 
   if (shouldNotify) {
     const cooldownMs = rule.cooldownMs ?? 0;
+    // Don't apply cooldown to recovery notifications - they should always fire
+    const isRecovery = state === 'recovering';
     const inCooldown =
+      !isRecovery &&
       cooldownMs > 0 &&
       tracker.lastNotificationTime !== undefined &&
       now - tracker.lastNotificationTime < cooldownMs;

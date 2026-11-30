@@ -86,7 +86,7 @@ export class ProviderMonitor {
     this.consecutiveSuccesses = 0;
     this.lastFailureTimestamp = new Date().toISOString();
     this.lastError = classification;
-    this.errorsByKind[classification.kind] += 1;
+    this.errorsByKind[classification.kind as TelephonyErrorKind] += 1;
   }
 
   /** Records a raw failure (for backward compatibility). */
