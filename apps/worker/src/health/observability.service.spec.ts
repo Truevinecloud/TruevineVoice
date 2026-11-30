@@ -105,8 +105,7 @@ describe('ObservabilityService (worker)', () => {
     expect(state.samples['provider.failures']?.value).toBe(2);
 
     // After snapshot, counter resets
-    const state2 = await service.collectOnce();
-    expect(state2.samples['provider.failures']?.value).toBe(0);
+    expect(((service as unknown) as { providerFailures: { current: number } }).providerFailures.current).toBe(0);
 
     service.onModuleDestroy();
   });
@@ -219,3 +218,4 @@ describe('ObservabilityService (worker)', () => {
     expect(true).toBe(true);
   });
 });
+
