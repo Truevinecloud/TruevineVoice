@@ -5,6 +5,7 @@ import type { AudioObjectStore, TextToSpeechProvider } from '@truevine/audio';
 import { hashToken } from '@truevine/auth';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buffer } from 'node:stream/consumers';
 import { AudioController } from '../src/audio/audio.controller.js';
 import { AudioService } from '../src/audio/audio.service.js';
 import type { AudioStore, AudioAssetRecord } from '../src/audio/audio.store.js';
@@ -159,7 +160,66 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     ['post', '/recordings'],
     ['post', '/tts'],
     ['post', '/asset-a/playback-link'],
+    ['get', '/asset-a/content'],
   ] as const;
+  it('plays saved upload bytes and serves authorized seek ranges on later requests', async () => {
+    store.completeOperation.mockImplementationOnce(async (_input, blob) => {
+      if (!blob) throw new Error('Expected audio bytes with the stored asset');
+      objects.getObject.mockResolvedValue(blob);
+      return asset;
+    });
+    const saved = await call('post', '/recordings')
+      .field('name', 'Synthetic upload')
+      .attach('file', wav(), { filename: 'sample.wav', contentType: 'audio/wav' });
+    expect(saved.status).toBe(201);
+    const path = `/${saved.body.id}/content`;
+    const parseAudio: Parameters<ReturnType<typeof call>['parse']>[0] = (stream, callback) => {
+      void buffer(stream).then((bytes) => callback(null, bytes), callback);
+    };
+    const playback = await call('get', path).buffer(true).parse(parseAudio);
+    expect(playback.status).toBe(200);
+    expect(playback.headers['content-type']).toBe('audio/wav');
+    expect(playback.headers['content-length']).toBe('46');
+    expect(playback.headers['cache-control']).toBe('private, no-store');
+    expect(playback.body).toEqual(wav());
+    const range = await call('get', path).set('range', 'bytes=0-1').buffer(true).parse(parseAudio);
+    expect(range.status).toBe(206);
+    expect(range.headers['content-range']).toBe('bytes 0-1/46');
+    expect(range.headers['content-length']).toBe('2');
+    expect(range.body).toEqual(wav().subarray(0, 2));
+    const unsatisfiable = await call('get', path).set('range', 'bytes=46-');
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers['content-range']).toBe('bytes */46');
+    expect(store.completeOperation).toHaveBeenCalledTimes(1);
+    expect(tts.synthesize).not.toHaveBeenCalled();
+  });
+
+  it('returns a controlled error when the stored blob is missing', async () => {
+    objects.getObject.mockRejectedValueOnce(new Error('Missing synthetic blob'));
+    const response = await call('get', '/asset-a/content');
+    expect(response.body.error.code).toBe('audio_provider_unavailable');
+    expect(store.recordPlaybackLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects a mismatched upload MIME type before storing an asset', async () => {
+    const response = await call('post', '/recordings')
+      .field('name', 'Wrong format')
+      .attach('file', wav(), { filename: 'sample.mp3', contentType: 'audio/mpeg' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('invalid_audio');
+    expect(store.completeOperation).not.toHaveBeenCalled();
+  });
+
+  it('refuses playback after the session expires', async () => {
+    await auth.createSession(aSession({
+      userId: 'user-1',
+      tokenHash: hashToken('expired-audio-session'),
+      expiresAt: new Date(0),
+    }));
+    const response = await call('get', '/asset-a/content').set('cookie', 'tv_session=expired-audio-session');
+    expect(response.status).toBe(401);
+    noOperations();
+  });
   it('allows Campaign Manager listing, voices, recording, synthesis and playback through fake ports', async () => {
     const list = await call('get');
     expect(list.status).toBe(200);

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { messageFor, request, upload } from '../../../lib/api';
+import { browserApiUrl } from '../../../lib/api-target';
 import { EmptyState, SectionCard } from '../AppUI';
 
 interface Asset {
@@ -50,6 +51,53 @@ function formatDuration(milliseconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+function SavedAudioPlayer({
+  organizationId,
+  assetId,
+  name,
+}: {
+  organizationId: string;
+  assetId: string;
+  name: string;
+}): React.JSX.Element {
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const src = browserApiUrl(`/organizations/${organizationId}/audio-assets/${assetId}/content`);
+  return (
+    <div className="audio-preview saved-audio-player">
+      <audio
+        key={attempt}
+        controls
+        preload="none"
+        src={src}
+        aria-label={`Playback for ${name}`}
+        aria-busy={waiting}
+        onWaiting={() => setWaiting(true)}
+        onCanPlay={() => setWaiting(false)}
+        onPlaying={() => setWaiting(false)}
+        onPause={() => setWaiting(false)}
+        onError={() => {
+          setWaiting(false);
+          setFailed(true);
+        }}
+      />
+      {waiting && <p role="status">Loading audio…</p>}
+      {failed && (
+        <div className="notice notice-error" role="alert">
+          <p>Could not play this audio. Retry playback or sign in again if your session expired. If the problem persists, try a browser that supports this audio format.</p>
+          <button className="button-secondary" type="button" onClick={() => {
+            setFailed(false);
+            setAttempt((current) => current + 1);
+          }}>
+            Reset player
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AudioLibrary({
   organizationId,
   canCreate,
@@ -68,6 +116,7 @@ export function AudioLibrary({
   const [busy, setBusy] = useState(false);
   const [busyAction, setBusyAction] = useState<'recording' | 'tts' | null>(null);
   const [loading, setLoading] = useState(true);
+  const [libraryError, setLibraryError] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [recording, setRecording] = useState(false);
@@ -162,7 +211,7 @@ export function AudioLibrary({
 
   async function refresh(): Promise<void> {
     setLoading(true);
-    setError('');
+    setLibraryError('');
     try {
       const { assets: items, voiceInfo } = await fetchLibrary(organizationId);
       if (!mounted.current) return;
@@ -173,7 +222,7 @@ export function AudioLibrary({
       setLanguage((current) => current || voiceInfo.voices[0]?.language || '');
       setVoice((current) => current || voiceInfo.voices[0]?.id || '');
     } catch (cause) {
-      if (mounted.current) setError(messageFor(cause));
+      if (mounted.current) setLibraryError(messageFor(cause));
     } finally {
       if (mounted.current) setLoading(false);
     }
@@ -192,7 +241,7 @@ export function AudioLibrary({
         setVoice((current) => current || voiceInfo.voices[0]?.id || '');
       })
       .catch((cause: unknown) => {
-        if (active) setError(messageFor(cause));
+        if (active) setLibraryError(messageFor(cause));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -395,26 +444,13 @@ export function AudioLibrary({
     setNotice('Ready for a new generation request.');
   }
 
-  async function play(asset: Asset): Promise<void> {
-    setError('');
-    try {
-      // The authorized content route is the single playback boundary and records
-      // usage once. Do not also request a playback link for the same play.
-      const audio = new Audio(
-        `/organizations/${organizationId}/audio-assets/${asset.id}/content`,
-      );
-      await audio.play();
-    } catch (cause) {
-      setError(messageFor(cause));
-    }
-  }
-
   return (
     <div className="audio-library">
       {loading && <p role="status">Loading the audio library…</p>}
-      {error && (
+      {error && <p className="notice notice-error" role="alert">{error}</p>}
+      {libraryError && (
         <div className="notice notice-error" role="alert">
-          <p>{error}</p>
+          <p>{libraryError}</p>
           {!loading && (
             <button
               className="button-secondary"
@@ -478,7 +514,7 @@ export function AudioLibrary({
                     type="button"
                     onClick={discardRecording}
                   >
-                    Discard
+                    Discard recording
                   </button>
                 </>
               ) : (
@@ -504,18 +540,19 @@ export function AudioLibrary({
                     disabled={busy}
                     onClick={discardRecording}
                   >
-                    Discard
+                    Discard recording
                   </button>
                 </>
               )}
               <label className="file-picker">
-                <span>Or choose an audio file</span>
+                <span>Upload audio</span>
                 <input
                   type="file"
                   accept={SUPPORTED_MIME_TYPES.join(',')}
                   disabled={busy || !storageAvailable}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
+                    event.target.value = '';
                     if (file) void saveRecording(file, file.name);
                   }}
                 />
@@ -657,11 +694,10 @@ export function AudioLibrary({
                 {ttsPreview && (
                   <div className="audio-preview">
                     <p className="field-hint">Preview the generated audio:</p>
-                    <audio
-                      controls
-                      preload="none"
-                      src={`/organizations/${organizationId}/audio-assets/${ttsPreview.id}/content`}
-                      aria-label={`Generated audio preview: ${ttsPreview.name}`}
+                    <SavedAudioPlayer
+                      organizationId={organizationId}
+                      assetId={ttsPreview.id}
+                      name={ttsPreview.name}
                     />
                   </div>
                 )}
@@ -687,14 +723,14 @@ export function AudioLibrary({
             <ul>
               {assets.map((asset) => (
                 <li key={asset.id}>
-                  <strong>{asset.name}</strong> — {asset.source};{' '}
-                  {asset.durationMs === null
-                    ? 'duration unavailable'
-                    : `${Math.round(asset.durationMs / 1000)} sec`}
-                  ; {asset.campaignCount} campaigns{' '}
-                  <button type="button" onClick={() => void play(asset)}>
-                    Play
-                  </button>
+                  <div className="audio-asset-details">
+                    <strong>{asset.name}</strong>
+                    <span className="field-hint">
+                      {asset.durationMs === null ? 'Duration unavailable' : formatDuration(asset.durationMs)}
+                      {' · '}{asset.campaignCount} campaigns
+                    </span>
+                  </div>
+                  <SavedAudioPlayer organizationId={organizationId} assetId={asset.id} name={asset.name} />
                 </li>
               ))}
             </ul>
