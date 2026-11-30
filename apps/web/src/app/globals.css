@@ -3195,3 +3195,7 @@ button:disabled {
 .workspace-skeleton > div { min-height: 9rem; border: 1px solid var(--card-border); border-radius: .85rem; background: var(--card-bg); }
 .organization-switcher select:disabled { opacity: .7; cursor: wait; }
 @media (max-width: 640px) { .workspace-skeleton { grid-template-columns: 1fr; } }
+
+
+.skip-to-content { position: absolute; top: -100%; left: 0; z-index: 100; padding: 0.5rem 1rem; background: #0f6757; color: #fff; font-weight: 600; text-decoration: none; border-radius: 0 0 0.5rem 0; transition: top 0.1s ease; }
+.skip-to-content:focus { top: 0; }
