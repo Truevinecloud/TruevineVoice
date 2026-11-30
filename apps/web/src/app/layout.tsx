@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 import { WEB_APP_INFO } from '../lib/app-info';
 import './globals.css';
-import './app/app/design-system/tokens.css';
+import './app/design-system/tokens.css';
 
 export const metadata: Metadata = {
   title: WEB_APP_INFO.product,
@@ -21,3 +21,4 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     </html>
   );
 }
+
