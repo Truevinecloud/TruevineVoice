@@ -20,7 +20,7 @@
   },
   "dependencies": {
     "@truevine/shared": "0.1.0",
-    "bullmq": "6.7.10",
+    "bullmq": "6.3.11",
     "ioredis": "6.0.0"
   },
   "devDependencies": {
