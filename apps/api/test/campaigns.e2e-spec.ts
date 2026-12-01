@@ -614,9 +614,10 @@ describe('campaign routes: validation over HTTP', () => {
   describe('campaign activation and scheduling', () => {
     /** Builds a draft campaign that passes preflight: audio + consented contact. */
     async function readyDraft(caller: Awaited<ReturnType<typeof asUser>>) {
+      const groupName = `Activation ${RUN}-${randomUUID().slice(0, 8)}`;
       const group = await caller
         .post(`/organizations/${ORG}/contact-groups`)
-        .send({ name: `Activation ${RUN}` });
+        .send({ name: groupName });
       expect(group.status).toBe(201);
       const contact = await caller
         .post(`/organizations/${ORG}/contacts`)
