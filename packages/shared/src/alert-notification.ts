@@ -8,6 +8,9 @@
 
 import { createHmac } from 'node:crypto';
 import type { AlertEvaluation, AlertNotifier } from './alert.js';
+import type { StructuredLogger } from './logging.js';
+import { consoleStructuredLogger } from './logging.js';
+import type { AlertTrackerStore } from './alert-tracker-store.js';
 import type { AlertSeverity } from './metrics.js';
 import {
   buildLogEntry,
@@ -84,9 +87,11 @@ export interface DeliveryResult {
 export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
+  private readonly logger: StructuredLogger;
 
-  constructor(config: NotificationServiceConfig) {
+  constructor(config: NotificationServiceConfig, logger?: StructuredLogger) {
     this.config = config;
+    this.logger = logger ?? consoleStructuredLogger;
   }
 
   private log(
@@ -310,7 +315,10 @@ export class NotificationService implements AlertNotifier {
  * - ALERT_EMAIL_TO: Comma-separated email addresses (optional)
  * - ALERT_EMAIL_FROM: Sender email (optional)
  */
-export function createNotificationServiceFromEnv(): NotificationService {
+export function createNotificationServiceFromEnv(
+  trackerStore?: AlertTrackerStore,
+  logger?: StructuredLogger,
+): NotificationService {
   const destinations: NotificationDestination[] = [];
 
   // Critical webhook
@@ -392,12 +400,15 @@ export function createNotificationServiceFromEnv(): NotificationService {
     deduplicatedDestinations.push(dest);
   }
 
-  return new NotificationService({
-    destinations: deduplicatedDestinations,
-    defaultWebhookTimeoutMs: 10_000,
-    defaultWebhookRetries: 3,
-    defaultWebhookBackoffMs: 1_000,
-  });
+  return new NotificationService(
+    {
+      destinations: deduplicatedDestinations,
+      defaultWebhookTimeoutMs: 10_000,
+      defaultWebhookRetries: 3,
+      defaultWebhookBackoffMs: 1_000,
+    },
+    logger,
+  );
 }
 
 /**

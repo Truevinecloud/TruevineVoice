@@ -12,6 +12,8 @@ import {
   buildLogEntry,
   generateCorrelationId,
   serializeLogEntry,
+  type StructuredLogger,
+  consoleStructuredLogger,
 } from './logging.js';
 
 /** Minimal Redis hash surface needed for alert tracker persistence. */
@@ -132,16 +134,19 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   private readonly ttlSeconds: number;
   /** Redis key prefix for notification claims. */
   private readonly claimPrefix: string;
+  /** Structured logger for diagnostic output. */
+  private readonly logger: StructuredLogger;
 
   constructor(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
     redis: any,
-    options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string } = {},
+    options: { prefix?: string; ttlSeconds?: number; claimPrefix?: string; logger?: StructuredLogger } = {},
   ) {
     this.redis = redis as AlertTrackerRedisClient;
     this.prefix = options.prefix ?? ALERT_TRACKER_PREFIX;
     this.ttlSeconds = options.ttlSeconds ?? DEFAULT_TRACKER_TTL_SECONDS;
     this.claimPrefix = options.claimPrefix ?? 'alert:claim:';
+    this.logger = options.logger ?? consoleStructuredLogger;
   }
 
   private claimKey(ruleName: string): string {
@@ -308,13 +313,14 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
 export function createAlertTrackerStore(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   redis: any,
-  options: { enabled?: boolean; prefix?: string; ttlSeconds?: number } = {},
+  options: { enabled?: boolean; prefix?: string; ttlSeconds?: number; logger?: StructuredLogger } = {},
 ): AlertTrackerStore {
   const enabled = options.enabled ?? true;
   if (enabled && redis) {
     return new RedisAlertTrackerStore(redis, {
       prefix: options.prefix,
       ttlSeconds: options.ttlSeconds,
+      logger: options.logger,
     });
   }
   return new InMemoryAlertTrackerStore();
