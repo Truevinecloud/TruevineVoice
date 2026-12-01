@@ -647,7 +647,7 @@ describe('campaign routes: validation over HTTP', () => {
           name: 'Synthetic activation audio',
           source: 'RECORDING',
           mimeType: 'audio/wav',
-          storageKey: `${ORG}/audio/e2e/${RUN}/activate.wav`,
+          storageKey: `${ORG}/audio/e2e/${RUN}/${randomUUID()}/activate.wav`,
           checksumSha256: 'a'.repeat(64),
           byteSize: 64n,
           durationMs: 1000,
