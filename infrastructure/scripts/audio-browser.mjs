@@ -364,9 +364,9 @@ try {
     await campaign.getByRole('button', { name: 'Back' }).click();
     await campaign.getByRole('button', { name: 'Continue' }).click();
     await campaign.waitForFunction(() => {
-      const header = document.querySelector('.app-topbar')?.getBoundingClientRect();
-      const cancel = document.querySelector('.campaign-builder__cancel')?.getBoundingClientRect();
-      const active = document.activeElement;
+      const header = globalThis.document.querySelector('.app-topbar')?.getBoundingClientRect();
+      const cancel = globalThis.document.querySelector('.campaign-builder__cancel')?.getBoundingClientRect();
+      const active = globalThis.document.activeElement;
       return header && cancel && cancel.top >= header.bottom &&
         active?.textContent?.includes('Step 5 of 5') &&
         active.getBoundingClientRect().top >= header.bottom;
