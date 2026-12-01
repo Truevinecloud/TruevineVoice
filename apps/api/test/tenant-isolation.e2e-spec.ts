@@ -838,6 +838,40 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     expect(exportResponse.text).not.toContain(cb);
   });
 
+  it('restricts operations metrics and credential rotation to their platform permissions', async () => {
+    const metrics = '/platform/operations/metrics';
+    const rotation = '/platform/voice-providers/SANDBOX/rotation';
+    expect((await http(platform, 'get', metrics)).status).toBe(200);
+    expect((await http(null, 'get', metrics)).status).toBe(401);
+    expect((await http(ua, 'get', metrics)).status).toBe(403);
+
+    await db.platformRoleAssignment.create({ data: { userId: outsider, role: 'TECHNICAL_ADMIN' } });
+    try {
+      expect((await http(outsider, 'get', metrics)).status).toBe(403);
+      const before = await db.voiceProviderConfiguration.findMany({ orderBy: { environment: 'asc' } });
+      const body = { apiKey: 'synthetic-w703-rotation-key' };
+      const attempts = [
+        [await request(app.getHttpServer()).put(rotation).send(body), 401],
+        [await request(app.getHttpServer()).put(rotation)
+          .set('Cookie', 'tv_session=' + tokens.get(platform)).send(body), 403],
+        [await request(app.getHttpServer()).put(rotation)
+          .set('Cookie', 'tv_session=' + tokens.get(ua) + '; tv_csrf=' + csrf)
+          .set('x-truevine-csrf', csrf).send(body), 403],
+        [await request(app.getHttpServer()).put(rotation)
+          .set('Cookie', 'tv_session=' + tokens.get(outsider) + '; tv_csrf=' + csrf)
+          .set('x-truevine-csrf', csrf).send(body), 403],
+      ] as const;
+      for (const [response, status] of attempts) {
+        expect(response.status).toBe(status);
+        expect(response.text).not.toContain(body.apiKey);
+      }
+      expect(await db.voiceProviderConfiguration.findMany({ orderBy: { environment: 'asc' } }))
+        .toEqual(before);
+    } finally {
+      await db.platformRoleAssignment.deleteMany({ where: { userId: outsider, role: 'TECHNICAL_ADMIN' } });
+    }
+  });
+
   it('isolates pending payment intents and refuses replay after membership revocation', async () => {
     const key = randomUUID();
     const input = { purpose: 'WALLET_TOP_UP', amountMinor: '123', currency: 'UGX', idempotencyKey: key,
