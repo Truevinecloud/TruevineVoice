@@ -9,3 +9,13 @@
 
 /** {@link CampaignStore} implementation. */
 export const CAMPAIGN_STORE = Symbol('CAMPAIGN_STORE');
+
+/** {@link CampaignActivationStore} implementation. */
+export const CAMPAIGN_ACTIVATION_STORE = Symbol('CAMPAIGN_ACTIVATION_STORE');
+
+/** BullMQ campaign-execution queue producer wired into the API. */
+export const CAMPAIGN_EXECUTION_QUEUE_CLIENT = Symbol('CAMPAIGN_EXECUTION_QUEUE_CLIENT');
+
+/** Resolves server-side pricing for an activation attempt. Returns null when no
+ * approved tariff exists, in which case activation must fail closed. */
+export const PRICING_RESOLVER = Symbol('PRICING_RESOLVER');

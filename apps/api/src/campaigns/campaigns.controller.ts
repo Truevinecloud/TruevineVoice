@@ -18,9 +18,11 @@
 
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Inject,
@@ -29,6 +31,8 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+
+import { invalidCampaign } from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
@@ -47,6 +51,12 @@ import {
   type CampaignView,
 } from './campaigns.service.js';
 
+import {
+  CampaignActivationService,
+  type CampaignActivationInput,
+  type CampaignActivationView,
+} from './campaign-activation.service.js';
+
 /**
  * Guards applied to every campaign-scoped route.
  *
@@ -58,7 +68,11 @@ const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
 
 @Controller()
 export class CampaignsController {
-  constructor(@Inject(CampaignsService) private readonly campaigns: CampaignsService) {}
+  constructor(
+    @Inject(CampaignsService) private readonly campaigns: CampaignsService,
+    @Inject(CampaignActivationService)
+    private readonly activation: CampaignActivationService,
+  ) {}
 
   /** `GET /organizations/:organizationId/campaigns` */
   @Get('organizations/:organizationId/campaigns')
@@ -169,6 +183,71 @@ export class CampaignsController {
     @Param('campaignId') campaignId: string,
   ): Promise<CampaignPreflightView> {
     return this.campaigns.preflight(context.organizationId, campaignId);
+  }
+
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/activate` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/activate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:launch')
+  async activate(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body()
+    body: {
+      readonly scheduledAt?: unknown;
+    },
+  ): Promise<CampaignActivationView> {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+      throw new ConflictException({
+        error: {
+          code: 'idempotency_key_required',
+          message: 'Send an Idempotency-Key header (8-128 characters) to activate a campaign.',
+        },
+      });
+    }
+    return this.activation.activate(context.organizationId, principal.userId, campaignId, {
+      idempotencyKey,
+      scheduledAt: body.scheduledAt as string | undefined,
+    });
+  }
+
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/schedule` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/schedule')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:launch')
+  async schedule(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body()
+    body: {
+      readonly scheduledAt?: unknown;
+    },
+  ): Promise<CampaignActivationView> {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
+      throw new ConflictException({
+        error: {
+          code: 'idempotency_key_required',
+          message: 'Send an Idempotency-Key header (8-128 characters) to schedule a campaign.',
+        },
+      });
+    }
+    if (typeof body.scheduledAt !== 'string' || !body.scheduledAt) {
+      throw new ConflictException({
+        error: { code: 'schedule_required', message: 'Choose a future schedule time.' },
+      });
+    }
+    return this.activation.schedule(context.organizationId, principal.userId, campaignId, {
+      idempotencyKey,
+      scheduledAt: body.scheduledAt,
+    });
   }
 
   /** `DELETE /organizations/:organizationId/campaigns/:campaignId` */
