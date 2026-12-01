@@ -6,6 +6,7 @@
 }
 
 .wizard {
+  scroll-margin-block-start: 5.25rem;
   min-width: 0;
   overflow-wrap: anywhere;
 }

@@ -64,6 +64,7 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
 interface Preflight {
   readonly valid: boolean;
   readonly eligibleContactCount: number;
+  readonly activation?: { readonly status: 'unavailable' };
   readonly pricing?: Pricing;
   readonly issues: readonly { readonly code: string; readonly message: string }[];
 }
@@ -245,7 +246,13 @@ export function CampaignDetail({
                 {preflight.valid ? 'Ready for review' : 'Resolve these items before proceeding'}
               </strong>
               <p>{preflight.eligibleContactCount} currently eligible contacts</p>
-                <PricingEstimate pricing={preflight.pricing} />
+              {preflight.activation?.status === 'unavailable' && (
+                <p>
+                  Starting and scheduling are unavailable. You can keep preparing this draft.
+                  Contact your organization owner for campaign activation status.
+                </p>
+              )}
+              <PricingEstimate pricing={preflight.pricing} />
               {preflight.issues.length > 0 && (
                 <ul>
                   {preflight.issues.map((issue) => (

@@ -360,6 +360,17 @@ try {
         });
       }
     }
+    await campaign.setViewportSize({ width: 390, height: 700 });
+    await campaign.getByRole('button', { name: 'Back' }).click();
+    await campaign.getByRole('button', { name: 'Continue' }).click();
+    await campaign.waitForFunction(() => {
+      const header = globalThis.document.querySelector('.app-topbar')?.getBoundingClientRect();
+      const cancel = globalThis.document.querySelector('.campaign-builder__cancel')?.getBoundingClientRect();
+      const active = globalThis.document.activeElement;
+      return header && cancel && cancel.top >= header.bottom &&
+        active?.textContent?.includes('Step 5 of 5') &&
+        active.getBoundingClientRect().top >= header.bottom;
+    });
     await campaign.getByRole('button', { name: 'Save draft' }).click();
     await campaign.getByRole('button', { name: 'Run preflight' }).click();
     await campaign.getByText('Choose a schedule before execution.').waitFor();

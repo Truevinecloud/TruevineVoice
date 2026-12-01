@@ -65,6 +65,7 @@ export interface CampaignPreflightView {
   readonly checkedAt: string;
   readonly selectedGroupCount: number;
   readonly eligibleContactCount: number;
+  readonly activation: { readonly status: 'unavailable' };
   readonly pricing: CampaignPricing;
   readonly issues: readonly CampaignPreflightIssue[];
 }
@@ -277,6 +278,7 @@ export class CampaignsService {
       checkedAt: now.toISOString(),
       selectedGroupCount: groupIds.length,
       eligibleContactCount,
+      activation: { status: 'unavailable' },
       // Approved rates are a prerequisite. Draft data and client input cannot supply them.
       pricing: summarizeCampaignPricing(null, now),
       issues,
