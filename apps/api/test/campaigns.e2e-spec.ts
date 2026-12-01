@@ -621,7 +621,7 @@ describe('campaign routes: validation over HTTP', () => {
       expect(group.status).toBe(201);
       const contact = await caller
         .post(`/organizations/${ORG}/contacts`)
-        .send({ phone: '+14155550199' });
+        .send({ phone: `+141555501${Math.floor(Math.random() * 900000 + 100000)}` });
       expect(contact.status).toBe(201);
       const consent = await caller
         .post(`/organizations/${ORG}/contacts/${contact.body.id}/voice-consent`)
@@ -677,7 +677,10 @@ describe('campaign routes: validation over HTTP', () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
 
-      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      const response = await caller
+        .post(`${campaignsPath}/${campaignId}/activate`)
+        .set('Idempotency-Key', 'activation-key-1')
+        .send({});
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe('pricing_unavailable');
       expect(
@@ -695,6 +698,7 @@ describe('campaign routes: validation over HTTP', () => {
 
       const response = await caller
         .post(`${campaignsPath}/${campaignId}/schedule`)
+        .set('Idempotency-Key', 'schedule-key-1')
         .send({ scheduledAt });
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe('pricing_unavailable');
@@ -711,7 +715,10 @@ describe('campaign routes: validation over HTTP', () => {
         data: { status: 'ACTIVE' },
       });
 
-      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      const response = await caller
+        .post(`${campaignsPath}/${campaignId}/activate`)
+        .set('Idempotency-Key', 'activation-key-2')
+        .send({});
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe('campaign_not_draft');
     });
@@ -745,9 +752,10 @@ describe('campaign routes: validation over HTTP', () => {
       // No approved tariff means activation always fails at pricing, so there is
       // nothing to replay in this repository until an owner provisions a tariff.
       const campaignId = await readyDraft(caller);
-      const first = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({
-        idempotencyKey: 'replay-me',
-      });
+      const first = await caller
+        .post(`${campaignsPath}/${campaignId}/activate`)
+        .set('Idempotency-Key', 'replay-me')
+        .send({});
       expect(first.status).toBe(409);
     });
 
@@ -764,7 +772,10 @@ describe('campaign routes: validation over HTTP', () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
 
-      const response = await caller.post(`${campaignsPath}/${campaignId}/schedule`).send({});
+      const response = await caller
+        .post(`${campaignsPath}/${campaignId}/schedule`)
+        .set('Idempotency-Key', 'schedule-key-2')
+        .send({});
       expect(response.status).toBe(409);
       expect(response.body.error.code).toBe('schedule_required');
     });
