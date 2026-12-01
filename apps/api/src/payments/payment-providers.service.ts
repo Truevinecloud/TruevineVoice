@@ -236,12 +236,15 @@ function viewFor(
 
 @Injectable()
 export class PaymentProvidersService {
+  private readonly mtnClient: MtnMomoClient;
+
   constructor(
     @Inject(PAYMENT_PROVIDER_STORE) private readonly store: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
-    private readonly mtnClient: MtnMomoClient = new MtnMomoClient(),
-  ) {}
+  ) {
+    this.mtnClient = new MtnMomoClient();
+  }
   async list(actorUserId: string): Promise<PaymentProvidersView> {
     const rows = await this.store.list();
     await this.recordRead(actorUserId, READ_ACTIONS.list, {
@@ -613,6 +616,9 @@ export class PaymentProvidersService {
       message: 'Connection testing is not available for this provider.',
     };
   }}
+
+
+
 
 
 
