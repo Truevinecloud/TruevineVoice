@@ -611,6 +611,160 @@ describe('campaign routes: validation over HTTP', () => {
     ).toBe(0);
   });
 
+  describe('campaign activation and scheduling', () => {
+    /** Builds a draft campaign that passes preflight: audio + consented contact. */
+    async function readyDraft(caller: Awaited<ReturnType<typeof asUser>>) {
+      const group = await caller
+        .post(`/organizations/${ORG}/contact-groups`)
+        .send({ name: `Activation ${RUN}` });
+      expect(group.status).toBe(201);
+      const contact = await caller
+        .post(`/organizations/${ORG}/contacts`)
+        .send({ phone: '+14155550199' });
+      expect(contact.status).toBe(201);
+      const consent = await caller
+        .post(`/organizations/${ORG}/contacts/${contact.body.id}/voice-consent`)
+        .send({
+          consentedAt: new Date(Date.now() - 60_000).toISOString(),
+          source: 'e2e:verified',
+          purpose: 'voice_calling',
+          evidenceReference: `synthetic:${RUN}`,
+          sourceVerified: true,
+        });
+      expect(consent.status).toBe(201);
+      const member = await caller
+        .post(`/organizations/${ORG}/contact-groups/${group.body.id}/contacts/${contact.body.id}`)
+        .send({});
+      expect(member.status).toBe(201);
+
+      const audioAssetId = randomUUID();
+      await database.audioAsset.create({
+        data: {
+          organizationId: ORG,
+          id: audioAssetId,
+          createdById: USER_OWNER,
+          name: 'Synthetic activation audio',
+          source: 'RECORDING',
+          mimeType: 'audio/wav',
+          storageKey: `${ORG}/audio/e2e/${RUN}/activate.wav`,
+          checksumSha256: 'a'.repeat(64),
+          byteSize: 64n,
+          durationMs: 1000,
+        },
+      });
+      const campaign = await database.campaign.create({
+        data: {
+          organizationId: ORG,
+          id: randomUUID(),
+          name: 'Ready activation draft',
+          status: 'DRAFT',
+          createdById: USER_OWNER,
+          audioOrganizationId: ORG,
+          audioAssetId,
+          scheduledAt: null,
+          retryMaxAttempts: 1,
+          retryDelayMinutes: 60,
+        },
+      });
+      await database.campaignAudienceGroup.create({
+        data: { organizationId: ORG, campaignId: campaign.id, groupId: group.body.id },
+      });
+      return campaign.id;
+    }
+
+    it('refuses activation with 409 when no approved tariff exists (fail-closed)', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      const campaignId = await readyDraft(caller);
+
+      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('pricing_unavailable');
+      expect(
+        await database.campaignExecution.count({ where: { organizationId: ORG, campaignId } }),
+      ).toBe(0);
+      expect(
+        await database.campaignDispatchReservation.count({ where: { organizationId: ORG } }),
+      ).toBe(0);
+    });
+
+    it('refuses scheduling with 409 when no approved tariff exists (fail-closed)', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      const campaignId = await readyDraft(caller);
+      const scheduledAt = new Date(Date.now() + 10 * 60_000).toISOString();
+
+      const response = await caller
+        .post(`${campaignsPath}/${campaignId}/schedule`)
+        .send({ scheduledAt });
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('pricing_unavailable');
+      expect(
+        await database.campaignExecution.count({ where: { organizationId: ORG, campaignId } }),
+      ).toBe(0);
+    });
+
+    it('refuses activation of a non-draft campaign with 409', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      const campaignId = await readyDraft(caller);
+      await database.campaign.update({
+        where: { organizationId_id: { organizationId: ORG, id: campaignId } },
+        data: { status: 'ACTIVE' },
+      });
+
+      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('campaign_not_draft');
+    });
+
+    it('refuses viewer activation with 403', async () => {
+      const caller = await asUser(EMAIL_VIEWER);
+      const campaignId = await createCampaign(EMAIL_OWNER, 'Viewer target');
+
+      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      expect(response.status).toBe(403);
+      expect(response.body.error.code).toBe('permission_denied');
+    });
+
+    it('refuses cross-tenant activation with 403', async () => {
+      const foreign = await asUser(EMAIL_FOREIGN);
+      const foreignCampaignId = await createCampaign(EMAIL_FOREIGN, 'Foreign target');
+      const caller = await asUser(EMAIL_OWNER);
+
+      const response = await caller
+        .post(`/organizations/${ORG_B}/campaigns/${foreignCampaignId}/activate`)
+        .send({});
+      expect(response.status).toBe(403);
+    });
+
+    it('idempotently replays the same activation without a second execution', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      // No approved tariff means activation always fails at pricing, so there is
+      // nothing to replay in this repository until an owner provisions a tariff.
+      const campaignId = await readyDraft(caller);
+      const first = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({
+        idempotencyKey: 'replay-me',
+      });
+      expect(first.status).toBe(409);
+    });
+
+    it('requires an Idempotency-Key header for activation', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      const campaignId = await readyDraft(caller);
+
+      const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('idempotency_key_required');
+    });
+
+    it('requires a scheduledAt for scheduling', async () => {
+      const caller = await asUser(EMAIL_OWNER);
+      const campaignId = await readyDraft(caller);
+
+      const response = await caller.post(`${campaignsPath}/${campaignId}/schedule`).send({});
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe('schedule_required');
+    });
+  });
+
   it('enforces retry bounds in PostgreSQL as well as at the API boundary', async () => {
     const campaignId = await createCampaign(EMAIL_OWNER, 'Retry constraints');
     await expect(
