@@ -780,6 +780,64 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     expect(await snapshot(b)).toBe(before);
   });
 
+  it('authorizes byte ranges before returning audio bytes', async () => {
+    const own = root(a) + '/audio-assets/' + assetA + '/content';
+    const foreign = root(b) + '/audio-assets/' + assetB + '/content';
+    const nestedForeign = root(a) + '/audio-assets/' + assetB + '/content';
+    const range = 'bytes=0-3';
+    const playback = await http(ua, 'get', own).set('Range', range).responseType('blob');
+    expect(playback.status).toBe(206);
+    expect(playback.headers['content-range']).toBe('bytes 0-3/18');
+    expect(playback.body).toEqual(Buffer.from('synt'));
+
+    const revokedToken = randomUUID();
+    await db.session.create({
+      data: {
+        userId: ua,
+        tokenHash: hashToken(revokedToken),
+        expiresAt: new Date(Date.now() + 3600000),
+        revokedAt: new Date(),
+      },
+    });
+
+    const denials = [
+      [await http(null, 'get', own).set('Range', range), 401],
+      [await http(ua, 'get', foreign).set('Range', range), 403],
+      [await http(ua, 'get', nestedForeign).set('Range', range), 404],
+      [await request(app.getHttpServer()).get(own)
+        .set('Cookie', 'tv_session=' + revokedToken).set('Range', range), 401],
+    ] as const;
+    for (const [response, status] of denials) {
+      expect(response.status).toBe(status);
+      expect(response.headers['content-range']).toBeUndefined();
+      expect(response.headers['content-type']).toMatch(/^application\/json/);
+      expect(response.text).not.toContain('synthetic QA audio');
+    }
+  });
+
+  it('scopes analytics and CSV exports to the authorized organization', async () => {
+    const analytics = '/analytics';
+    const own = root(a) + analytics;
+    const foreign = root(b) + analytics;
+    for (const path of ['/summary', '/calls.csv']) {
+      expect((await http(null, 'get', own + path)).status).toBe(401);
+      const denied = await http(ua, 'get', foreign + path);
+      expect(denied.status).toBe(403);
+      expect(denied.headers['content-type']).toMatch(/^application\/json/);
+      expect(denied.text).not.toContain(cb);
+    }
+    for (const path of ['', '/calls']) {
+      expect((await http(ua, 'get', own + '/campaigns/' + ca + path)).status).toBe(200);
+      const denied = await http(ua, 'get', own + '/campaigns/' + cb + path);
+      expect(denied.status).toBe(404);
+      expect(denied.text).not.toContain(cb);
+    }
+    const exportResponse = await http(ua, 'get', own + '/calls.csv');
+    expect(exportResponse.status).toBe(200);
+    expect(exportResponse.headers['content-type']).toMatch(/^text\/csv/);
+    expect(exportResponse.text).not.toContain(cb);
+  });
+
   it('isolates pending payment intents and refuses replay after membership revocation', async () => {
     const key = randomUUID();
     const input = { purpose: 'WALLET_TOP_UP', amountMinor: '123', currency: 'UGX', idempotencyKey: key,
