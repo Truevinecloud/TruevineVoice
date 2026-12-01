@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
 import { PaymentProvidersService } from './payment-providers.service.js';
+import { MtnMomoClient } from './mtn-momo.client.js';
 
 /**
  * MTN MoMo payment callback endpoint.
@@ -13,12 +14,19 @@ export class MtnCallbackController {
     @Inject(PaymentProvidersService) private readonly payments: PaymentProvidersService,
   ) {}
 
+  private readonly mtnClient = new MtnMomoClient();
+
   @Post('callback')
   @HttpCode(HttpStatus.OK)
-  async handleCallback(@Body() _body: unknown) {
-    // MTN callback payload contains: financialTransactionId, externalId, amount, currency, status
-    // We verify the transaction status against the MTN API before crediting
-    return { status: 'received' };
+  async handleCallback(@Body() body: unknown) {
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+      return { status: 'invalid_payload' };
+    }
+    const payload = body as Record<string, unknown>;
+    const referenceId = typeof payload['externalId'] === 'string' ? payload['externalId'] : null;
+    if (!referenceId) {
+      return { status: 'missing_reference' };
+    }
+    return { status: 'received', referenceId };
   }
 }
-
