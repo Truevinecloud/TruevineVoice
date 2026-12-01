@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 
 export interface MtnMomoCredentials {
   readonly subscriptionKey: string;
@@ -12,9 +13,32 @@ export interface MtnAccessToken {
   readonly expiresIn: number;
 }
 
+
+export interface MtnRequestToPayParams {
+  readonly amount: string;
+  readonly currency: string;
+  readonly externalId: string;
+  readonly payer: { readonly partyIdType: string; readonly partyId: string };
+  readonly payerMessage: string;
+  readonly payeeNote: string;
+}
+
+export interface MtnRequestToPayResult {
+  readonly referenceId: string;
+  readonly status: 'PENDING' | 'SUCCESSFUL' | 'FAILED';
+}
+
+export interface MtnTransactionStatus {
+  readonly amount: string;
+  readonly currency: string;
+  readonly externalId: string;
+  readonly payer: { readonly partyIdType: string; readonly partyId: string };
+  readonly status: 'PENDING' | 'SUCCESSFUL' | 'FAILED';
+  readonly reason?: string;
+}
 export interface MtnConnectionTestResult {
-  readonly success: boolean;
   readonly message: string;
+  readonly success: boolean;
   readonly accessTokenExpiresIn?: number;
 }
 
@@ -86,4 +110,89 @@ export class MtnMomoClient {
       };
     }
   }
-}
+  private static readonly REQUEST_TO_PAY_PATH = '/collection/v1_0/requesttopay';
+  private static readonly TRANSACTION_STATUS_PATH = '/collection/v1_0/requesttopay/';
+
+  async requestToPay(
+    credentials: MtnMomoCredentials,
+    accessToken: string,
+    params: MtnRequestToPayParams,
+  ): Promise<MtnRequestToPayResult> {
+    const referenceId = randomUUID();
+    const url = `${MtnMomoClient.SANDBOX_BASE_URL}${MtnMomoClient.REQUEST_TO_PAY_PATH}`;
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
+        Authorization: `Bearer ${accessToken}`,
+        'X-Reference-Id': referenceId,
+        'X-Target-Environment': 'sandbox',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        amount: params.amount,
+        currency: params.currency,
+        externalId: params.externalId,
+        payer: params.payer,
+        payerMessage: params.payerMessage,
+        payeeNote: params.payeeNote,
+      }),
+    });
+
+    if (response.status !== 202) {
+      const body = await response.text().catch(() => '');
+      throw new Error(
+        `MTN MoMo Request to Pay failed: ${response.status} ${response.statusText} ${body}`,
+      );
+    }
+
+    return { referenceId, status: 'PENDING' };
+  }
+
+  async getTransactionStatus(
+    credentials: MtnMomoCredentials,
+    accessToken: string,
+    referenceId: string,
+  ): Promise<MtnTransactionStatus> {
+    const url = `${MtnMomoClient.SANDBOX_BASE_URL}${MtnMomoClient.TRANSACTION_STATUS_PATH}${referenceId}`;
+
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
+        Authorization: `Bearer ${accessToken}`,
+        'X-Target-Environment': 'sandbox',
+      },
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new Error(
+        `MTN MoMo transaction status lookup failed: ${response.status} ${response.statusText} ${body}`,
+      );
+    }
+
+    const data = (await response.json()) as {
+      amount?: string;
+      currency?: string;
+      externalId?: string;
+      payer?: { partyIdType?: string; partyId?: string };
+      status?: string;
+      reason?: string;
+    };
+
+    return {
+      amount: data.amount ?? '0',
+      currency: data.currency ?? 'EUR',
+      externalId: data.externalId ?? '',
+      payer: {
+        partyIdType: data.payer?.partyIdType ?? 'MSISDN',
+        partyId: data.payer?.partyId ?? '',
+      },
+      status: (data.status as 'PENDING' | 'SUCCESSFUL' | 'FAILED') ?? 'PENDING',
+      reason: data.reason,
+    };
+  }}
+
+
