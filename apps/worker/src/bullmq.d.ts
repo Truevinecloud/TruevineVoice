@@ -3,7 +3,7 @@ declare module 'bullmq' {
   export class Worker<T = unknown> {
     constructor(
       queueName: string,
-      processor: (job: unknown) => Promise<unknown>,
+      processor: (job: Job<T>) => Promise<unknown>,
       options?: unknown,
     );
     on(event: string, listener: (...args: unknown[]) => void): this;
