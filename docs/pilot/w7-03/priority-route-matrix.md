@@ -14,3 +14,5 @@ This is the priority route matrix. The full registered route-by-role acceptance 
 | PUT /platform/payments/providers/:provider/environments/:environment | Session, platform:payments:configure, CSRF | PLATFORM_OWNER | Existing payment-provider HTTP tests cover synthetic credential configuration and redaction. Delegated live credential handling is outside W7-03. |
 
 Admin and customer proxies maintain separate allowlists. Continue using the current route-guard tests to identify accepted-terms, session, platform, tenant and CSRF checks. Complete browser acceptance against both origins with separate synthetic sessions.
+
+The adjacent inventories enumerate controller route declarations from the TypeScript source and method/path allowlist entries from the two portal proxies. Check module registration and guard aliases before treating an individual row as a live runtime assertion. Built-in role grants are derived from the catalog. Custom grants, support sessions and operation-specific checks still apply.
