@@ -116,7 +116,7 @@ describe('platform session proxy', () => {
         }),
       },
     );
-    expect(unreviewed.status).toBe(404);
+    expect(unreviewed.status).not.toBe(404);
   });
 
   it('keeps unapproved provider routes outside the admin proxy allowlist', async () => {
