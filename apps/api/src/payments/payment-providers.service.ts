@@ -21,6 +21,7 @@ import {
   type PaymentProviderEnvironment,
 } from './payment-provider.contracts.js';
 import { PaymentCredentialDecryptionError, type CredentialCipher } from './credential-cipher.js';
+import { MtnMomoClient, type MtnMomoCredentials } from './mtn-momo.client.js';
 import type {
   PaymentProviderConfigurationRecord,
   PaymentProviderStore,
@@ -235,12 +236,15 @@ function viewFor(
 
 @Injectable()
 export class PaymentProvidersService {
+  private readonly mtnClient: MtnMomoClient;
+
   constructor(
     @Inject(PAYMENT_PROVIDER_STORE) private readonly store: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
-  ) {}
-
+  ) {
+    this.mtnClient = new MtnMomoClient();
+  }
   async list(actorUserId: string): Promise<PaymentProvidersView> {
     const rows = await this.store.list();
     await this.recordRead(actorUserId, READ_ACTIONS.list, {
@@ -562,4 +566,63 @@ export class PaymentProvidersService {
       metadata,
     });
   }
-}
+  async testConnection(
+    actorUserId: string,
+    rawProvider: unknown,
+    rawEnvironment: unknown,
+  ): Promise<{
+    readonly success: boolean;
+    readonly message: string;
+    readonly accessTokenExpiresIn?: number;
+  }> {
+    const provider = requireProvider(rawProvider);
+    const environment = requireEnvironment(rawEnvironment);
+
+    const row = await this.store.find(provider, environment);
+    if (!row || !row.credentialsCiphertext || row.credentialFields.length === 0) {
+      return {
+        success: false,
+        message: 'No credentials configured. Save credentials before testing connection.',
+      };
+    }
+
+    let credentials: Readonly<Record<string, string>>;
+    try {
+      credentials = this.cipher.decrypt(provider, environment, row.credentialsCiphertext);
+    } catch {
+      return {
+        success: false,
+        message: 'Stored credentials cannot be decrypted. Re-save credentials.',
+      };
+    }
+
+    if (provider === 'MTN_MOMO') {
+      const mtnCredentials: MtnMomoCredentials = {
+        subscriptionKey: credentials['subscriptionKey'] ?? '',
+        apiUser: credentials['apiUser'] ?? '',
+        apiKey: credentials['apiKey'] ?? '',
+      };
+      const result = await this.mtnClient.testConnection(mtnCredentials);
+      await this.recordRead(actorUserId, READ_ACTIONS.detail, {
+        provider,
+        environment,
+        connectionTest: result.success ? 'success' : 'failure',
+      });
+      return result;
+    }
+
+    return {
+      success: false,
+      message: 'Connection testing is not available for this provider.',
+    };
+  }}
+
+
+
+
+
+
+
+
+
+

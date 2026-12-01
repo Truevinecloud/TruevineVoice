@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Inject,
   Param,
+  Post,
   Put,
   UseGuards,
 } from '@nestjs/common';
@@ -90,4 +91,18 @@ export class PaymentProvidersController {
   ) {
     return this.payments.setActive(principal.userId, provider, environment, body);
   }
-}
+  @Post('providers/:provider/environments/:environment/test-connection')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:payments:configure')
+  testConnection(
+    @Param('provider') provider: string,
+    @Param('environment') environment: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.payments.testConnection(principal.userId, provider, environment);
+  }}
+
+
+
+
