@@ -1,5 +1,5 @@
 declare module 'bullmq' {
-  export class Worker<T = unknown> {
+  export class Worker<_T = unknown> {
     constructor(
       queueName: string,
       processor: (job: unknown) => Promise<unknown>,
@@ -23,7 +23,7 @@ declare module 'bullmq' {
     close(): Promise<void>;
   }
 
-  export interface Job<T = unknown> {
+  export interface Job<_T = unknown> {
     data: T;
   }
 }
