@@ -19,7 +19,7 @@ const ORG = 'org-123';
 const ACTOR = 'actor-1';
 const CAMPAIGN = 'campaign-1';
 
-async function expectError<T extends Error>(ctor: new (...args: unknown[]) => T, promise: Promise<unknown>): Promise<T> {
+async function expectError<T extends Error>(ctor: new (...args: unknown[]) => Error, promise: Promise<unknown>): Promise<T> {
   let err: unknown;
   try {
     await promise;
