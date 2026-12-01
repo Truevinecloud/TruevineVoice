@@ -19,7 +19,7 @@ const ALLOWED = [
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/transactions$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/adjustments$/i,
   /^platform\/payments\/(me|providers)$/,
-  /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/activation)?$/i,
+  /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/(activation|test-connection))?$/i,
   /^platform\/voice-providers$/,
   /^platform\/voice-providers\/(SANDBOX|PRODUCTION)(\/(connection|activation|rotation|reencryption|history|readiness))?$/,
 ];

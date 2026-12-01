@@ -92,7 +92,7 @@ export class PrismaPaymentProviderStore implements PaymentProviderStore {
       select: CONFIGURATION_SELECT,
       orderBy: [{ provider: 'asc' }, { environment: 'asc' }],
     });
-    return rows.map((row) => toRecord(row));
+    return rows.map((row: any) => toRecord(row));
   }
 
   async find(
@@ -303,3 +303,4 @@ export class PrismaPaymentProviderStore implements PaymentProviderStore {
     };
   }
 }
+
