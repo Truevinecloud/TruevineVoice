@@ -1,6 +1,6 @@
 declare module 'bullmq' {
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   export class Worker<T = unknown> {
+    __phantom?: T;
     constructor(
       queueName: string,
       processor: (job: unknown) => Promise<unknown>,
