@@ -8,8 +8,6 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { ConflictException } from '@nestjs/common';
-
 import { CampaignActivationService } from './campaign-activation.service.js';
 import type { CampaignActivationStore } from './campaign-activation.store.js';
 import type { CampaignExecutionRecord } from './campaign-activation.store.js';
@@ -19,11 +17,11 @@ const ORG = 'org-123';
 const ACTOR = 'actor-1';
 const CAMPAIGN = 'campaign-1';
 
-async function expectError<T extends Error>(ctor: new (...args: unknown[]) => Error, promise: Promise<unknown>): Promise<T> {
+async function expectError<T extends Error>(promise: Promise<unknown>): Promise<T> {
   let err: unknown;
   try {
     await promise;
-    throw new Error('expected ' + ctor.name + ' to be thrown');
+    throw new Error('expected an error to be thrown');
   } catch (e) {
     err = e;
   }
@@ -164,13 +162,13 @@ describe('CampaignActivationService', () => {
       }),
     } as unknown as CampaignActivationStore & { calls: string[] };
     const { service } = serviceFactory({ store });
-    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-4' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-4' }));
     expect(detail(err)).toContain('Only a draft campaign');
   });
 
   it('blocks activation when pricing is unavailable', async () => {
     const { service } = serviceFactory({ pricing: async () => null });
-    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' }));
     expect(detail(err)).toContain('No approved tariff');
   });
 
@@ -178,19 +176,19 @@ describe('CampaignActivationService', () => {
     const { service } = serviceFactory({
       pricing: async () => ({ ...FULL_RATED, charges: [{ label: 'voice', amountMinor: 90000n, currency: 'UGX' }] }),
     });
-    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' }));
     expect(detail(err)).toContain('spending cap');
   });
 
   it('blocks activation with no eligible contacts', async () => {
     const { service } = serviceFactory({ recipients: [] });
-    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-7' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-7' }));
     expect(detail(err)).toContain('no consented');
   });
 
   it('blocks activation with no audio asset', async () => {
     const { service } = serviceFactory({ audio: [] });
-    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-8' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-8' }));
     expect(detail(err)).toContain('audio');
   });
 
