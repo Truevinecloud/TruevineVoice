@@ -726,7 +726,11 @@ describe('campaign routes: validation over HTTP', () => {
 
     it('refuses cross-tenant activation with 403', async () => {
       const foreign = await asUser(EMAIL_FOREIGN);
-      const foreignCampaignId = await createCampaign(EMAIL_FOREIGN, 'Foreign target');
+      const created = await foreign
+        .post(`/organizations/${ORG_B}/campaigns`)
+        .send({ name: 'Foreign target' });
+      expect(created.status).toBe(201);
+      const foreignCampaignId = created.body.id as string;
       const caller = await asUser(EMAIL_OWNER);
 
       const response = await caller
