@@ -15,9 +15,10 @@ export class MtnCallbackController {
 
   @Post('callback')
   @HttpCode(HttpStatus.OK)
-  async handleCallback(@Body() body: unknown) {
+  async handleCallback(@Body() _body: unknown) {
     // MTN callback payload contains: financialTransactionId, externalId, amount, currency, status
     // We verify the transaction status against the MTN API before crediting
     return { status: 'received' };
   }
 }
+
