@@ -168,10 +168,13 @@ export class CampaignActivationService {
 
     // Idempotent mutation: a previous activation with this campaign returns the
     // stored execution instead of creating a second one.
-    return this.prisma.$transaction<CampaignActivationView>(async (tx) => {
+    const { view, replayed } = await this.prisma.$transaction<{
+      view: CampaignActivationView;
+      replayed: boolean;
+    }>(async (tx) => {
       const existing = await this.activation.findExecution(tx, organizationId, campaignId);
       if (existing) {
-        return this.toView(existing, recipients.length, totalMinor, true);
+        return { view: this.toView(existing, recipients.length, totalMinor, true), replayed: true };
       }
 
       const executionId = randomUUID();
@@ -211,17 +214,20 @@ export class CampaignActivationService {
         actorUserId,
       });
 
-      return this.toView(execution, recipients.length, totalMinor, false);
-    }).then(async (view) => {
-      // Durable publication after commit. The job id is the idempotency key so
-      // BullMQ also deduplicates re-publication of the same activation.
+      return { view: this.toView(execution, recipients.length, totalMinor, false), replayed: false };
+    });
+
+    // Durable publication after commit. Publish exactly once per activation; a
+    // replayed activation does not republish. The job id is the idempotency key
+    // so BullMQ also deduplicates re-publication of the same activation.
+    if (!replayed) {
       await this.queue.add(
         CAMPAIGN_EXECUTION_QUEUE,
         { organizationId, campaignId, dispatchEpoch: 0 },
         { jobId: input.idempotencyKey, ...(scheduledAt ? { delay: scheduledAt.getTime() - now.getTime() } : {}) },
       );
-      return view;
-    });
+    }
+    return view;
   }
 
   private validateScheduledAt(

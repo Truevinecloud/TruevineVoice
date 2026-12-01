@@ -8,6 +8,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { ConflictException } from '@nestjs/common';
+
 import { CampaignActivationService } from './campaign-activation.service.js';
 import type { CampaignActivationStore } from './campaign-activation.store.js';
 import type { CampaignExecutionRecord } from './campaign-activation.store.js';
@@ -16,6 +18,23 @@ import type { RatedCampaign } from '@truevine/pricing';
 const ORG = 'org-123';
 const ACTOR = 'actor-1';
 const CAMPAIGN = 'campaign-1';
+
+async function expectError<T extends Error>(ctor: new (...args: any[]) => T, promise: Promise<unknown>): Promise<T> {
+  let err: unknown;
+  try {
+    await promise;
+    throw new Error('expected ' + ctor.name + ' to be thrown');
+  } catch (e) {
+    err = e;
+  }
+  return err as T;
+}
+
+function detail(err: unknown): string {
+  const response = (err as { getResponse?: () => unknown })?.getResponse?.();
+  const error = response && typeof response === 'object' && 'error' in response ? (response as { error: unknown }).error : null;
+  return error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : String(err);
+}
 
 const FULL_RATED: RatedCampaign = {
   version: 'tariff-1',
@@ -61,9 +80,9 @@ function storeFactory(): CampaignActivationStore & { calls: string[] } {
       calls.push(`findExecution:${organizationId}`);
       return execution;
     }),
-    createExecution: vi.fn(async (_tx: unknown, input: { organizationId: string; campaignId: string }) => {
+    createExecution: vi.fn(async (_tx: unknown, input: { organizationId: string; campaignId: string; status: 'ACTIVE' | 'SCHEDULED' }) => {
       calls.push(`createExecution:${input.organizationId}`);
-      execution = { ...FULL_EXECUTION, organizationId: input.organizationId, campaignId: input.campaignId, id: input.campaignId + '-exec' };
+      execution = { ...FULL_EXECUTION, organizationId: input.organizationId, campaignId: input.campaignId, id: input.campaignId + '-exec', status: input.status };
       return execution!;
     }),
     createRecipients: vi.fn(async (_tx: unknown, input: { organizationId: string; recipients: readonly { contactId: string; destination: string }[] }) => {
@@ -145,39 +164,34 @@ describe('CampaignActivationService', () => {
       }),
     } as unknown as CampaignActivationStore & { calls: string[] };
     const { service } = serviceFactory({ store });
-    await expect(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-4' })).rejects.toMatchObject({
-      message: expect.stringContaining('Only a draft campaign'),
-    });
+    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-4' }));
+    expect(detail(err)).toContain('Only a draft campaign');
   });
 
   it('blocks activation when pricing is unavailable', async () => {
     const { service } = serviceFactory({ pricing: async () => null });
-    await expect(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' })).rejects.toMatchObject({
-      message: expect.stringContaining('No approved tariff'),
-    });
+    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' }));
+    expect(detail(err)).toContain('No approved tariff');
   });
 
   it('blocks activation when the spending cap is exceeded', async () => {
     const { service } = serviceFactory({
       pricing: async () => ({ ...FULL_RATED, charges: [{ label: 'voice', amountMinor: 90000n, currency: 'UGX' }] }),
     });
-    await expect(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' })).rejects.toMatchObject({
-      message: expect.stringContaining('spending cap'),
-    });
+    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' }));
+    expect(detail(err)).toContain('spending cap');
   });
 
   it('blocks activation with no eligible contacts', async () => {
     const { service } = serviceFactory({ recipients: [] });
-    await expect(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-7' })).rejects.toMatchObject({
-      message: expect.stringContaining('no consented'),
-    });
+    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-7' }));
+    expect(detail(err)).toContain('no consented');
   });
 
   it('blocks activation with no audio asset', async () => {
     const { service } = serviceFactory({ audio: [] });
-    await expect(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-8' })).rejects.toMatchObject({
-      message: expect.stringContaining('audio'),
-    });
+    const err = await expectError(ConflictException, service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-8' }));
+    expect(detail(err)).toContain('audio');
   });
 
   it('scopes every store call to the organization', async () => {

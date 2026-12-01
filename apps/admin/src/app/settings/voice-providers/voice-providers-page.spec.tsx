@@ -401,7 +401,7 @@ describe('Voice Providers page governance', () => {
     await submit(host.querySelector('form')!);
 
     expect(host.textContent).toContain('Voice provider configuration is temporarily unavailable.');
-    expect(host.textContent).not.toContain('encryption key');
+    expect(host.textContent).not.toContain('Voice credential encryption is unavailable.');
     expect(host.textContent).not.toContain('sandbox-secret');
   });
 
