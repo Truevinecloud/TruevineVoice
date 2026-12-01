@@ -68,6 +68,7 @@ export function CampaignBuilder({
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [refreshingResources, setRefreshingResources] = useState(false);
+  const wizard = useRef<HTMLElement>(null);
   const heading = useRef<HTMLParagraphElement>(null);
   const shouldFocusStep = useRef(false);
   const organizationQuery = encodeURIComponent(organizationId);
@@ -78,7 +79,9 @@ export function CampaignBuilder({
   const initialSchedule = localDateTimeValue(campaign?.scheduledAt);
 
   useEffect(() => {
-    if (shouldFocusStep.current) heading.current?.focus();
+    if (!shouldFocusStep.current) return;
+    wizard.current?.scrollIntoView?.({ block: 'start' });
+    heading.current?.focus({ preventScroll: true });
   }, [step]);
 
   function goToStep(next: number): void {
@@ -165,6 +168,7 @@ export function CampaignBuilder({
     <section
       className={`campaign-builder ${styles.wizard}`}
       aria-labelledby="campaign-builder-heading"
+      ref={wizard}
     >
       <header className="campaign-builder__header">
         <div>
