@@ -17,6 +17,8 @@ export * from './observability-config.js';
 export * from './payment-monitoring.js';
 export * from './provider-monitoring.js';
 export * from './resources.js';
+export * from './resource-metric-store.js';
 export * from './resource-collector.js';
 export * from './observability.js';
 export { StructuredLogNotifier } from './alert-notifier.js';
+

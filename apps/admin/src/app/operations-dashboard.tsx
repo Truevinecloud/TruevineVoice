@@ -150,6 +150,14 @@ export default function OperationsDashboard() {
   const [campaignStatus, setCampaignStatus] = useState<'ALL' | Campaign['status']>('ALL');
   const [stopTarget, setStopTarget] = useState<Campaign | null>(null);
   const [reasonCode, setReasonCode] = useState<string>(REASON_CODES[0]);
+  const [pilotPeriod, setPilotPeriod] = useState<'today' | '7d' | '30d' | 'custom'>('7d');
+  const [pilotStartDate, setPilotStartDate] = useState('');
+  const [pilotEndDate, setPilotEndDate] = useState('');
+  const [pilotOrgSearch, setPilotOrgSearch] = useState('');
+  const [selectedPilotOrgIds, setSelectedPilotOrgIds] = useState<string[]>([]);
+  const [pilotReport, setPilotReport] = useState<Record<string, unknown> | null>(null);
+  const [pilotError, setPilotError] = useState('');
+  const [pilotLoading, setPilotLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -270,6 +278,98 @@ export default function OperationsDashboard() {
     }
   }
 
+  function isoDate(value: string): string {
+    return `${value}T00:00:00Z`;
+  }
+
+  function addDays(value: string, days: number): string {
+    const date = new Date(`${value}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function todayUtc(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function pilotRange(): { from: string; to: string } | null {
+    const today = todayUtc();
+    if (pilotPeriod === 'today') return { from: isoDate(today), to: isoDate(addDays(today, 1)) };
+    if (pilotPeriod === '7d') return { from: isoDate(addDays(today, -6)), to: isoDate(addDays(today, 1)) };
+    if (pilotPeriod === '30d') return { from: isoDate(addDays(today, -29)), to: isoDate(addDays(today, 1)) };
+    if (!pilotStartDate || !pilotEndDate) return null;
+    if (pilotStartDate > pilotEndDate) return null;
+    return { from: isoDate(pilotStartDate), to: isoDate(addDays(pilotEndDate, 1)) };
+  }
+
+  async function loadPilotReport() {
+    setPilotError('');
+    const range = pilotRange();
+    if (!range) {
+      setPilotReport(null);
+      setPilotError('Select a valid reporting period.');
+      return;
+    }
+    setPilotLoading(true);
+    try {
+      const query = new URLSearchParams({
+        from: range.from,
+        to: range.to,
+        organizationIds: selectedPilotOrgIds.join(','),
+      });
+      const report = await api<Record<string, unknown>>(`/platform/operations/pilot-metrics/report?${query.toString()}`);
+      setPilotReport(report);
+    } catch {
+      setPilotReport(null);
+      setPilotError('Pilot metrics report is unavailable. Verify the period and organization IDs.');
+    } finally {
+      setPilotLoading(false);
+    }
+  }
+
+  async function exportPilotReport(format: 'markdown' | 'csv') {
+    const range = pilotRange();
+    if (!range || !pilotReport) return;
+    if (format === 'markdown') {
+      const query = new URLSearchParams({
+        from: range.from,
+        to: range.to,
+        organizationIds: selectedPilotOrgIds.join(','),
+        format: 'markdown',
+      });
+      const response = await fetch(`/api/platform/operations/pilot-metrics/report?${query.toString()}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('export failed');
+      const text = await response.text();
+      const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'w7-02-pilot-metrics-report.md';
+      link.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const metrics = (pilotReport as { metrics?: Record<string, unknown> }).metrics ?? {};
+    const rows = [
+      ['metric', 'value'],
+      ['activation', JSON.stringify(metrics.activation ?? {})],
+      ['timeToValue', JSON.stringify(metrics.timeToValue ?? {})],
+      ['topUpConversion', JSON.stringify(metrics.topUpConversion ?? {})],
+      ['repeatUse', JSON.stringify(metrics.repeatUse ?? {})],
+      ['spend', JSON.stringify(metrics.spend ?? {})],
+      ['costPerReachedContact', JSON.stringify(metrics.costPerReachedContact ?? {})],
+      ['supportBurden', JSON.stringify(metrics.supportBurden ?? {})],
+    ];
+    const csv = rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'w7-02-pilot-metrics-report.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   const filteredOrganizations = filterOrganizations(organizations, orgSearch, orgStatus);
   const filteredCampaigns = filterCampaigns(campaigns, campaignSearch, campaignStatus);
 
@@ -374,6 +474,99 @@ export default function OperationsDashboard() {
               </div>
             </section>
           )}
+
+          <section className="card pilot-report-card">
+            <div className="section-heading">
+              <h2>Pilot metrics report</h2>
+              <span>W7-02 provisional definitions</span>
+            </div>
+            <div className="search-bar pilot-report-controls">
+              <label>
+                Reporting period
+                <select value={pilotPeriod} onChange={(event) => setPilotPeriod(event.target.value as 'today' | '7d' | '30d' | 'custom')}>
+                  <option value="today">Today</option>
+                  <option value="7d">Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="custom">Custom range</option>
+                </select>
+              </label>
+              {pilotPeriod === 'custom' && (
+                <>
+                  <label>
+                    Start date
+                    <input type="date" value={pilotStartDate} onChange={(event) => setPilotStartDate(event.target.value)} />
+                  </label>
+                  <label>
+                    End date
+                    <input type="date" value={pilotEndDate} onChange={(event) => setPilotEndDate(event.target.value)} />
+                  </label>
+                </>
+              )}
+              <label>
+                Search organizations
+                <input value={pilotOrgSearch} onChange={(event) => setPilotOrgSearch(event.target.value)} placeholder="Name or slug" />
+              </label>
+            </div>
+            <div className="pilot-org-picker" role="group" aria-label="Pilot organizations">
+              {organizations
+                .filter((org) => org.name.toLowerCase().includes(pilotOrgSearch.trim().toLowerCase()) || org.slug.toLowerCase().includes(pilotOrgSearch.trim().toLowerCase()))
+                .map((org) => {
+                  const selected = selectedPilotOrgIds.includes(org.id);
+                  return (
+                    <label key={org.id} className={`pilot-org-option ${selected ? 'pilot-org-selected' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        onChange={() => setSelectedPilotOrgIds((ids) => (selected ? ids.filter((id) => id !== org.id) : [...ids, org.id]))}
+                      />
+                      <span>{org.name}</span>
+                      <small>{org.slug} · {selected ? 'Included as genuine pilot' : 'Excluded: not selected / test or non-pilot'}</small>
+                    </label>
+                  );
+                })}
+              {organizations.length === 0 && <p>No organizations are available.</p>}
+            </div>
+            <div className="button-row">
+              <button type="button" className="quiet-button" disabled={pilotLoading} onClick={() => void loadPilotReport()}>
+                {pilotLoading ? 'Generating...' : 'Generate report'}
+              </button>
+              <button type="button" className="quiet-button" disabled={!pilotReport} onClick={() => void exportPilotReport('markdown')}>
+                Export Markdown
+              </button>
+              <button type="button" className="quiet-button" disabled={!pilotReport} onClick={() => void exportPilotReport('csv')}>
+                Export CSV
+              </button>
+            </div>
+            {pilotError && <p className="notice form-error" role="alert">{pilotError}</p>}
+            {!pilotReport && !pilotLoading && !pilotError && (
+              <p className="notice">No report generated yet. Select a period and approved pilot organizations, then generate the report.</p>
+            )}
+            {pilotReport && (
+              <>
+                <div className="health-grid">
+                  <div className="health-card"><span>Activation</span><strong>{String((pilotReport as { metrics?: { activation?: { activatedOrganizations?: number } } }).metrics?.activation?.activatedOrganizations ?? 0)} / {String((pilotReport as { metrics?: { activation?: { eligibleOrganizations?: number } } }).metrics?.activation?.eligibleOrganizations ?? 0)}</strong></div>
+                  <div className="health-card"><span>Time-to-value median</span><strong>{String((pilotReport as { metrics?: { timeToValue?: { medianMs?: number | null } } }).metrics?.timeToValue?.medianMs ?? 'not measured')}</strong></div>
+                  <div className="health-card"><span>Top-up conversion</span><strong>{String((pilotReport as { metrics?: { topUpConversion?: { completedOrganizations?: number } } }).metrics?.topUpConversion?.completedOrganizations ?? 0)} / {String((pilotReport as { metrics?: { topUpConversion?: { eligibleOrganizations?: number } } }).metrics?.topUpConversion?.eligibleOrganizations ?? 0)}</strong></div>
+                  <div className="health-card"><span>Repeat-use organizations</span><strong>{String((pilotReport as { metrics?: { repeatUse?: { repeatCampaignOrganizations?: number } } }).metrics?.repeatUse?.repeatCampaignOrganizations ?? 0)}</strong></div>
+                  <div className="health-card"><span>Spend</span><strong>{String((pilotReport as { metrics?: { spend?: { total?: { amountMinor?: string; currency?: string } } } }).metrics?.spend?.total?.amountMinor ?? 0)} {(pilotReport as { metrics?: { spend?: { total?: { currency?: string } } } }).metrics?.spend?.total?.currency ?? 'UGX'}</strong></div>
+                  <div className="health-card"><span>Reached contacts</span><strong>{String((pilotReport as { metrics?: { costPerReachedContact?: { reachedContacts?: number } } }).metrics?.costPerReachedContact?.reachedContacts ?? 0)}</strong></div>
+                  <div className="health-card"><span>Customer minor units / contact</span><strong>{String((pilotReport as { metrics?: { costPerReachedContact?: { customerMinorUnitsPerContact?: string | null } } }).metrics?.costPerReachedContact?.customerMinorUnitsPerContact ?? 'unavailable')}</strong></div>
+                  <div className="health-card"><span>Support requests</span><strong>{String((pilotReport as { metrics?: { supportBurden?: { requests?: number } } }).metrics?.supportBurden?.requests ?? 0)}</strong></div>
+                </div>
+                <p className="notice" role="status">
+                  Currency: UGX minor units. Data completeness: {String((pilotReport as { completeness?: { status?: string } }).completeness?.status ?? 'unknown')}. Acceptance: {String((pilotReport as { acceptance?: { status?: string } }).acceptance?.status ?? 'unknown')}.
+                </p>
+                <details>
+                  <summary>Provisional metric definitions</summary>
+                  <ul>
+                    {Array.isArray((pilotReport as { definitions?: unknown[] }).definitions) && (pilotReport as { definitions: Array<{ id: string; provisionalDefinition: string }> }).definitions.map((definition) => (
+                      <li key={definition.id}><strong>{definition.id}:</strong> {definition.provisionalDefinition}</li>
+                    ))}
+                  </ul>
+                </details>
+              </>
+            )}
+          </section>
 
           <section className="card">
             <div className="section-heading">

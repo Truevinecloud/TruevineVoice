@@ -32,6 +32,8 @@ import {
   StructuredLogNotifierWithDelivery,
   createAlertRulesFromEnv,
   createAlertTrackerStore,
+  createResourceMetricStore,
+  type ResourceMetricStore,
   createNotificationServiceFromEnv,
   paymentMonitor,
   type MetricCollector,
@@ -61,6 +63,7 @@ export class ObservabilityService
   private readonly providerFailures: ProviderFailureCounter;
   private readonly paymentFailures: PaymentFailureCounter;
   private readonly trackerStore: AlertTrackerStore;
+  private readonly resourceMetrics: ResourceMetricStore;
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: ApiConfig,
@@ -105,6 +108,11 @@ export class ObservabilityService
       enabled: config.environment !== 'test',
     });
 
+
+    this.resourceMetrics = createResourceMetricStore(redis, {
+      maxSamples: 20160,
+      ttlSeconds: 604800,
+    });
     // Build alert rules from environment configuration
     const alertRules = createAlertRulesFromEnv(DEFAULT_ALERT_RULES);
 
@@ -158,6 +166,18 @@ export class ObservabilityService
 
   /** Perform one collection cycle on demand (for testing/on-demand checks). */
   async collectOnce() {
-    return this.service.collectOnce();
+    const result = await this.service.collectOnce();
+    await this.resourceMetrics.store({
+      timestamp: result.timestamp,
+      samples: result.samples as Record<string, { value: number | undefined; status: string }>,
+    }).catch(() => undefined);
+    return result;
+  }
+
+  async getResourceHistory(limit = 100, offset = 0) {
+    return this.resourceMetrics.getHistory(limit, offset);
   }
 }
+
+
+
