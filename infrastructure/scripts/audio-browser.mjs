@@ -216,6 +216,27 @@ try {
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   });
   try {
+    const securityPage = await openPage(desktop, {}, 'audio');
+    const securityContext = securityPage.context();
+    try {
+      const foreign = await securityContext.request.get(
+        portal + '/api/organizations/foreign-qa/audio-assets',
+      );
+      assert.equal(foreign.status(), 403);
+      assert.ok(!(await foreign.text()).includes(longName));
+      const platform = await securityContext.request.get(portal + '/api/platform/operations/metrics');
+      assert.equal(platform.status(), 404);
+      await securityContext.clearCookies();
+      const anonymous = await securityContext.request.get(portal + '/api' + audioPath);
+      assert.equal(anonymous.status(), 401);
+      assert.ok(!(await anonymous.text()).includes(longName));
+      await securityPage.goto(portal + '/app/audio?organization=audio-demo');
+      await securityPage.waitForURL(/\/sign-in(?:[?#]|$)/);
+      process.stdout.write('Browser customer session, foreign tenant and platform proxy denials verified\n');
+    } finally {
+      await securityContext.close();
+    }
+
     const page = await openLibrary(desktop, {
       viewport: { width: 1440, height: 1000 },
       permissions: ['microphone'],
