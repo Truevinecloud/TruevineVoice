@@ -32,8 +32,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { invalidCampaign } from '@truevine/auth';
-
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
 import {
@@ -53,7 +51,6 @@ import {
 
 import {
   CampaignActivationService,
-  type CampaignActivationInput,
   type CampaignActivationView,
 } from './campaign-activation.service.js';
 

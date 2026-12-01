@@ -19,7 +19,7 @@ const ORG = 'org-123';
 const ACTOR = 'actor-1';
 const CAMPAIGN = 'campaign-1';
 
-async function expectError<T extends Error>(ctor: new (...args: any[]) => T, promise: Promise<unknown>): Promise<T> {
+async function expectError<T extends Error>(ctor: new (...args: unknown[]) => T, promise: Promise<unknown>): Promise<T> {
   let err: unknown;
   try {
     await promise;
@@ -80,9 +80,9 @@ function storeFactory(): CampaignActivationStore & { calls: string[] } {
       calls.push(`findExecution:${organizationId}`);
       return execution;
     }),
-    createExecution: vi.fn(async (_tx: unknown, input: { organizationId: string; campaignId: string; status: 'ACTIVE' | 'SCHEDULED' }) => {
+    createExecution: vi.fn(async (_tx: unknown, input: { organizationId: string; campaignId: string; scheduledAt: Date | null; status: 'ACTIVE' | 'SCHEDULED' }) => {
       calls.push(`createExecution:${input.organizationId}`);
-      execution = { ...FULL_EXECUTION, organizationId: input.organizationId, campaignId: input.campaignId, id: input.campaignId + '-exec', status: input.status };
+      execution = { ...FULL_EXECUTION, organizationId: input.organizationId, campaignId: input.campaignId, id: input.campaignId + '-exec', scheduledAt: input.scheduledAt, status: input.status };
       return execution!;
     }),
     createRecipients: vi.fn(async (_tx: unknown, input: { organizationId: string; recipients: readonly { contactId: string; destination: string }[] }) => {
