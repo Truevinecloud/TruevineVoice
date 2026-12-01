@@ -1,17 +1,17 @@
 declare module 'bullmq' {
-  export class Worker<T = any> {
+  export class Worker<T = unknown> {
     constructor(
       queueName: string,
-      processor: (job: any) => Promise<any>,
-      options?: any,
+      processor: (job: unknown) => Promise<unknown>,
+      options?: unknown,
     );
-    on(event: string, listener: (...args: any[]) => void): this;
+    on(event: string, listener: (...args: unknown[]) => void): this;
     close(): Promise<void>;
     waitUntilReady(): Promise<void>;
   }
 
   export class Queue {
-    constructor(name: string, options?: any);
+    constructor(name: string, options?: unknown);
     name: string;
     getWaiting(start: number, end: number): Promise<Array<{ readonly timestamp?: number }>>;
     getActive(start: number, end: number): Promise<Array<{ readonly timestamp?: number; readonly attemptsMade?: number }>>;
@@ -23,7 +23,7 @@ declare module 'bullmq' {
     close(): Promise<void>;
   }
 
-  export interface Job<T = any> {
+  export interface Job<T = unknown> {
     data: T;
   }
 }
