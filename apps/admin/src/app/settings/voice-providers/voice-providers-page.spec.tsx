@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { api } from '../../../lib/api';
+import { api, ApiError } from '../../../lib/api';
 import VoiceProvidersPage from './page';
 
 vi.mock('../../../lib/api', async (original) => ({
@@ -369,5 +369,87 @@ describe('Voice Providers page governance', () => {
     expect(host.textContent).toContain('Enter the API key issued by Africa’s Talking');
     expect(apiKey.getAttribute('aria-invalid')).toBe('true');
     expect(apiKey.getAttribute('aria-describedby')).toContain('vp-api-key-error');
+  });
+
+  it('saves Sandbox credentials without a voice number', async () => {
+    installApi();
+    await mount();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'sandbox-secret');
+    await submit(host.querySelector('form')!);
+
+    expect(apiKey.value).toBe('');
+    expect(initFor(`${BASE}/SANDBOX`)).toEqual(expect.objectContaining({
+      method: 'PUT',
+      body: expect.stringContaining('sandbox-secret'),
+    }));
+    expect(host.textContent).toContain('API key saved. The field was cleared for safety');
+  });
+
+  it('shows a sanitized 503 message when credential encryption is unavailable', async () => {
+    mockApi.mockImplementation(((path: string) => {
+      if (path === `${BASE}/SANDBOX`) {
+        return Promise.reject(new ApiError(503, undefined, 'Voice credential encryption is unavailable.'));
+      }
+      return Promise.resolve(responseFor(path, false));
+    }) as never);
+    await mount();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'sandbox-secret');
+    await submit(host.querySelector('form')!);
+
+    expect(host.textContent).toContain('Voice provider configuration is temporarily unavailable.');
+    expect(host.textContent).not.toContain('encryption key');
+    expect(host.textContent).not.toContain('sandbox-secret');
+  });
+
+  it('shows the backend validation message for a 400 rejection', async () => {
+    mockApi.mockImplementation(((path: string) => {
+      if (path === `${BASE}/SANDBOX`) {
+        return Promise.reject(new ApiError(400, undefined, 'Enter a valid sandbox application username, API key and optional voice number.'));
+      }
+      return Promise.resolve(responseFor(path, false));
+    }) as never);
+    await mount();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'sandbox-secret');
+    await submit(host.querySelector('form')!);
+
+    expect(host.textContent).toContain('Enter a valid sandbox application username, API key and optional voice number.');
+  });
+
+  it('shows a session-expired message for a 401 rejection', async () => {
+    mockApi.mockImplementation(((path: string) => {
+      if (path === `${BASE}/SANDBOX`) {
+        return Promise.reject(new ApiError(401));
+      }
+      return Promise.resolve(responseFor(path, false));
+    }) as never);
+    await mount();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'sandbox-secret');
+    await submit(host.querySelector('form')!);
+
+    expect(host.textContent).toContain('Your Platform Owner session has expired. Please sign in again.');
+  });
+
+  it('shows a connection message for a non-ApiError failure', async () => {
+    mockApi.mockImplementation(((path: string) => {
+      if (path === `${BASE}/SANDBOX`) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return Promise.resolve(responseFor(path, false));
+    }) as never);
+    await mount();
+
+    const apiKey = host.querySelector('#vp-api-key') as HTMLInputElement;
+    await setValue(apiKey, 'sandbox-secret');
+    await submit(host.querySelector('form')!);
+
+    expect(host.textContent).toContain('The request could not be completed. Please check your connection and try again.');
   });
 });

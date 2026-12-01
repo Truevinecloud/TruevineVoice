@@ -72,9 +72,14 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     let code: string | undefined;
     let detail: string | undefined;
     try {
-      const body = (await response.json()) as { error?: { code?: string; message?: string } };
-      code = body.error?.code;
-      detail = body.error?.message;
+      const body = await response.json() as {
+        error?: { code?: string; message?: string };
+        message?: string;
+        statusCode?: number;
+      };
+      code = typeof body.error === 'object' && body.error !== null ? body.error?.code : undefined;
+      detail = typeof body.error === 'object' && body.error !== null ? body.error?.message : undefined;
+      if (!detail && typeof body.message === 'string') detail = body.message;
     } catch {
       detail = undefined;
     }

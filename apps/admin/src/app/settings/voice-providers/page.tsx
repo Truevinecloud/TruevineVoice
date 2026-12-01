@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { api } from '../../../lib/api';
+import { api, ApiError } from '../../../lib/api';
 import { SettingsHeader, SettingsNav } from '../settings-ui';
 import './voice-providers.css';
 
@@ -222,6 +222,26 @@ export default function VoiceProvidersPage() {
     setFieldErrors((current) => ({ ...current, [field]: error }));
   }
 
+  /** Maps an API rejection to a sanitized, user-facing message without exposing secrets. */
+  function errorMessageFor(error: ApiError): string {
+    switch (error.status) {
+      case 400:
+        return error.detail ?? 'Enter a valid application username, API key and optional voice number.';
+      case 401:
+        return 'Your Platform Owner session has expired. Please sign in again.';
+      case 403:
+        return 'Platform Owner access is required for this action.';
+      case 409:
+        return 'The configuration was changed by another session. Reload the page and try again.';
+      case 503:
+        return 'Voice provider configuration is temporarily unavailable. Please try again later.';
+      default:
+        return error.status >= 500
+          ? 'An unexpected error occurred. Please try again later.'
+          : 'The request was rejected. Review the readiness details and your Platform Owner access.';
+    }
+  }
+
   function fail(message: string) {
     setMessage(message);
     setMessageTone('danger');
@@ -247,8 +267,12 @@ export default function VoiceProvidersPage() {
       setMessage(successMessage);
       setMessageTone('success');
       void loadEnvironmentState(environment).catch(() => undefined);
-    } catch {
-      fail('The request was rejected. Review the readiness details and your Platform Owner access.');
+    } catch (error) {
+      if (error instanceof ApiError) {
+        fail(errorMessageFor(error));
+      } else {
+        fail('The request could not be completed. Please check your connection and try again.');
+      }
     } finally {
       setPending(null);
     }
