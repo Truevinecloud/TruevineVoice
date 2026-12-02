@@ -333,7 +333,17 @@ export class PrismaOrganizationStore implements OrganizationStore {
 
   async findOrganizationById(organizationId: string): Promise<OrganizationRecord | undefined> {
     return (
-      (await this.prisma.organization.findUnique({ where: { id: organizationId } })) ?? undefined
+      (await this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          suspendedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      })) ?? undefined
     );
   }
 
