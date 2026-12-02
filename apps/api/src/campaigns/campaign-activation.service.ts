@@ -15,16 +15,15 @@ import type { PrismaClient } from '@truevine/database';
 import { randomUUID } from 'node:crypto';
 
 import { CAMPAIGN_EXECUTION_QUEUE } from '@truevine/queue';
-import { summarizeCampaignPricing, type RatedCampaign } from '@truevine/pricing';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
-import { DATABASE_CLIENT } from '../tokens.js';
+import { DATABASE_CLIENT, PRICING_RESOLVER } from '../tokens.js';
+import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
 import {
   CAMPAIGN_ACTIVATION_STORE,
   CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-  PRICING_RESOLVER,
 } from './tokens.js';
 import type {
   CampaignActivationAttempt,
@@ -60,7 +59,7 @@ export class CampaignActivationService {
     @Inject(CAMPAIGN_EXECUTION_QUEUE_CLIENT) private readonly queue: Queue,
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(AudioService) private readonly audio: AudioService,
-    @Inject(PRICING_RESOLVER) private readonly pricing: () => Promise<RatedCampaign | null>,
+    @Inject(PRICING_RESOLVER) private readonly pricing: PricingResolver,
   ) {}
 
   /** Activates a draft campaign for immediate or future execution. */
@@ -146,9 +145,8 @@ export class CampaignActivationService {
     const scheduledAt = this.validateScheduledAt(input.scheduledAt, now, status === 'SCHEDULED');
 
     // Pricing and spending cap come from the server; client input is never trusted.
-    const rated = await this.pricing();
-    const pricing = summarizeCampaignPricing(rated, now);
-    if (pricing.status !== 'estimated') {
+    const rated = await this.pricing.resolve(organizationId, recipients.length);
+    if (!rated || rated.status !== 'estimated') {
       throw new ConflictException({
         error: {
           code: 'pricing_unavailable',
@@ -156,7 +154,7 @@ export class CampaignActivationService {
         },
       });
     }
-    if (pricing.exceedsSpendingCap) {
+    if (rated.exceedsSpendingCap) {
       throw new ConflictException({
         error: {
           code: 'spending_cap_exceeded',
@@ -164,7 +162,15 @@ export class CampaignActivationService {
         },
       });
     }
-    const totalMinor = BigInt(pricing.totalMinor);
+    if (BigInt(rated.shortfallMinor) > 0n) {
+      throw new ConflictException({
+        error: {
+          code: 'insufficient_funds',
+          message: 'The organization wallet has insufficient funds for this campaign.',
+        },
+      });
+    }
+    const totalMinor = BigInt(rated.charges[0]?.amountMinor ?? 0n);
 
     // Idempotent mutation: a previous activation with this campaign returns the
     // stored execution instead of creating a second one.
@@ -210,7 +216,7 @@ export class CampaignActivationService {
         executionId,
         attempts,
         perAttemptMinor,
-        policyVersion: pricing.version,
+        policyVersion: rated.version,
         actorUserId,
       });
 

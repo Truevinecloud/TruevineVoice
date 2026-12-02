@@ -78,6 +78,8 @@ export const AUDIT_ACTIONS = [
   'contact_import.completed',
   'billing.profile_updated',
   'billing.top_up_requested',
+  'organization.tariff.created',
+  'organization.tariff.status_changed',
   'organization.owner.provisioned',
   'auth.owner_provisioned',
   'platform.campaign.emergency_stopped',

@@ -1,0 +1,31 @@
+/**
+ * Pricing feature module.
+ *
+ * Provides the `PRICING_RESOLVER` implementation that looks up approved
+ * tariffs from the database. Production activation remains fail-closed:
+ * without an approved tariff, `resolve()` returns `null` and activation is
+ * refused.
+ */
+
+import { Module } from '@nestjs/common';
+
+import { DatabasePricingResolver } from './pricing-resolver.service.js';
+import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
+import { VoiceTariffService } from './voice-tariff.service.js';
+import { TariffController } from './tariff.controller.js';
+import { PRICING_RESOLVER } from '../tokens.js';
+
+@Module({
+  controllers: [TariffController],
+  providers: [
+    VoiceTariffService,
+    { provide: PrismaVoiceTariffStore, useClass: PrismaVoiceTariffStore },
+    DatabasePricingResolver,
+    {
+      provide: PRICING_RESOLVER,
+      useExisting: DatabasePricingResolver,
+    },
+  ],
+  exports: [VoiceTariffService, PrismaVoiceTariffStore, DatabasePricingResolver, PRICING_RESOLVER],
+})
+export class PricingModule {}

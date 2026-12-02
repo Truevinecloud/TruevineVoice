@@ -18,9 +18,10 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
-import { summarizeCampaignPricing, type CampaignPricing } from '@truevine/pricing';
+import { type CampaignPricing } from '@truevine/pricing';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
+import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
 import {
   CampaignNotEditableError,
@@ -29,6 +30,7 @@ import {
   type CampaignStore,
 } from './campaign.store.js';
 import { CAMPAIGN_STORE } from './tokens.js';
+import { PRICING_RESOLVER } from '../tokens.js';
 
 /** A campaign as returned to a client. */
 export interface CampaignView {
@@ -65,7 +67,7 @@ export interface CampaignPreflightView {
   readonly checkedAt: string;
   readonly selectedGroupCount: number;
   readonly eligibleContactCount: number;
-  readonly activation: { readonly status: 'unavailable' };
+  readonly activation: { readonly status: 'available' | 'unavailable' };
   readonly pricing: CampaignPricing;
   readonly issues: readonly CampaignPreflightIssue[];
 }
@@ -91,6 +93,7 @@ export class CampaignsService {
     @Inject(CAMPAIGN_STORE) private readonly campaigns: CampaignStore,
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(AudioService) private readonly audio: AudioService,
+    @Inject(PRICING_RESOLVER) private readonly pricing: PricingResolver,
   ) {}
 
   /** Lists an organization's campaigns. */
@@ -272,15 +275,19 @@ export class CampaignsService {
       });
     }
 
+    const pricing = await this.pricing.resolve(organizationId, eligibleContactCount);
+
     return {
       campaignId,
       valid: issues.length === 0,
       checkedAt: now.toISOString(),
       selectedGroupCount: groupIds.length,
       eligibleContactCount,
-      activation: { status: 'unavailable' },
+      activation: {
+        status: pricing ? ('available' as const) : ('unavailable' as const),
+      },
       // Approved rates are a prerequisite. Draft data and client input cannot supply them.
-      pricing: summarizeCampaignPricing(null, now),
+      pricing: pricing ?? { status: 'unavailable' },
       issues,
     };
   }

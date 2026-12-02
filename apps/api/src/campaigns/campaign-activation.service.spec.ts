@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CampaignActivationService } from './campaign-activation.service.js';
 import type { CampaignActivationStore } from './campaign-activation.store.js';
 import type { CampaignExecutionRecord } from './campaign-activation.store.js';
-import type { RatedCampaign } from '@truevine/pricing';
+import type { CampaignPricing } from '@truevine/pricing';
+import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
 const ORG = 'org-123';
 const ACTOR = 'actor-1';
@@ -34,13 +35,16 @@ function detail(err: unknown): string {
   return error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : String(err);
 }
 
-const FULL_RATED: RatedCampaign = {
+const FULL_PRICING: CampaignPricing = {
+  status: 'estimated',
   version: 'tariff-1',
-  expiresAt: new Date('2027-01-01T00:00:00Z'),
+  expiresAt: new Date('2027-01-01T00:00:00Z').toISOString(),
   currency: 'UGX',
-  charges: [{ label: 'voice', amountMinor: 1000n, currency: 'UGX' }],
-  wallet: { currency: 'UGX', amountMinor: 10000n },
-  spendingCap: { currency: 'UGX', amountMinor: 50000n },
+  charges: [{ label: 'voice', amountMinor: '1000' }],
+  totalMinor: '1000',
+  shortfallMinor: '0',
+  spendingCapMinor: '50000',
+  exceedsSpendingCap: false,
 };
 
 const FULL_EXECUTION: CampaignExecutionRecord = {
@@ -94,7 +98,7 @@ function storeFactory(): CampaignActivationStore & { calls: string[] } {
 
 function serviceFactory(overrides: {
   store?: ReturnType<typeof storeFactory>;
-  pricing?: () => Promise<RatedCampaign | null>;
+  pricing?: PricingResolver;
   recipients?: readonly { readonly id: string; readonly phoneE164: string }[];
   audio?: readonly { readonly id: string }[];
   queueAdd?: ReturnType<typeof vi.fn>;
@@ -111,7 +115,7 @@ function serviceFactory(overrides: {
     { add: queueAdd } as never,
     { recipientsForExecution: vi.fn().mockResolvedValue(recipients) } as never,
     { list: vi.fn().mockResolvedValue(audio) } as never,
-    overrides.pricing ?? (async () => FULL_RATED),
+    overrides.pricing ?? { resolve: async () => FULL_PRICING },
   );
   return { service, store, queueAdd };
 }
@@ -167,14 +171,20 @@ describe('CampaignActivationService', () => {
   });
 
   it('blocks activation when pricing is unavailable', async () => {
-    const { service } = serviceFactory({ pricing: async () => null });
+    const { service } = serviceFactory({ pricing: { resolve: async () => null } });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' }));
     expect(detail(err)).toContain('No approved tariff');
   });
 
   it('blocks activation when the spending cap is exceeded', async () => {
     const { service } = serviceFactory({
-      pricing: async () => ({ ...FULL_RATED, charges: [{ label: 'voice', amountMinor: 90000n, currency: 'UGX' }] }),
+      pricing: {
+        resolve: async () => ({
+          ...FULL_PRICING,
+          charges: [{ label: 'voice', amountMinor: '90000' }],
+          exceedsSpendingCap: true,
+        }),
+      },
     });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' }));
     expect(detail(err)).toContain('spending cap');

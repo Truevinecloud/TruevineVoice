@@ -23,6 +23,7 @@ import {
   TERMS_VERSION,
   RATE_LIMITER,
 } from '../src/auth/tokens.js';
+import { PRICING_RESOLVER } from '../src/tokens.js';
 import { OrganizationsController } from '../src/organizations/organizations.controller.js';
 import { OrganizationsService } from '../src/organizations/organizations.service.js';
 import { OperationsController } from '../src/operations/operations.controller.js';
@@ -165,6 +166,7 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
         { provide: SUPPORT_ACCESS_STORE, useValue: accessStore },
         CampaignsService,
         { provide: CAMPAIGN_STORE, useValue: campaignStore },
+        { provide: PRICING_RESOLVER, useValue: { resolve: vi.fn().mockResolvedValue({ status: 'unavailable' }) } },
         {
           provide: ContactsService,
           useValue: { countEligibleForCampaign: vi.fn().mockResolvedValue(0) },

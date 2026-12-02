@@ -14,6 +14,7 @@
 import { Module } from '@nestjs/common';
 import { createBullConnection, createCampaignExecutionQueue, type Redis } from '@truevine/queue';
 
+import { PricingModule } from '../pricing/pricing.module.js';
 import { AudioModule } from '../audio/audio.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
@@ -28,7 +29,6 @@ import {
   CAMPAIGN_ACTIVATION_STORE,
   CAMPAIGN_EXECUTION_QUEUE_CLIENT,
   CAMPAIGN_STORE,
-  PRICING_RESOLVER,
 } from './tokens.js';
 import { REDIS_CLIENT } from '../tokens.js';
 
@@ -37,7 +37,7 @@ import { REDIS_CLIENT } from '../tokens.js';
   // global provider being registered before this module is initialised is an
   // ordering assumption, and it fails in a testing module that overrides the
   // client. Declaring the import states the dependency instead of implying it.
-  imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule],
+  imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule, PricingModule],
   controllers: [CampaignsController],
   providers: [
     CampaignsService,
@@ -49,12 +49,6 @@ import { REDIS_CLIENT } from '../tokens.js';
       provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
       useFactory: (redis: Redis) => createCampaignExecutionQueue(createBullConnection(redis)),
       inject: [REDIS_CLIENT],
-    },
-    // No approved tariff exists in this repository, so activation resolves to
-    // `unavailable` and remains fail-closed until an owner provisions one.
-    {
-      provide: PRICING_RESOLVER,
-      useFactory: () => async (): Promise<null> => null,
     },
   ],
   exports: [CampaignsService, CampaignActivationService],
