@@ -136,7 +136,8 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
   it('rejects callback with invalid payload', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/payments/mtn/callback')
-      .send({});
+      .type('json')
+      .send(JSON.stringify(null));
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('invalid_payload');
   });

@@ -103,9 +103,6 @@ describe('MTN MoMo full payment lifecycle', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      { $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
-        return work(store as unknown as Record<string, unknown>);
-      } } as unknown as PrismaClient,
       mtnClient,
       { requestTopUp: async () => ({ id: 'tu-1', status: 'PENDING' }) } as unknown as BillingService,
     );

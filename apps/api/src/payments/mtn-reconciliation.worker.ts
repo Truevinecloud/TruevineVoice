@@ -28,7 +28,7 @@ interface MtnCredentialsResolved {
   apiKey: string;
 }
 
-interface ReconcilableIntent extends PaymentIntentRecord {
+export interface ReconcilableIntent extends PaymentIntentRecord {
   attemptCount: number;
 }
 
@@ -42,13 +42,9 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
     @Inject(PAYMENT_INTENT_STORE) private readonly paymentIntents: PaymentIntentStore,
     @Inject(PAYMENT_PROVIDER_STORE) private readonly providerStore: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
-    @Inject(DATABASE_CLIENT) prisma: PrismaClient,
+    @Inject(DATABASE_CLIENT) readonly prisma: PrismaClient,
     private readonly mtnClient: MtnMomoClient,
-  ) {
-    this.prisma = prisma;
-  }
-
-  private prisma: PrismaClient;
+  ) {}
 
   onApplicationBootstrap(): void {
     const dispatch = (): void => {

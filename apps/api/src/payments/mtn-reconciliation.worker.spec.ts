@@ -1,28 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { randomUUID } from 'node:crypto';
 
-import type { PrismaClient } from '@truevine/database';
-
-import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
+import { MtnReconciliationWorker, type ReconcilableIntent } from './mtn-reconciliation.worker.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentIntentStore } from './payment-intents.store.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
-
-type ReconcilableIntent = {
-  id: string;
-  organizationId: string;
-  purpose: string;
-  amountMinor: bigint;
-  currency: string;
-  status: string;
-  idempotencyKey: string;
-  provider: string | null;
-  environment: string | null;
-  providerReference: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  attemptCount: number;
-};
 
 class FakePaymentIntentStore {
   intents: Record<string, unknown> = {};
@@ -69,7 +52,7 @@ function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: Re
         paymentProviderEvent: { updateMany: vi.fn() },
       });
     },
-  } as unknown as PrismaClient;
+  };
 }
 
 describe('MtnReconciliationWorker', () => {
@@ -109,7 +92,7 @@ describe('MtnReconciliationWorker', () => {
       active: false,
     };
 
-    const intentId = crypto.randomUUID();
+    const intentId = randomUUID();
     store.intents['intent-1'] = {
       id: intentId,
       organizationId: 'org-1',
@@ -150,7 +133,7 @@ describe('MtnReconciliationWorker', () => {
       active: false,
     };
 
-    const intentId = crypto.randomUUID();
+    const intentId = randomUUID();
     store.intents['intent-2'] = {
       id: intentId,
       organizationId: 'org-1',
@@ -179,7 +162,13 @@ describe('MtnReconciliationWorker', () => {
 
     const walletCreate = vi.fn();
     const walletFind = vi.fn(() => null);
-    worker.prisma = makePrismaMock(walletFind, walletCreate);
+    worker = new MtnReconciliationWorker(
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
+      makePrismaMock(walletFind, walletCreate),
+      mtnClient,
+    );
 
     await worker.reconcilePending();
 
