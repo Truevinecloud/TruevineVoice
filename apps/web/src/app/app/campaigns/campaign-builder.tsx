@@ -119,6 +119,11 @@ export function CampaignBuilder({
     };
   }, [organizationQuery]);
 
+  // Invalidate stale pricing estimates when campaign inputs change.
+  useEffect(() => {
+    setPriceInfo(null);
+  }, [name, audioAssetId, audienceGroupIds, scheduledAt, retryMaxAttempts, retryDelayMinutes]);
+
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
     setStep(next);
@@ -164,10 +169,25 @@ export function CampaignBuilder({
     setPricingBusy(true);
     setError('');
     try {
-      const result = await request<PriceInfo>(`${base}/preflight`, {
-        method: 'POST',
-        body: {},
-      });
+      // Save the draft first so preflight can run against a persisted campaign.
+      const body = {
+        name: name.trim(),
+        audioAssetId: audioAssetId || null,
+        audienceGroupIds,
+        ...(!campaign || scheduledAt !== initialSchedule
+          ? { scheduledAt: isoFromLocalDateTime(scheduledAt) }
+          : {}),
+        retryMaxAttempts,
+        retryDelayMinutes,
+      };
+      const saved = await request<Campaign>(
+        campaign ? `${base}/${encodeURIComponent(campaign.id)}` : base,
+        { method: campaign ? 'PATCH' : 'POST', body },
+      );
+      const result = await request<PriceInfo>(
+        `${base}/${encodeURIComponent(saved.id)}/preflight`,
+        { method: 'POST', body: {} },
+      );
       setPriceInfo(result);
     } catch (cause) {
       setPriceInfo({ status: 'unavailable' });
