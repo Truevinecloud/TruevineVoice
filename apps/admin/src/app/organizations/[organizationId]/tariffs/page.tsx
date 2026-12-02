@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { ApiError, api } from '../../../lib/api';
-import { PlatformShell } from '../../PlatformShell';
 import Link from 'next/link';
 
 export type TariffRow = {
@@ -24,19 +23,6 @@ function tariffStatusLabel(status: string): string {
       return 'Revoked';
     default:
       return status;
-  }
-}
-
-function tariffStatusTone(status: string): 'neutral' | 'success' | 'warning' | 'info' {
-  switch (status) {
-    case 'APPROVED':
-      return 'success';
-    case 'REVOKED':
-      return 'warning';
-    case 'DRAFT':
-      return 'info';
-    default:
-      return 'neutral';
   }
 }
 
