@@ -6,11 +6,12 @@
  * activation fail closed (AGENTS.md: no approved tariff = blocked).
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import type { CampaignPricing } from '@truevine/pricing';
 import { summarizeCampaignPricing } from '@truevine/pricing';
 
+import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
 import { VoiceTariffService } from './voice-tariff.service.js';
 import type { VoiceTariffStore } from './voice-tariff.service.js';
 
@@ -25,7 +26,7 @@ export interface PricingResolver {
 export class DatabasePricingResolver implements PricingResolver {
   constructor(
     private readonly tariff: VoiceTariffService,
-    private readonly store: VoiceTariffStore,
+    @Inject(PrismaVoiceTariffStore) private readonly store: VoiceTariffStore,
   ) {}
 
   async resolve(
