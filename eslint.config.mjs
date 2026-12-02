@@ -46,8 +46,6 @@ export default tseslint.config(
       'packages/database/src/generated/**',
       // Next.js generated types.
       '**/next-env.d.ts',
-      // MTN callback processor spec has pre-existing ESLint issues on this branch.
-      'apps/api/src/payments/mtn-callback-processor.spec.ts',
     ],
   },
 
