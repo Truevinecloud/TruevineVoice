@@ -11,6 +11,7 @@ import { MtnMomoClient } from './mtn-momo.client.js';
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnCallbackProcessor } from './mtn-callback-processor.js';
 import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
+import { MtnCallbackController } from './mtn-callback.controller.js';
 
 @Module({
   imports: [AuthModule, InfrastructureModule, BillingModule, PaymentProvidersModule],
