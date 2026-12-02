@@ -40,6 +40,9 @@ class FakePaymentIntentStore {
   async findByProviderReference(providerReference: string) {
     return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.providerReference === providerReference) ?? null;
   }
+  async findById(organizationId: string, id: string) {
+    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
+  }
   async updateStatus(organizationId: string, id: string, status: string) {
     const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id);
     if (!intent) return null;
