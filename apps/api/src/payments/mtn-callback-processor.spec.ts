@@ -10,19 +10,30 @@ import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
 import type { AuditStore } from '../auth/auth.store.js';
 
+interface TestIntentRecord {
+  id: string;
+  organizationId: string;
+  amountMinor: bigint;
+  currency: string;
+  status: string;
+  providerReference: string;
+  provider: string;
+  environment: string;
+}
+
 class FakePaymentIntentStore {
-  intents: Record<string, unknown> = {};
+  intents: Record<string, TestIntentRecord> = {};
   async findByIdempotencyKeyGlobal(idempotencyKey: string) {
     return this.intents[idempotencyKey] ?? null;
   }
   async findById(organizationId: string, id: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId) ?? null;
+    return Object.values(this.intents).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
   }
   async findByProviderReference(providerReference: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.providerReference === providerReference) ?? null;
+    return Object.values(this.intents).find((i) => i.providerReference === providerReference) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
+    const intent = Object.values(this.intents).find((i) => i.id === id && i.organizationId === organizationId);
     if (intent) intent.status = status;
     return { ...intent, status };
   }
