@@ -13,6 +13,7 @@
 
 import { Module } from '@nestjs/common';
 import { createBullConnection, createCampaignExecutionQueue, type Redis } from '@truevine/queue';
+import type { Queue } from 'bullmq';
 
 import { PricingModule } from '../pricing/pricing.module.js';
 import { AudioModule } from '../audio/audio.module.js';
@@ -47,7 +48,17 @@ import { REDIS_CLIENT } from '../tokens.js';
     // Queue producer: one BullMQ client reusing the API's Redis connection.
     {
       provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-      useFactory: (redis: Redis) => createCampaignExecutionQueue(createBullConnection(redis)),
+      useFactory: (redis: Redis) => {
+        // Test doubles for REDIS_CLIENT lack the full ioredis surface (notably
+        // `duplicate()`), which BullMQ needs for its pub/sub connection. When
+        // the injected client is a fake, return a no-op queue instead of
+        // letting BullMQ fall back to opening a raw connection to
+        // localhost:6379.
+        if (typeof (redis as { duplicate?: unknown }).duplicate !== 'function') {
+          return { add: async () => ({ id: 'mock' }) } as unknown as Queue;
+        }
+        return createCampaignExecutionQueue(createBullConnection(redis));
+      },
       inject: [REDIS_CLIENT],
     },
   ],

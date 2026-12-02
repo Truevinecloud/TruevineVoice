@@ -7,11 +7,12 @@ import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { NullEmailSender } from '@truevine/messaging';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { RATE_LIMITER, TERMS_VERSION } from '../src/auth/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import {
   PrismaAuthStore,
   PrismaAuditStore,
@@ -30,6 +31,11 @@ import {
   assertDisposableDatabase,
   assertConnectedToDisposableDatabase,
 } from './disposable-database.js';
+
+/** Mock BullMQ queue: e2e tests exercise the API, not the worker. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })),
+};
 
 describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
   let db: PrismaClient, app: INestApplication, secretHash: string, terms: string;
@@ -90,6 +96,8 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
       .useValue(db)
       .overrideProvider(REDIS_CLIENT)
       .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+      .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+      .useValue(mockCampaignExecutionQueue)
       .overrideProvider(RATE_LIMITER)
       .useValue(allow)
       .compile();
