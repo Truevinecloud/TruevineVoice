@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 import { DATABASE_CLIENT } from '../tokens.js';
+import { authorizeTenantWrite } from '../auth/tenant-write.js';
 
 import type { PaymentIntentStore, CreatePaymentIntentInput, PaymentIntentRecord, PaymentIntentStatus } from './payment-intents.store.js';
 

@@ -224,7 +224,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
             where: {
               provider: MTN_PROVIDER,
               environment: SANDBOX_ENVIRONMENT,
-              providerEventId: intent.providerReference,
+              providerEventId: intent.providerReference!,
               paymentIntentId: intent.id,
             },
             data: { verified: true },
