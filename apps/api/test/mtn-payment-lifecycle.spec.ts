@@ -42,23 +42,23 @@ class FakePaymentIntentStore {
     return this.intents[idempotencyKey] ?? null;
   }
   async findByProviderReference(providerReference: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.providerReference === providerReference) ?? null;
+    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.providerReference === providerReference) ?? null;
   }
   async findById(organizationId: string, id: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId) ?? null;
+    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
-    if (intent) intent.status = status;
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId);
+    if (!intent) return null;
+    intent.status = status;
     return { ...intent, status };
   }
   async updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
-    if (intent) {
-      intent.provider = provider;
-      intent.environment = environment;
-      intent.providerReference = providerReference;
-    }
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId);
+    if (!intent) return null;
+    intent.provider = provider;
+    intent.environment = environment;
+    intent.providerReference = providerReference;
     return { ...intent, provider, environment, providerReference };
   }
   async creditWallet(amountMinor: bigint, currency: string, reference: string, paymentIntentId: string, organizationId: string) {

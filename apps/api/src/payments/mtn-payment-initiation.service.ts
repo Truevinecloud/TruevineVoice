@@ -33,7 +33,7 @@ interface InitiateTopUpInput {
   readonly phoneNumber: string;
 }
 
-interface InitiateTopUpResult {
+export interface InitiateTopUpResult {
   readonly intent: PaymentIntentRecord;
   readonly referenceId: string;
   readonly status: PaymentIntentStatus;

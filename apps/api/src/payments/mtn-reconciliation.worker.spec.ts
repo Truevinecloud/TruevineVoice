@@ -2,20 +2,21 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import type { PrismaClient } from '@truevine/database';
 
-import { MtnReconciliationWorker } from '../src/payments/mtn-reconciliation.worker.js';
-import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
-import type { PaymentIntentStore } from '../src/payments/payment-intents.store.js';
-import type { PaymentProviderStore } from '../src/payments/payment-providers.store.js';
-import type { CredentialCipher } from '../src/payments/credential-cipher.js';
+import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
+import { MtnMomoClient } from './mtn-momo.client.js';
+import type { PaymentIntentStore } from './payment-intents.store.js';
+import type { PaymentProviderStore } from './payment-providers.store.js';
+import type { CredentialCipher } from './credential-cipher.js';
 
 class FakePaymentIntentStore {
   intents: Record<string, unknown> = {};
   async findById(organizationId: string, id: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId) ?? null;
+    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
-    if (intent) intent.status = status;
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId);
+    if (!intent) return null;
+    intent.status = status;
     return { ...intent, status };
   }
 }

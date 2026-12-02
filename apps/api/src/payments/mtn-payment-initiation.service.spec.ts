@@ -1,8 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 
-import type { PrismaClient } from '@truevine/database';
-
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentIntentStore } from './payment-intents.store.js';
@@ -39,20 +37,20 @@ class FakePaymentIntentStore {
     return this.intents[idempotencyKey] ?? null;
   }
   async findByProviderReference(providerReference: string) {
-    return Object.values(this.intents).find((i: Record<string, unknown>) => i.providerReference === providerReference) ?? null;
+    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.providerReference === providerReference) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id);
-    if (intent) intent.status = status;
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id);
+    if (!intent) return null;
+    intent.status = status;
     return { ...intent, status };
   }
   async updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string) {
-    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id);
-    if (intent) {
-      intent.provider = provider;
-      intent.environment = environment;
-      intent.providerReference = providerReference;
-    }
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id);
+    if (!intent) return null;
+    intent.provider = provider;
+    intent.environment = environment;
+    intent.providerReference = providerReference;
     return { ...intent, provider, environment, providerReference };
   }
 }
@@ -95,7 +93,6 @@ describe('MtnPaymentInitiationService', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      { $transaction: async (fn: Record<string, unknown>) => fn({}) } as unknown as PrismaClient,
       mtnClient,
       billing as unknown as BillingService,
     );
