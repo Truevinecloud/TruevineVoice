@@ -1,31 +1,37 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import type { PrismaClient } from '@truevine/database';
+
 import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
 import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
 import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import type { PaymentIntentStore } from '../src/payments/payment-intents.store.js';
+import type { PaymentProviderStore } from '../src/payments/payment-providers.store.js';
+import type { CredentialCipher } from '../src/payments/credential-cipher.js';
+import type { AuditStore } from '../src/auth/auth.store.js';
 import { BillingService } from '../src/billing/billing.service.js';
 
 class FakePaymentIntentStore {
-  intents: Record<string, any> = {};
-  credits: Record<string, any> = {};
-  async createPending(input: any) {
-    const existing = this.intents[input.idempotencyKey];
+  intents: Record<string, unknown> = {};
+  credits: Record<string, unknown> = {};
+  async createPending(input: Record<string, unknown>) {
+    const existing = this.intents[input.idempotencyKey as string];
     if (existing) return { ...existing };
     const created = {
       id: crypto.randomUUID(),
-      organizationId: input.organizationId,
-      purpose: input.purpose,
-      amountMinor: input.amountMinor,
-      currency: input.currency,
+      organizationId: input.organizationId as string,
+      purpose: input.purpose as string,
+      amountMinor: input.amountMinor as bigint,
+      currency: input.currency as string,
       status: 'PENDING',
-      idempotencyKey: input.idempotencyKey,
+      idempotencyKey: input.idempotencyKey as string,
       provider: null,
       environment: null,
       providerReference: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.intents[input.idempotencyKey] = created;
+    this.intents[input.idempotencyKey as string] = created;
     return { ...created };
   }
   async findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
@@ -35,18 +41,18 @@ class FakePaymentIntentStore {
     return this.intents[idempotencyKey] ?? null;
   }
   async findByProviderReference(providerReference: string) {
-    return Object.values(this.intents).find((i: any) => i.providerReference === providerReference) ?? null;
+    return Object.values(this.intents).find((i: Record<string, unknown>) => i.providerReference === providerReference) ?? null;
   }
   async findById(organizationId: string, id: string) {
-    return Object.values(this.intents).find((i: any) => i.id === id && i.organizationId === organizationId) ?? null;
+    return Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: any) => i.id === id && i.organizationId === organizationId);
+    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
     if (intent) intent.status = status;
     return { ...intent, status };
   }
   async updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string) {
-    const intent = Object.values(this.intents).find((i: any) => i.id === id && i.organizationId === organizationId);
+    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
     if (intent) {
       intent.provider = provider;
       intent.environment = environment;
@@ -66,9 +72,9 @@ class FakePaymentIntentStore {
 }
 
 class FakeProviderStore {
-  configs: Record<string, any> = {};
+  configs: Record<string, unknown> = {};
   async find(provider: string, environment: string) {
-    return this.configs[`${provider}:${environment}`] ?? undefined;
+    return this.configs[`${provider}:${environment}`] as unknown;
   }
 }
 
@@ -93,17 +99,17 @@ describe('MTN MoMo full payment lifecycle', () => {
     cipher = new FakeCipher();
     mtnClient = new MtnMomoClient();
     initiation = new MtnPaymentInitiationService(
-      store as any,
-      providerStore as any,
-      cipher as any,
-      { $transaction: async (fn: any) => fn(store as any) } as any,
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
+      { $transaction: async (fn: Record<string, unknown>) => fn(store as unknown as PaymentIntentStore) } as unknown as PrismaClient,
       mtnClient,
-      { requestTopUp: async () => ({ id: 'tu-1', status: 'PENDING' }) } as any,
+      { requestTopUp: async () => ({ id: 'tu-1', status: 'PENDING' }) } as unknown as BillingService,
     );
     processor = new MtnCallbackProcessor(
-      store as any,
-      providerStore as any,
-      cipher as any,
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
       {
         paymentProviderEvent: {
           upsert: vi.fn(),
@@ -113,12 +119,12 @@ describe('MTN MoMo full payment lifecycle', () => {
           findUnique: vi.fn(() => null),
           create: vi.fn(),
         },
-        $transaction: async (fn: any) => fn({
+        $transaction: async (fn: Record<string, unknown>) => fn({
           walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
           paymentProviderEvent: { updateMany: vi.fn() },
         }),
-      } as any,
-      { audit: { recordIdentity: vi.fn() } } as any,
+      } as unknown as PrismaClient,
+      { audit: { recordIdentity: vi.fn() } } as unknown as AuditStore,
       mtnClient,
     );
   });
@@ -374,8 +380,4 @@ describe('MTN MoMo full payment lifecycle', () => {
     expect(sandboxConfig).toBeDefined();
     expect(productionConfig).toBeUndefined();
   });
-
-  function randomUUID() {
-    return crypto.randomUUID();
-  }
 });

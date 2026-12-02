@@ -10,10 +10,9 @@ import { BillingService } from '../billing/billing.service.js';
 import type { PaymentIntentRecord, PaymentIntentStatus } from './payment-intents.store.js';
 import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { PaymentIntentStore } from './payment-intents.store.js';
-import type { PaymentProvider, PaymentProviderEnvironment } from './payment-provider.contracts.js';
-import { PaymentCredentialDecryptionError, type CredentialCipher } from './credential-cipher.js';
-import { MtnMomoClient, type MtnMomoCredentials, type MtnRequestToPayParams } from './mtn-momo.client.js';
-import type { PaymentProviderConfigurationRecord, PaymentProviderStore } from './payment-providers.store.js';
+import type { CredentialCipher } from './credential-cipher.js';
+import { MtnMomoClient, type MtnRequestToPayParams } from './mtn-momo.client.js';
+import type { PaymentProviderStore } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
@@ -121,7 +120,7 @@ export class MtnPaymentInitiationService {
     try {
       const token = await this.mtnClient.getAccessToken(credentials);
       accessToken = token.accessToken;
-    } catch (error) {
+    } catch {
       await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
       throw new ServiceUnavailableException({
         error: {
@@ -145,7 +144,7 @@ export class MtnPaymentInitiationService {
     let mtnResult: { referenceId: string; status: 'PENDING' | 'SUCCESSFUL' | 'FAILED' };
     try {
       mtnResult = await this.mtnClient.requestToPay(credentials, accessToken, params);
-    } catch (error) {
+    } catch {
       // Ambiguous response: we don't know if MTN received the request.
       // Mark as RECONCILIATION_REQUIRED so background reconciliation can check.
       await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');

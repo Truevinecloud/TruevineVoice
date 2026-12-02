@@ -4,12 +4,9 @@ import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { hashToken } from '@truevine/auth';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
 import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
-import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
-import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
-import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
 import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard } from '../src/auth/organization.guard.js';
@@ -31,7 +28,6 @@ import {
   aMembership,
 } from './fakes/auth.fakes.js';
 import { FakePaymentIntentStore } from './fakes/payment-intents.fakes.js';
-import { FakePaymentProviderStore } from './fakes/payment-providers.fakes.js';
 
 describe('MTN MoMo payment lifecycle HTTP', () => {
   let app: INestApplication;

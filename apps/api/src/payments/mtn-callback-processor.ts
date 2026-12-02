@@ -13,14 +13,12 @@ import { DATABASE_CLIENT } from '../tokens.js';
 import type { PaymentIntentRecord } from './payment-intents.store.js';
 import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { PaymentIntentStore } from './payment-intents.store.js';
-import type { PaymentProvider, PaymentProviderEnvironment } from './payment-provider.contracts.js';
-import { PaymentCredentialDecryptionError, type CredentialCipher } from './credential-cipher.js';
-import { MtnMomoClient, type MtnMomoCredentials } from './mtn-momo.client.js';
-import type { PaymentProviderConfigurationRecord, PaymentProviderStore } from './payment-providers.store.js';
+import type { CredentialCipher } from './credential-cipher.js';
+import { MtnMomoClient } from './mtn-momo.client.js';
+import type { PaymentProviderStore } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
 import type { AuditStore } from '../auth/auth.store.js';
 import { AUDIT_STORE } from '../auth/tokens.js';
-import { assertKnownAuditAction, isSafeAuditMetadata } from '@truevine/auth';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
 const SANDBOX_ENVIRONMENT = 'SANDBOX' as const;
@@ -29,14 +27,6 @@ interface MtnCredentialsResolved {
   subscriptionKey: string;
   apiUser: string;
   apiKey: string;
-}
-
-interface CallbackVerificationResult {
-  readonly intent: PaymentIntentRecord;
-  readonly transactionStatus: 'SUCCESSFUL' | 'FAILED' | 'PENDING';
-  readonly amountVerified: boolean;
-  readonly currencyVerified: boolean;
-  readonly walletCredited: boolean;
 }
 
 @Injectable()
@@ -145,7 +135,7 @@ export class MtnCallbackProcessor {
     let mtnStatus: { status: string; amount: string; currency: string; externalId: string };
     try {
       mtnStatus = await this.mtnClient.getTransactionStatus(credentials, accessToken, externalId);
-    } catch (error) {
+    } catch {
       // Cannot verify with MTN - mark for reconciliation
       await this.recordCallbackEvent(externalId, intent.organizationId, intent.id, 'PROVIDER_STATUS_FAILED', false);
       throw new ServiceUnavailableException({
@@ -178,7 +168,6 @@ export class MtnCallbackProcessor {
     await this.recordCallbackEvent(externalId, intent.organizationId, intent.id, mtmStatus, true);
 
     // Only credit wallet on authoritative SUCCESSFUL status
-    let walletCredited = false;
     if (mtmStatus === 'SUCCESSFUL') {
       // Prevent out-of-order state regression: only credit if intent is not already terminal
       const currentStatus = intent.status;
@@ -191,7 +180,7 @@ export class MtnCallbackProcessor {
         };
       }
 
-      walletCredited = await this.creditWallet(intent);
+      await this.creditWallet(intent);
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'SUCCEEDED');
     } else if (mtmStatus === 'FAILED') {
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'FAILED');

@@ -1,24 +1,29 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+import type { PrismaClient } from '@truevine/database';
+
 import { MtnReconciliationWorker } from '../src/payments/mtn-reconciliation.worker.js';
 import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import type { PaymentIntentStore } from '../src/payments/payment-intents.store.js';
+import type { PaymentProviderStore } from '../src/payments/payment-providers.store.js';
+import type { CredentialCipher } from '../src/payments/credential-cipher.js';
 
 class FakePaymentIntentStore {
-  intents: Record<string, any> = {};
+  intents: Record<string, unknown> = {};
   async findById(organizationId: string, id: string) {
-    return Object.values(this.intents).find((i: any) => i.id === id && i.organizationId === organizationId) ?? null;
+    return Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: any) => i.id === id && i.organizationId === organizationId);
+    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id && i.organizationId === organizationId);
     if (intent) intent.status = status;
     return { ...intent, status };
   }
 }
 
 class FakeProviderStore {
-  configs: Record<string, any> = {};
+  configs: Record<string, unknown> = {};
   async find(provider: string, environment: string) {
-    return this.configs[`${provider}:${environment}`] ?? undefined;
+    return this.configs[`${provider}:${environment}`] as unknown;
   }
 }
 
@@ -42,9 +47,9 @@ describe('MtnReconciliationWorker', () => {
     cipher = new FakeCipher();
     mtnClient = new MtnMomoClient();
     worker = new MtnReconciliationWorker(
-      store as any,
-      providerStore as any,
-      cipher as any,
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
       {
         paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
         paymentAttempt: { create: vi.fn() },
@@ -52,20 +57,20 @@ describe('MtnReconciliationWorker', () => {
         paymentProviderEvent: { updateMany: vi.fn() },
         $queryRaw: vi.fn(),
         $executeRaw: vi.fn(),
-        $transaction: async (fn: any) => fn({
+        $transaction: async (fn: Record<string, unknown>) => fn({
           paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
           paymentAttempt: { create: vi.fn() },
           walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
           paymentProviderEvent: { updateMany: vi.fn() },
         }),
-      } as any,
+      } as unknown as PrismaClient,
       mtnClient,
     );
   });
 
   it('skips reconciliation when provider not configured', async () => {
     providerStore.configs['MTN_MOMO:SANDBOX'] = undefined;
-    vi.spyOn(worker as any, 'findReconcilableIntents').mockResolvedValue([]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([]);
 
     await worker.reconcilePending();
     // Should not throw
@@ -163,8 +168,4 @@ describe('MtnReconciliationWorker', () => {
     const intent = store.intents['intent-2'];
     expect(intent.status).toBe('SUCCEEDED');
   });
-
-  function randomUUID() {
-    return crypto.randomUUID();
-  }
 });

@@ -43,7 +43,7 @@ describe('MtnMomoClient', () => {
   });
 
   it('throws when token request fails', async () => {
-    const fetch = mockFetch(new Response('error', { status: 401, statusText: 'Unauthorized' }));
+    mockFetch(new Response('error', { status: 401, statusText: 'Unauthorized' }));
     const client = new MtnMomoClient();
     await expect(client.getAccessToken(CREDENTIALS)).rejects.toThrow(/token request failed/);
   });
@@ -76,7 +76,7 @@ describe('MtnMomoClient', () => {
   });
 
   it('throws when Request to Pay is not accepted', async () => {
-    const fetch = mockFetch(new Response('rejected', { status: 400, statusText: 'Bad Request' }));
+    mockFetch(new Response('rejected', { status: 400, statusText: 'Bad Request' }));
     const client = new MtnMomoClient();
     await expect(
       client.requestToPay(CREDENTIALS, 'access-token', {
@@ -115,7 +115,7 @@ describe('MtnMomoClient', () => {
   });
 
   it('returns PENDING when MTN status is unrecognised', async () => {
-    const fetch = mockFetch(
+    mockFetch(
       new Response(JSON.stringify({ status: 'UNKNOWN', amount: '10000', currency: 'UGX' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },

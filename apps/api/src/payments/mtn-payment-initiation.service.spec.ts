@@ -1,30 +1,35 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 
+import type { PrismaClient } from '@truevine/database';
+
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
+import type { PaymentIntentStore } from './payment-intents.store.js';
+import type { PaymentProviderStore } from './payment-providers.store.js';
+import type { CredentialCipher } from './credential-cipher.js';
 import { BillingService } from '../billing/billing.service.js';
 
 class FakePaymentIntentStore {
-  intents: Record<string, any> = {};
-  async createPending(input: any) {
-    const existing = this.intents[input.idempotencyKey];
+  intents: Record<string, unknown> = {};
+  async createPending(input: Record<string, unknown>) {
+    const existing = this.intents[input.idempotencyKey as string];
     if (existing) return { ...existing };
     const created = {
       id: crypto.randomUUID(),
-      organizationId: input.organizationId,
-      purpose: input.purpose,
-      amountMinor: input.amountMinor,
-      currency: input.currency,
+      organizationId: input.organizationId as string,
+      purpose: input.purpose as string,
+      amountMinor: input.amountMinor as bigint,
+      currency: input.currency as string,
       status: 'PENDING',
-      idempotencyKey: input.idempotencyKey,
+      idempotencyKey: input.idempotencyKey as string,
       provider: null,
       environment: null,
       providerReference: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
-    this.intents[input.idempotencyKey] = created;
+    this.intents[input.idempotencyKey as string] = created;
     return { ...created };
   }
   async findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
@@ -34,15 +39,15 @@ class FakePaymentIntentStore {
     return this.intents[idempotencyKey] ?? null;
   }
   async findByProviderReference(providerReference: string) {
-    return Object.values(this.intents).find((i: any) => i.providerReference === providerReference) ?? null;
+    return Object.values(this.intents).find((i: Record<string, unknown>) => i.providerReference === providerReference) ?? null;
   }
   async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = Object.values(this.intents).find((i: any) => i.id === id);
+    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id);
     if (intent) intent.status = status;
     return { ...intent, status };
   }
   async updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string) {
-    const intent = Object.values(this.intents).find((i: any) => i.id === id);
+    const intent = Object.values(this.intents).find((i: Record<string, unknown>) => i.id === id);
     if (intent) {
       intent.provider = provider;
       intent.environment = environment;
@@ -53,9 +58,9 @@ class FakePaymentIntentStore {
 }
 
 class FakeProviderStore {
-  configs: Record<string, any> = {};
+  configs: Record<string, unknown> = {};
   async find(provider: string, environment: string) {
-    return this.configs[`${provider}:${environment}`] ?? undefined;
+    return this.configs[`${provider}:${environment}`] as unknown;
   }
 }
 
@@ -67,8 +72,8 @@ class FakeCipher {
 }
 
 class FakeBillingService {
-  async requestTopUp(input: any) {
-    return { id: 'top-up-1', organizationId: input.organizationId, amountMinor: input.amountMinor, currency: input.currency, status: 'PENDING', createdAt: new Date().toISOString() };
+  async requestTopUp(input: Record<string, unknown>) {
+    return { id: 'top-up-1', organizationId: input.organizationId as string, amountMinor: input.amountMinor as bigint, currency: input.currency as string, status: 'PENDING', createdAt: new Date().toISOString() };
   }
 }
 
@@ -87,12 +92,12 @@ describe('MtnPaymentInitiationService', () => {
     mtnClient = new MtnMomoClient();
     billing = new FakeBillingService();
     service = new MtnPaymentInitiationService(
-      store as any,
-      providerStore as any,
-      cipher as any,
-      { $transaction: async (fn: any) => fn({}) } as any,
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
+      { $transaction: async (fn: Record<string, unknown>) => fn({}) } as unknown as PrismaClient,
       mtnClient,
-      billing as any,
+      billing as unknown as BillingService,
     );
   });
 
@@ -184,7 +189,7 @@ describe('MtnPaymentInitiationService', () => {
   });
 
   it('marks intent as RECONCILIATION_REQUIRED when MTN Request to Pay fails', async () => {
-    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
+    vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockRejectedValue(new Error('network error'));
 
     providerStore.configs['MTN_MOMO:SANDBOX'] = {
