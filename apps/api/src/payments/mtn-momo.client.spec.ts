@@ -8,7 +8,9 @@ const CREDENTIALS: MtnMomoCredentials = {
 };
 
 function mockFetch(response: Response) {
-  return vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response)));
+  const mock = vi.fn(() => Promise.resolve(response));
+  vi.stubGlobal('fetch', mock);
+  return mock;
 }
 
 describe('MtnMomoClient', () => {

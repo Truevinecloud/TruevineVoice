@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import crypto from 'node:crypto';
 
 import type { PrismaClient } from '@truevine/database';
 
