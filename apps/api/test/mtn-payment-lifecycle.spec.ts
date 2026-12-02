@@ -103,7 +103,9 @@ describe('MTN MoMo full payment lifecycle', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      { $transaction: async (fn: Record<string, unknown>) => fn(store as unknown as PaymentIntentStore) } as unknown as PrismaClient,
+      { $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
+        return work(store as unknown as Record<string, unknown>);
+      } } as unknown as PrismaClient,
       mtnClient,
       { requestTopUp: async () => ({ id: 'tu-1', status: 'PENDING' }) } as unknown as BillingService,
     );
@@ -120,10 +122,12 @@ describe('MTN MoMo full payment lifecycle', () => {
           findUnique: vi.fn(() => null),
           create: vi.fn(),
         },
-        $transaction: async (fn: Record<string, unknown>) => fn({
-          walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
-          paymentProviderEvent: { updateMany: vi.fn() },
-        }),
+        $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
+          return work({
+            walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
+            paymentProviderEvent: { updateMany: vi.fn() },
+          });
+        },
       } as unknown as PrismaClient,
       { audit: { recordIdentity: vi.fn() } } as unknown as AuditStore,
       mtnClient,
@@ -170,6 +174,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       amount: '10000',
       currency: 'UGX',
       externalId: idempotencyKey,
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     // Step 5: Callback payload is validated (externalId matches intent)
@@ -220,6 +225,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       amount: '999999',
       currency: 'UGX',
       externalId: idempotencyKey,
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     await expect(processor.processCallback('org-1', {
@@ -251,6 +257,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       amount: '10000',
       currency: 'KES',
       externalId: idempotencyKey,
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     await expect(processor.processCallback('org-1', {
@@ -292,6 +299,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       amount: '10000',
       currency: 'UGX',
       externalId: idempotencyKey,
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     const result = await processor.processCallback('org-1', {
@@ -324,6 +332,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       amount: '10000',
       currency: 'UGX',
       externalId: idempotencyKey,
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     // Callback from different organization should be denied

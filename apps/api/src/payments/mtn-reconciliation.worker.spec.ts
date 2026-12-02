@@ -8,6 +8,22 @@ import type { PaymentIntentStore } from './payment-intents.store.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
 
+type ReconcilableIntent = {
+  id: string;
+  organizationId: string;
+  purpose: string;
+  amountMinor: bigint;
+  currency: string;
+  status: string;
+  idempotencyKey: string;
+  provider: string | null;
+  environment: string | null;
+  providerReference: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  attemptCount: number;
+};
+
 class FakePaymentIntentStore {
   intents: Record<string, unknown> = {};
   async findById(organizationId: string, id: string) {
@@ -35,6 +51,27 @@ class FakeCipher {
   }
 }
 
+function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: ReturnType<typeof vi.fn>) {
+  const wf = walletFind ?? vi.fn(() => null);
+  const wc = walletCreate ?? vi.fn();
+  return {
+    paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
+    paymentAttempt: { create: vi.fn() },
+    walletEntry: { findUnique: wf, create: wc },
+    paymentProviderEvent: { updateMany: vi.fn() },
+    $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
+    $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
+      return work({
+        paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
+        paymentAttempt: { create: vi.fn() },
+        walletEntry: { findUnique: wf, create: wc },
+        paymentProviderEvent: { updateMany: vi.fn() },
+      });
+    },
+  } as unknown as PrismaClient;
+}
+
 describe('MtnReconciliationWorker', () => {
   let store: FakePaymentIntentStore;
   let providerStore: FakeProviderStore;
@@ -51,27 +88,14 @@ describe('MtnReconciliationWorker', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      {
-        paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
-        paymentAttempt: { create: vi.fn() },
-        walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
-        paymentProviderEvent: { updateMany: vi.fn() },
-        $queryRaw: vi.fn(),
-        $executeRaw: vi.fn(),
-        $transaction: async (fn: Record<string, unknown>) => fn({
-          paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
-          paymentAttempt: { create: vi.fn() },
-          walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
-          paymentProviderEvent: { updateMany: vi.fn() },
-        }),
-      } as unknown as PrismaClient,
+      makePrismaMock(),
       mtnClient,
     );
   });
 
   it('skips reconciliation when provider not configured', async () => {
     providerStore.configs['MTN_MOMO:SANDBOX'] = undefined;
-    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([] as ReconcilableIntent[]);
 
     await worker.reconcilePending();
     // Should not throw
@@ -100,13 +124,16 @@ describe('MtnReconciliationWorker', () => {
       updatedAt: new Date(),
     };
 
-    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-1']]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
+      store.intents['intent-1'] as ReconcilableIntent,
+    ]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
       status: 'FAILED',
       amount: '10000',
       currency: 'UGX',
       externalId: 'ref-1',
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     await worker.reconcilePending();
@@ -138,31 +165,21 @@ describe('MtnReconciliationWorker', () => {
       updatedAt: new Date(),
     };
 
-    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-2']]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
+      store.intents['intent-2'] as ReconcilableIntent,
+    ]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
       status: 'SUCCESSFUL',
       amount: '10000',
       currency: 'UGX',
       externalId: 'ref-2',
+      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
 
     const walletCreate = vi.fn();
     const walletFind = vi.fn(() => null);
-    (worker as unknown as MtnReconciliationWorker).prisma = {
-      paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
-      paymentAttempt: { create: vi.fn() },
-      walletEntry: { findUnique: walletFind, create: walletCreate },
-      paymentProviderEvent: { updateMany: vi.fn() },
-      $queryRaw: vi.fn(),
-      $executeRaw: vi.fn(),
-      $transaction: async (fn: Record<string, unknown>) => fn({
-        paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
-        paymentAttempt: { create: vi.fn() },
-        walletEntry: { findUnique: walletFind, create: walletCreate },
-        paymentProviderEvent: { updateMany: vi.fn() },
-      }),
-    };
+    worker.prisma = makePrismaMock(walletFind, walletCreate);
 
     await worker.reconcilePending();
 

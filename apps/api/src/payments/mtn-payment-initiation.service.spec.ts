@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
@@ -14,7 +15,7 @@ class FakePaymentIntentStore {
     const existing = this.intents[input.idempotencyKey as string];
     if (existing) return { ...existing };
     const created = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       organizationId: input.organizationId as string,
       purpose: input.purpose as string,
       amountMinor: input.amountMinor as bigint,
@@ -114,7 +115,7 @@ describe('MtnPaymentInitiationService', () => {
       actorUserId: 'user-1',
       amountMinor: 10000n,
       currency: 'UGX',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: randomUUID(),
       phoneNumber: '+256700000000',
     });
 
@@ -129,7 +130,7 @@ describe('MtnPaymentInitiationService', () => {
   });
 
   it('returns existing intent on idempotent retry', async () => {
-    const key = crypto.randomUUID();
+    const key = randomUUID();
     const first = await service.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
@@ -158,7 +159,7 @@ describe('MtnPaymentInitiationService', () => {
       actorUserId: 'user-1',
       amountMinor: 10000n,
       currency: 'USD',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: randomUUID(),
       phoneNumber: '+256700000000',
     })).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -169,7 +170,7 @@ describe('MtnPaymentInitiationService', () => {
       actorUserId: 'user-1',
       amountMinor: 10000n,
       currency: 'UGX',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: randomUUID(),
       phoneNumber: 'invalid',
     })).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -180,7 +181,7 @@ describe('MtnPaymentInitiationService', () => {
       actorUserId: 'user-1',
       amountMinor: 10000n,
       currency: 'UGX',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: randomUUID(),
       phoneNumber: '+256700000000',
     })).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
@@ -201,7 +202,7 @@ describe('MtnPaymentInitiationService', () => {
       actorUserId: 'user-1',
       amountMinor: 10000n,
       currency: 'UGX',
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: randomUUID(),
       phoneNumber: '+256700000000',
     })).rejects.toBeInstanceOf(ServiceUnavailableException);
   });

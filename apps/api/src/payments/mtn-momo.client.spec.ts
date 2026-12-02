@@ -7,7 +7,7 @@ const CREDENTIALS: MtnMomoCredentials = {
   apiKey: 'api-key',
 };
 
-function mockFetch(response: Response): void {
+function mockFetch(response: Response) {
   return vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(response)));
 }
 

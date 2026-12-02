@@ -27,7 +27,25 @@ import {
   aUser,
   aMembership,
 } from './fakes/auth.fakes.js';
+import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
+import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import { BillingService } from '../src/billing/billing.service.js';
+import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
 import { FakePaymentIntentStore } from './fakes/payment-intents.fakes.js';
+
+class FakeProviderStore {
+  configs: Record<string, unknown> = {};
+  async find(provider: string, environment: string) {
+    return this.configs[`${provider}:${environment}`] as unknown;
+  }
+}
+
+class FakeCipher {
+  available = true;
+  decrypt(provider: string, environment: string, ciphertext: string) {
+    return JSON.parse(ciphertext) as Record<string, string>;
+  }
+}
 
 describe('Payment intents HTTP', () => {
   let app: INestApplication;
@@ -57,10 +75,15 @@ describe('Payment intents HTTP', () => {
       controllers: [PaymentIntentsController],
       providers: [
         PaymentIntentsService,
+        MtnPaymentInitiationService,
+        MtnMomoClient,
+        BillingService,
         SessionGuard,
         OrganizationGuard,
         CsrfGuard,
         { provide: PAYMENT_INTENT_STORE, useValue: store },
+        { provide: PAYMENT_PROVIDER_STORE, useValue: new FakeProviderStore() },
+        { provide: PAYMENT_CREDENTIAL_CIPHER, useValue: new FakeCipher() },
         { provide: AUTH_STORE, useValue: auth },
         { provide: ORGANIZATION_STORE, useValue: organizations },
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },

@@ -6,12 +6,17 @@ import { hashToken } from '@truevine/auth';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
+import { PaymentIntentsService } from '../src/payments/payment-intents.service.js';
 import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
 import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
+import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard } from '../src/auth/organization.guard.js';
 import { CsrfGuard } from '../src/auth/csrf.guard.js';
 import { AuthExceptionFilter } from '../src/auth/auth-exception.filter.js';
+import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
+import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import { BillingService } from '../src/billing/billing.service.js';
 import {
   AUTH_STORE,
   ORGANIZATION_STORE,
@@ -28,6 +33,20 @@ import {
   aMembership,
 } from './fakes/auth.fakes.js';
 import { FakePaymentIntentStore } from './fakes/payment-intents.fakes.js';
+
+class FakeProviderStore {
+  configs: Record<string, unknown> = {};
+  async find(provider: string, environment: string) {
+    return this.configs[`${provider}:${environment}`] as unknown;
+  }
+}
+
+class FakeCipher {
+  available = true;
+  decrypt(provider: string, environment: string, ciphertext: string) {
+    return JSON.parse(ciphertext) as Record<string, string>;
+  }
+}
 
 describe('MTN MoMo payment lifecycle HTTP', () => {
   let app: INestApplication;
@@ -59,7 +78,13 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
         SessionGuard,
         OrganizationGuard,
         CsrfGuard,
+        PaymentIntentsService,
+        MtnPaymentInitiationService,
+        MtnMomoClient,
+        BillingService,
         { provide: PAYMENT_INTENT_STORE, useValue: store },
+        { provide: PAYMENT_PROVIDER_STORE, useValue: new FakeProviderStore() },
+        { provide: PAYMENT_CREDENTIAL_CIPHER, useValue: new FakeCipher() },
         { provide: AUTH_STORE, useValue: auth },
         { provide: ORGANIZATION_STORE, useValue: organizations },
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },
@@ -111,7 +136,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
   it('rejects callback with invalid payload', async () => {
     const res = await request(app.getHttpServer())
       .post('/api/payments/mtn/callback')
-      .send(null);
+      .send({});
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('invalid_payload');
   });
