@@ -71,7 +71,7 @@ describe('MtnReconciliationWorker', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      makePrismaMock(),
+      makePrismaMock() as unknown as PrismaClient,
       mtnClient,
     );
   });
@@ -121,7 +121,7 @@ describe('MtnReconciliationWorker', () => {
 
     await worker.reconcilePending();
 
-    const intent = store.intents['intent-1'];
+    const intent = store.intents['intent-1'] as ReconcilableIntent;
     expect(intent.status).toBe('FAILED');
   });
 
@@ -166,13 +166,13 @@ describe('MtnReconciliationWorker', () => {
       store as unknown as PaymentIntentStore,
       providerStore as unknown as PaymentProviderStore,
       cipher as unknown as CredentialCipher,
-      makePrismaMock(walletFind, walletCreate),
+      makePrismaMock(walletFind, walletCreate) as unknown as PrismaClient,
       mtnClient,
     );
 
     await worker.reconcilePending();
 
-    const intent = store.intents['intent-2'];
+    const intent = store.intents['intent-2'] as ReconcilableIntent;
     expect(intent.status).toBe('SUCCEEDED');
   });
 });
