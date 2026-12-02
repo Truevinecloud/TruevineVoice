@@ -36,12 +36,13 @@ import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import type { ApiConfig } from '../src/config/api.config.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from '../src/auth/cookies.js';
 import {
@@ -59,6 +60,11 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   healthTimeoutMs: 50,
   serviceName: 'truevine-voice-api',
 });
+
+/** Mock BullMQ queue for tests. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn>,
+};
 
 const PASSWORD = 'an-admin-matrix-passphrase';
 
@@ -181,6 +187,8 @@ beforeAll(async () => {
     .useValue(database)
     .overrideProvider(REDIS_CLIENT)
     .useValue({ ping: async () => 'PONG', disconnect: async () => {} })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue(mockCampaignExecutionQueue)
     // Every request here comes from 127.0.0.1, so the real per-IP limiter would
     // start refusing this suite's own traffic. Rate limiting has unit coverage of
     // its own; what is under test here is authorization across the real stack.

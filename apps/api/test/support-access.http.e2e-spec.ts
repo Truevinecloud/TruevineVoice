@@ -5,11 +5,12 @@ import { hashToken } from '@truevine/auth';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { RATE_LIMITER, TERMS_VERSION } from '../src/auth/tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import {
   assertConnectedToDisposableDatabase,
   assertDisposableDatabase,
@@ -89,6 +90,8 @@ describe('RBAC-014 controlled support access HTTP security', () => {
       .useValue(db)
       .overrideProvider(REDIS_CLIENT)
       .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+      .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+      .useValue({ add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn> })
       .overrideProvider(RATE_LIMITER)
       .useValue({ consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 10000 }) })
       .compile();
