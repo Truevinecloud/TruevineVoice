@@ -24,6 +24,21 @@ export interface CampaignAudioAsset {
   readonly durationMs?: number | null;
 }
 
+type PriceInfo = {
+  readonly status: 'estimated';
+  readonly currency: string;
+  readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
+  readonly totalMinor: string;
+  readonly shortfallMinor: string;
+  readonly spendingCapMinor: string;
+  readonly exceedsSpendingCap: boolean;
+} | { readonly status: 'unavailable' };
+
+type WalletInfo = {
+  readonly currency: string;
+  readonly amountMinor: string;
+} | null;
+
 const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
 
 /**
@@ -68,6 +83,9 @@ export function CampaignBuilder({
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [refreshingResources, setRefreshingResources] = useState(false);
+  const [priceInfo, setPriceInfo] = useState<PriceInfo | null>(null);
+  const [walletInfo, setWalletInfo] = useState<WalletInfo>(null);
+  const [pricingBusy, setPricingBusy] = useState(false);
   const wizard = useRef<HTMLElement>(null);
   const heading = useRef<HTMLParagraphElement>(null);
   const shouldFocusStep = useRef(false);
@@ -83,6 +101,23 @@ export function CampaignBuilder({
     wizard.current?.scrollIntoView?.({ block: 'start' });
     heading.current?.focus({ preventScroll: true });
   }, [step]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const wallet = await request<{ readonly currency: string; readonly amountMinor: string }>(
+          `/organizations/${organizationQuery}/wallet`,
+        );
+        if (active) setWalletInfo(wallet);
+      } catch {
+        if (active) setWalletInfo(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [organizationQuery]);
 
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
@@ -118,6 +153,28 @@ export function CampaignBuilder({
       return false;
     }
     return true;
+  }
+
+  async function calculatePricing(): Promise<void> {
+    if (!name.trim() || audienceGroupIds.length === 0 || !audioAssetId) {
+      setError('Complete details, audience, and audio before estimating cost.');
+      goToStep(0);
+      return;
+    }
+    setPricingBusy(true);
+    setError('');
+    try {
+      const result = await request<PriceInfo>(`${base}/preflight`, {
+        method: 'POST',
+        body: {},
+      });
+      setPriceInfo(result);
+    } catch (cause) {
+      setPriceInfo({ status: 'unavailable' });
+      setError(messageFor(cause));
+    } finally {
+      setPricingBusy(false);
+    }
   }
 
   async function refreshResources(): Promise<void> {
@@ -465,7 +522,51 @@ export function CampaignBuilder({
                 {retryDelayMinutes} minute delay
               </dd>
             </div>
+            <div>
+              <dt>Wallet balance</dt>
+              <dd>
+                {walletInfo === null ? '—' : `${walletInfo.currency} ${walletInfo.amountMinor} minor units`}
+              </dd>
+            </div>
+            <div>
+              <dt>Estimated cost</dt>
+              <dd>
+                {priceInfo?.status === 'estimated' ? (
+                  <>
+                    {priceInfo.charges.map((charge, i) => (
+                      <div key={i}>{charge.label}: {charge.amountMinor} {priceInfo.currency} minor units</div>
+                    ))}
+                    <strong>Total: {priceInfo.totalMinor} {priceInfo.currency} minor units</strong>
+                    {priceInfo.shortfallMinor !== '0' && (
+                      <span> · Shortfall: {priceInfo.shortfallMinor} {priceInfo.currency} minor units</span>
+                    )}
+                    {priceInfo.exceedsSpendingCap && (
+                      <span className="campaign-builder__hint" style={{ color: 'var(--danger-color, #c00)' }}>
+                        Exceeds spending cap
+                      </span>
+                    )}
+                  </>
+                ) : priceInfo?.status === 'unavailable' ? (
+                  <span>Pricing unavailable — no approved tariff for this organization.</span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={pricingBusy}
+                    onClick={calculatePricing}
+                  >
+                    {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
+                  </button>
+                )}
+              </dd>
+            </div>
           </dl>
+
+          {priceInfo?.status === 'estimated' && priceInfo.exceedsSpendingCap && (
+            <p className="campaign-builder__safety-note" style={{ color: 'var(--danger-color, #c00)' }}>
+              The estimated cost exceeds the organization spending cap. Activation will be blocked
+              until the cap is raised or the campaign is reduced in scope.
+            </p>
+          )}
 
           <p className="campaign-builder__safety-note">
             Saving never places a call, snapshots recipients, or starts a provider. Preflight is a
@@ -494,6 +595,16 @@ export function CampaignBuilder({
               onClick={() => void refreshResources()}
             >
               {refreshingResources ? 'Refreshing…' : 'Refresh choices'}
+            </button>
+          )}
+          {step === steps.length - 1 && priceInfo?.status !== 'estimated' && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={pricingBusy}
+              onClick={calculatePricing}
+            >
+              {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
             </button>
           )}
           <button
