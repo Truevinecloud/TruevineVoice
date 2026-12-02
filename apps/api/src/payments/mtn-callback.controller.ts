@@ -1,20 +1,21 @@
 import { Body, Controller, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
-import { PaymentProvidersService } from './payment-providers.service.js';
-import { MtnMomoClient } from './mtn-momo.client.js';
+import { MtnCallbackProcessor } from './mtn-callback-processor.js';
+import type { PaymentIntentStore } from './payment-intents.store.js';
+import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 
 /**
  * MTN MoMo payment callback endpoint.
  *
  * MTN calls this URL after a payment transaction completes.
  * The callback is verified against the MTN API before any wallet credit.
+ * Never credits a wallet solely because an incoming callback reports SUCCESSFUL.
  */
 @Controller('payments/mtn')
 export class MtnCallbackController {
   constructor(
-    @Inject(PaymentProvidersService) private readonly payments: PaymentProvidersService,
+    @Inject(PAYMENT_INTENT_STORE) private readonly paymentIntents: PaymentIntentStore,
+    @Inject(MtnCallbackProcessor) private readonly processor: MtnCallbackProcessor,
   ) {}
-
-  private readonly mtnClient = new MtnMomoClient();
 
   @Post('callback')
   @HttpCode(HttpStatus.OK)
@@ -23,10 +24,19 @@ export class MtnCallbackController {
       return { status: 'invalid_payload' };
     }
     const payload = body as Record<string, unknown>;
-    const referenceId = typeof payload['externalId'] === 'string' ? payload['externalId'] : null;
-    if (!referenceId) {
+    const externalId = typeof payload['externalId'] === 'string' ? payload['externalId'] : null;
+    if (!externalId) {
       return { status: 'missing_reference' };
     }
-    return { status: 'received', referenceId };
+
+    // Look up the intent by idempotency key (we sent this as externalId to MTN).
+    // Resolves organization context for tenant isolation.
+    const intent = await this.paymentIntents.findByIdempotencyKeyGlobal(externalId);
+    if (!intent) {
+      return { status: 'unknown_transaction', referenceId: externalId };
+    }
+
+    const result = await this.processor.processCallback(intent.organizationId, body);
+    return { status: result.status, referenceId: result.referenceId, intentId: result.intentId };
   }
 }

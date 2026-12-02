@@ -2,11 +2,10 @@ import { ConflictException } from '@nestjs/common';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 import { DATABASE_CLIENT } from '../tokens.js';
-import { authorizeTenantWrite, type TenantWriteSql } from '../auth/tenant-write.js';
 
 import type { PaymentIntentStore, CreatePaymentIntentInput, PaymentIntentRecord, PaymentIntentStatus } from './payment-intents.store.js';
 
-type PaymentTx = Pick<PrismaClient, 'paymentIntent'> & TenantWriteSql;
+type PaymentTx = Pick<PrismaClient, 'paymentIntent'>;
 type PaymentDatabase = PaymentTx & {
   $transaction<T>(work: (tx: PaymentTx) => Promise<T>): Promise<T>;
 };
@@ -64,6 +63,48 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
       where: { organizationId_idempotencyKey: { organizationId, idempotencyKey } },
     });
     return row ? this.toRecord(row) : null;
+  }
+
+  async findByIdempotencyKeyGlobal(idempotencyKey: string): Promise<PaymentIntentRecord | null> {
+    const row = await this.prisma.paymentIntent.findFirst({
+      where: { idempotencyKey },
+    });
+    return row ? this.toRecord(row) : null;
+  }
+
+  async findByProviderReference(providerReference: string): Promise<PaymentIntentRecord | null> {
+    const row = await this.prisma.paymentIntent.findFirst({
+      where: { providerReference },
+    });
+    return row ? this.toRecord(row) : null;
+  }
+
+  async updateStatus(organizationId: string, id: string, status: PaymentIntentStatus): Promise<PaymentIntentRecord> {
+    const updated = await this.prisma.paymentIntent.update({
+      where: { id },
+      data: { status },
+    });
+    if (updated.organizationId !== organizationId) {
+      throw new Error('payment intent organization mismatch');
+    }
+    return this.toRecord(updated);
+  }
+
+  async updateProviderReference(
+    organizationId: string,
+    id: string,
+    provider: string,
+    environment: string,
+    providerReference: string,
+  ): Promise<PaymentIntentRecord> {
+    const updated = await this.prisma.paymentIntent.update({
+      where: { id },
+      data: { provider, environment, providerReference },
+    });
+    if (updated.organizationId !== organizationId) {
+      throw new Error('payment intent organization mismatch');
+    }
+    return this.toRecord(updated);
   }
 
   private toRecord(row: {

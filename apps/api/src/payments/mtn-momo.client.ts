@@ -184,7 +184,7 @@ export class MtnMomoClient {
 
     return {
       amount: data.amount ?? '0',
-      currency: data.currency ?? 'EUR',
+      currency: data.currency ?? '',
       externalId: data.externalId ?? '',
       payer: {
         partyIdType: data.payer?.partyIdType ?? 'MSISDN',

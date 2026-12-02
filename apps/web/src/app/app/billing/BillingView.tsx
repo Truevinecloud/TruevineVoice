@@ -1,5 +1,5 @@
 import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
-import { BillingProfileForm, TopUpForm } from './BillingForms';
+import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 
 export function BillingView({
@@ -23,9 +23,10 @@ export function BillingView({
       </SectionCard>
       <SectionCard
         title="Top-ups"
-        description="Requests remain pending until payment collection is integrated."
+        description="Request wallet funding. MTN Mobile Money payments are initiated immediately."
       >
         {canUpdate && <TopUpForm organizationId={organizationId} />}
+        {canUpdate && <MtnTopUpForm organizationId={organizationId} />}
         <h3 className="subsection-title">Recent requests</h3>
         {billing.topUps.length === 0 ? (
           <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>

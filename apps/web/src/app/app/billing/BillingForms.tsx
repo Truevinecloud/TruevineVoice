@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { messageFor, request } from '../../../lib/api';
 import type { BillingProfile } from '../../../lib/billing';
 import { submitTopUpRequest } from '../../../lib/top-up-request';
+import { submitMtnTopUp } from '../../../lib/mtn-top-up';
 
 export function TopUpForm({ organizationId }: { readonly organizationId: string }) {
   const router = useRouter();
@@ -117,6 +118,86 @@ export function BillingProfileForm({
         {busy ? 'Saving…' : 'Save billing details'}
       </button>
       {message && <p role="status">{message}</p>}
+    </form>
+  );
+}
+
+export function MtnTopUpForm({ organizationId }: { readonly organizationId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [result, setResult] = useState<{
+    readonly intentId: string;
+    readonly status: string;
+    readonly referenceId: string;
+  } | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const amount = String(new FormData(form).get('amount') ?? '').trim();
+    const phoneNumber = String(new FormData(form).get('phoneNumber') ?? '').trim();
+    const idempotencyKey = crypto.randomUUID();
+
+    setBusy(true);
+    setMessage('');
+    setResult(null);
+
+    try {
+      const data = await submitMtnTopUp(organizationId, amount, phoneNumber, idempotencyKey);
+      setResult({
+        intentId: data.intentId,
+        status: data.status,
+        referenceId: data.referenceId,
+      });
+      form.reset();
+    } catch (error) {
+      setMessage(messageFor(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <p>
+        Fund your wallet with MTN Mobile Money. You will be prompted to complete the payment on
+        your phone. Sandbox transactions do not move real money.
+      </p>
+      <label htmlFor="mtn-top-up-amount">Amount (UGX)</label>
+      <input
+        id="mtn-top-up-amount"
+        name="amount"
+        type="text"
+        inputMode="numeric"
+        pattern="[1-9][0-9]*"
+        maxLength={19}
+        required
+        disabled={busy}
+      />
+      <label htmlFor="mtn-top-up-phone">MTN phone number</label>
+      <input
+        id="mtn-top-up-phone"
+        name="phoneNumber"
+        type="tel"
+        inputMode="tel"
+        pattern="\+?256[0-9]{9}"
+        maxLength={15}
+        placeholder="+256700000000"
+        required
+        disabled={busy}
+      />
+      <button type="submit" disabled={busy}>
+        {busy ? 'Requesting payment…' : 'Pay with MTN Mobile Money'}
+      </button>
+      {message && <p role="alert">{message}</p>}
+      {result && (
+        <div role="status">
+          <p>Payment intent {result.intentId} is <strong>{result.status}</strong>.</p>
+          <p>Provider reference: <code>{result.referenceId}</code></p>
+          <p>Check your phone to complete the MTN Mobile Money payment.</p>
+        </div>
+      )}
     </form>
   );
 }
