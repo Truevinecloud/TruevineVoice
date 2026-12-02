@@ -49,11 +49,11 @@ class FakeCipher {
 }
 
 class FakeBillingStore {
-  async balance(organizationId: string) { return 0n; }
-  async transactions(organizationId: string, cursor?: string) { return []; }
-  async profile(organizationId: string) { return null; }
-  async saveProfile(organizationId: string, profile: Record<string, unknown>, actorUserId: string) { return profile; }
-  async topUps(organizationId: string) { return []; }
+  async balance(_organizationId: string) { return 0n; }
+  async transactions(_organizationId: string, _cursor?: string) { return []; }
+  async profile(_organizationId: string) { return null; }
+  async saveProfile(_organizationId: string, profile: Record<string, unknown>, _actorUserId: string) { return profile; }
+  async topUps(_organizationId: string) { return []; }
   async requestTopUp(input: Record<string, unknown>) { return { id: 'tu-1', organizationId: input.organizationId as string, amountMinor: input.amountMinor as bigint, status: 'PENDING', createdAt: new Date() }; }
 }
 
