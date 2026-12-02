@@ -28,9 +28,11 @@ import { PrismaCampaignStore } from './prisma-campaign.store.js';
 import {
   CAMPAIGN_ACTIVATION_STORE,
   CAMPAIGN_EXECUTION_QUEUE_CLIENT,
+  CAMPAIGN_SETTLEMENT,
   CAMPAIGN_STORE,
 } from './tokens.js';
 import { REDIS_CLIENT } from '../tokens.js';
+import { VoiceUsageSettlement } from './voice-usage-settlement.js';
 
 @Module({
   imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule, PricingModule],
@@ -47,7 +49,12 @@ import { REDIS_CLIENT } from '../tokens.js';
       useFactory: (redis: Redis) => createCampaignExecutionQueue(createBullConnection(redis)),
       inject: [REDIS_CLIENT],
     },
+    // W5-01 voice usage settlement: invoked inside the callback receipt
+    // transaction. Exported as CAMPAIGN_SETTLEMENT so Africa's Talking callback
+    // module can wire it without reaching into campaign internals.
+    VoiceUsageSettlement,
+    { provide: CAMPAIGN_SETTLEMENT, useExisting: VoiceUsageSettlement },
   ],
-  exports: [CampaignsService, CampaignActivationService],
+  exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })
 export class CampaignsModule {}

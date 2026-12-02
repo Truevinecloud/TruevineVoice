@@ -15,3 +15,6 @@ export const CAMPAIGN_ACTIVATION_STORE = Symbol('CAMPAIGN_ACTIVATION_STORE');
 
 /** BullMQ campaign-execution queue producer wired into the API. */
 export const CAMPAIGN_EXECUTION_QUEUE_CLIENT = Symbol('CAMPAIGN_EXECUTION_QUEUE_CLIENT');
+
+/** W5-01 voice usage settlement callback side effect. */
+export const CAMPAIGN_SETTLEMENT = Symbol('CAMPAIGN_SETTLEMENT');
