@@ -157,7 +157,7 @@ export class MtnPaymentInitiationService {
     }
 
     // Update intent with provider reference and mark as INITIATED
-    const updated = await this.paymentIntents.updateProviderReference(
+    await this.paymentIntents.updateProviderReference(
       input.organizationId,
       intent.id,
       MTN_PROVIDER,
@@ -167,8 +167,10 @@ export class MtnPaymentInitiationService {
 
     await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'INITIATED');
 
+    const finalIntent = await this.paymentIntents.findById(input.organizationId, intent.id);
+
     return {
-      intent: updated,
+      intent: finalIntent!,
       referenceId: mtnResult.referenceId,
       status: 'INITIATED',
     };

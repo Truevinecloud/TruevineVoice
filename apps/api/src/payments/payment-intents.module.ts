@@ -14,7 +14,7 @@ import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
 
 @Module({
   imports: [AuthModule, InfrastructureModule, BillingModule, PaymentProvidersModule],
-  controllers: [PaymentIntentsController],
+  controllers: [PaymentIntentsController, MtnCallbackController],
   providers: [
     PaymentIntentsService,
     { provide: PAYMENT_INTENT_STORE, useClass: PrismaPaymentIntentStore },
