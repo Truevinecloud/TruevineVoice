@@ -99,7 +99,7 @@ describe('MtnReconciliationWorker', () => {
       updatedAt: new Date(),
     };
 
-    vi.spyOn(worker as any, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-1']]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-1']]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
       status: 'FAILED',
@@ -137,7 +137,7 @@ describe('MtnReconciliationWorker', () => {
       updatedAt: new Date(),
     };
 
-    vi.spyOn(worker as any, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-2']]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([store.intents['intent-2']]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
       status: 'SUCCESSFUL',
@@ -148,14 +148,14 @@ describe('MtnReconciliationWorker', () => {
 
     const walletCreate = vi.fn();
     const walletFind = vi.fn(() => null);
-    (worker as any).prisma = {
+    (worker as unknown as MtnReconciliationWorker).prisma = {
       paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
       paymentAttempt: { create: vi.fn() },
       walletEntry: { findUnique: walletFind, create: walletCreate },
       paymentProviderEvent: { updateMany: vi.fn() },
       $queryRaw: vi.fn(),
       $executeRaw: vi.fn(),
-      $transaction: async (fn: any) => fn({
+      $transaction: async (fn: Record<string, unknown>) => fn({
         paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
         paymentAttempt: { create: vi.fn() },
         walletEntry: { findUnique: walletFind, create: walletCreate },
