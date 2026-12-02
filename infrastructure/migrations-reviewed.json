@@ -62,6 +62,7 @@
     "20261124130000_w601_campaign_reliability",
     "20261125120000_w504_sms_fallback_operations",
     "20261126000000_w504_sms_fallback_entitlement",
-    "20261129110000_audio_quota_alignment_w3_01"
+    "20261129110000_audio_quota_alignment_w3_01",
+    "20261202000000_voice_tariffs_and_spending_cap"
   ]
 }

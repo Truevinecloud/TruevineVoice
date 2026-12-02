@@ -11,6 +11,7 @@ import { CsrfGuard } from '../src/auth/csrf.guard.js';
 import { AudioService } from '../src/audio/audio.service.js';
 import { CampaignsController } from '../src/campaigns/campaigns.controller.js';
 import { CampaignsService } from '../src/campaigns/campaigns.service.js';
+import { CampaignActivationService } from '../src/campaigns/campaign-activation.service.js';
 import { CAMPAIGN_STORE } from '../src/campaigns/tokens.js';
 import type { CampaignRecord, CampaignStore } from '../src/campaigns/campaign.store.js';
 import { ContactsService } from '../src/contacts/contacts.service.js';
@@ -22,6 +23,7 @@ import {
   TERMS_VERSION,
   RATE_LIMITER,
 } from '../src/auth/tokens.js';
+import { PRICING_RESOLVER } from '../src/tokens.js';
 import { OrganizationsController } from '../src/organizations/organizations.controller.js';
 import { OrganizationsService } from '../src/organizations/organizations.service.js';
 import { OperationsController } from '../src/operations/operations.controller.js';
@@ -164,11 +166,28 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
         { provide: SUPPORT_ACCESS_STORE, useValue: accessStore },
         CampaignsService,
         { provide: CAMPAIGN_STORE, useValue: campaignStore },
+        { provide: PRICING_RESOLVER, useValue: { resolve: vi.fn().mockResolvedValue({ status: 'unavailable' }) } },
         {
           provide: ContactsService,
           useValue: { countEligibleForCampaign: vi.fn().mockResolvedValue(0) },
         },
         { provide: AudioService, useValue: { list: vi.fn().mockResolvedValue([]) } },
+        {
+          provide: CampaignActivationService,
+          useValue: {
+            activate: vi.fn().mockResolvedValue({
+              executionId: 'exec-1',
+              campaignId: 'campaign-1',
+              status: 'ACTIVE',
+              scheduledAt: null,
+              recipientCount: 0,
+              reservedMinor: '0',
+              currency: 'UGX',
+              replayed: false,
+            }),
+            schedule: vi.fn(),
+          },
+        },
         { provide: AUTH_STORE, useValue: auth },
         { provide: ORGANIZATION_STORE, useValue: organizations },
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },

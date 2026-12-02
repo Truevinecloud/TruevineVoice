@@ -1,0 +1,210 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import type { PrismaClient } from '@truevine/database';
+
+import { VoiceTariffService } from './voice-tariff.service.js';
+
+const ORG = 'org-123';
+const NOW = new Date('2026-12-02T00:00:00Z');
+
+const APPROVED_TARIFF = {
+  id: 'tariff-1',
+  name: 'Standard',
+  currency: 'UGX',
+  ratePerSecondMinor: 10n,
+  customerChargeMinor: 1000n,
+  effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+  effectiveUntil: null,
+};
+
+type TariffStore = {
+  findApprovedTariff: ReturnType<typeof vi.fn>;
+};
+
+function store(overrides: { findApprovedTariff?: ReturnType<typeof vi.fn> } = {}): TariffStore {
+  const findApprovedTariff = overrides.findApprovedTariff ?? (async () => undefined);
+  return { findApprovedTariff: vi.fn(findApprovedTariff) };
+}
+
+type TxMock = {
+  voiceTariff: {
+    findFirst: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
+    create: ReturnType<typeof vi.fn>;
+    findUnique: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
+  securityAuditEvent: {
+    create: ReturnType<typeof vi.fn>;
+  };
+};
+
+type TariffDb = {
+  voiceTariff: TxMock['voiceTariff'];
+  securityAuditEvent: TxMock['securityAuditEvent'];
+  $transaction: ReturnType<typeof vi.fn>;
+};
+
+function prisma(overrides: {
+  voiceTariffFindFirst?: ReturnType<typeof vi.fn>;
+  voiceTariffFindMany?: ReturnType<typeof vi.fn>;
+  voiceTariffCreate?: ReturnType<typeof vi.fn>;
+  voiceTariffFindUnique?: ReturnType<typeof vi.fn>;
+  voiceTariffUpdate?: ReturnType<typeof vi.fn>;
+} = {}): TariffDb {
+  const findFirst = overrides.voiceTariffFindFirst ?? (async () => undefined);
+  const findMany = overrides.voiceTariffFindMany ?? (async () => []);
+  const create = overrides.voiceTariffCreate ?? (async () => ({ id: 'new-tariff' }));
+  const findUnique = overrides.voiceTariffFindUnique ?? (async () => undefined);
+  const update = overrides.voiceTariffUpdate ?? (async () => {});
+  const tx: TxMock = {
+    voiceTariff: {
+      findFirst: vi.fn(findFirst),
+      findMany: vi.fn(findMany),
+      create: vi.fn(create),
+      findUnique: vi.fn(findUnique),
+      update: vi.fn(update),
+    },
+    securityAuditEvent: {
+      create: vi.fn(async () => {}),
+    },
+  };
+  return {
+    voiceTariff: tx.voiceTariff,
+    securityAuditEvent: tx.securityAuditEvent,
+    $transaction: vi.fn(async (work: (tx: TxMock) => Promise<unknown>) => work(tx)),
+  };
+}
+
+function buildService(
+  dbStore = store(),
+  db = prisma(),
+): { service: VoiceTariffService; store: TariffStore; prisma: TariffDb } {
+  return {
+    service: new VoiceTariffService(dbStore as never, db as unknown as PrismaClient),
+    store: dbStore,
+    prisma: db,
+  };
+}
+
+describe('VoiceTariffService', () => {
+  describe('findApprovedTariff', () => {
+    it('delegates to the store', async () => {
+      const { service, store } = buildService();
+      store.findApprovedTariff.mockResolvedValue(APPROVED_TARIFF);
+
+      const result = await service.findApprovedTariff(ORG, NOW);
+
+      expect(result).toBe(APPROVED_TARIFF);
+      expect(store.findApprovedTariff).toHaveBeenCalledWith(ORG, NOW);
+    });
+  });
+
+  describe('listTariffs', () => {
+    it('lists tariffs for the organization ordered by creation', async () => {
+      const { service, prisma } = buildService();
+      const rows = [{ id: 'a', name: 'A', status: 'APPROVED' }];
+      prisma.voiceTariff.findMany.mockResolvedValue(rows);
+
+      const result = await service.listTariffs(ORG);
+
+      expect(result).toEqual(rows);
+      expect(prisma.voiceTariff.findMany).toHaveBeenCalledWith({
+        where: { organizationId: ORG },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, name: true, status: true },
+      });
+    });
+  });
+
+  describe('createTariff', () => {
+    it('throws tariff_overlap when an approved tariff already covers the period', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(APPROVED_TARIFF);
+
+      await expect(
+        service.createTariff(ORG, 'user-1', {
+          name: 'Overlap',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 1000n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('creates a DRAFT tariff when no approved tariff overlaps', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
+      prisma.voiceTariff.create.mockResolvedValue({ id: 'new-tariff' });
+
+      const result = await service.createTariff(ORG, 'user-1', {
+        name: 'New',
+        currency: 'UGX',
+        ratePerSecondMinor: 10n,
+        customerChargeMinor: 1000n,
+        effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+        effectiveUntil: null,
+        provider: 'at',
+      });
+
+      expect(result).toEqual({ id: 'new-tariff' });
+      expect(prisma.voiceTariff.create).toHaveBeenCalledWith({
+        data: {
+          organizationId: ORG,
+          name: 'New',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 1000n,
+          status: 'DRAFT',
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+          createdById: 'user-1',
+        },
+        select: { id: true },
+      });
+    });
+  });
+
+  describe('updateTariffStatus', () => {
+    it('throws tariff_not_found when the tariff does not exist', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateTariffStatus(ORG, 'missing', 'APPROVED', 'user-1'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('updates the status when the tariff exists', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue({ id: 'tariff-1', organizationId: ORG, name: 'Standard', status: 'DRAFT' });
+
+      await service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'user-1');
+
+      expect(prisma.voiceTariff.update).toHaveBeenCalledWith({
+        where: { organizationId_id: { organizationId: ORG, id: 'tariff-1' } },
+        data: { status: 'APPROVED' },
+      });
+    });
+  });
+
+  describe('estimateCampaignCost', () => {
+    it('returns zero for no recipients', () => {
+      const { service } = buildService();
+      const result = service.estimateCampaignCost(APPROVED_TARIFF as never, 0);
+      expect(result).toEqual({ amountMinor: 0n, currency: 'UGX' });
+    });
+
+    it('computes per-attempt charge plus a default 60-second rate per recipient', () => {
+      const { service } = buildService();
+      const result = service.estimateCampaignCost(APPROVED_TARIFF as never, 3);
+      const perCall = 1000n + 10n * 60n;
+      expect(result).toEqual({ amountMinor: perCall * 3n, currency: 'UGX' });
+    });
+  });
+});

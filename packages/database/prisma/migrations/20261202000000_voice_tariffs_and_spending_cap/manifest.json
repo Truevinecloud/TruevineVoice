@@ -1,0 +1,12 @@
+{
+  "migrationId": "20261202000000_voice_tariffs_and_spending_cap",
+  "createdAt": "2026-12-02T00:00:00Z",
+  "product": "prisma",
+  "schemaVersion": "7.10.1",
+  "datasources": [
+    {
+      "name": "db",
+      "activeProvider": "postgresql"
+    }
+  ]
+}
