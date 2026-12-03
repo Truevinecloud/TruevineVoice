@@ -12,9 +12,9 @@ import {
 import { SMS_PORT } from './sms/sms-tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
 import { PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
-import { PAYMENT_INTENT_STORE } from './payments/payment-intents.tokens.js';
 import { PAYMENT_CREDENTIAL_CIPHER } from './payments/tokens.js';
-import { FakePaymentProviderStore } from './test/fakes/payment-providers.fakes.js';
+import { FakePaymentProviderStore } from '../test/fakes/payment-providers.fakes.js';
+import { FakeCipher } from '../test/fakes/cipher.fakes.js';
 
 const MANAGED_ENV = [
   'NODE_ENV',

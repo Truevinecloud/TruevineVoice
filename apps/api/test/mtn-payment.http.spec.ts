@@ -8,27 +8,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
 import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
 import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
+import { PaymentIntentsService } from '../src/payments/payment-intents.service.js';
+import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import { BillingService } from '../src/billing/billing.service.js';
 import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
 import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard } from '../src/auth/organization.guard.js';
 import { CsrfGuard } from '../src/auth/csrf.guard.js';
 import { AuthExceptionFilter } from '../src/auth/auth-exception.filter.js';
-import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
-import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
-import { BillingService } from '../src/billing/billing.service.js';
-import { BILLING_STORE } from '../src/billing/billing.store.js';
-import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
-import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
-import { SessionGuard } from '../src/auth/session.guard.js';
-import { OrganizationGuard } from '../src/auth/organization.guard.js';
-import { CsrfGuard } from '../src/auth/csrf.guard.js';
-import { AuthExceptionFilter } from '../src/auth/auth-exception.filter.js';
-import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
-import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
-import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
-import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
-import { BillingService } from '../src/billing/billing.service.js';
 import { BILLING_STORE } from '../src/billing/billing.store.js';
 import {
   AUTH_STORE,
@@ -46,12 +34,6 @@ import {
   aMembership,
 } from './fakes/auth.fakes.js';
 import { FakePaymentIntentStore } from './fakes/payment-intents.fakes.js';
-import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
-import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
-import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
-import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
-import { BillingService } from '../src/billing/billing.service.js';
-import { BILLING_STORE } from '../src/billing/billing.store.js';
 
 class FakeBillingStore {
   async balance(_organizationId: string) { return 0n; }
@@ -95,7 +77,6 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
       previousTokenHash: null,
       expiresAt: new Date(Date.now() + 600000),
       userAgentHash: null,
-      ipPrefix: null,
       ipPrefix: null,
     });
     await auth.createSession({
@@ -166,7 +147,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
     const res = await call('post', '/organizations/org-1/payments/mtn/top-up')
       .send({ amountMinor: '10000', currency: 'UGX', idempotencyKey: randomUUID(), phoneNumber: 'invalid' });
     expect(res.status).toBe(400);
-  }
+  });
 
   it('rejects MTN top-up with unsupported currency', async () => {
     const res = await call('post', '/organizations/org-1/payments/mtn/top-up')
@@ -175,7 +156,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
   });
 
   it('denies MTN top-up for roles without billing:update', async () => {
-    auth.users[0].memberships = [{ organizationId: 'org-1', role: 'VIEWER' }];
+    organizations.memberships[0]!.role = 'VIEWER';
     const res = await call('post', '/organizations/org-1/payments/mtn/top-up')
       .send({ amountMinor: '10000', currency: 'UGX', idempotencyKey: randomUUID(), phoneNumber: '+256700000000' });
     expect(res.status).toBe(403);
@@ -207,5 +188,4 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('unknown_transaction');
   });
-});
 });

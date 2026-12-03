@@ -72,17 +72,18 @@ export class MtnCallbackProcessor {
 
     if (existingEvent?.verified === true) {
       return {
-        status: 'already_processed',
+        status: 'already_resolved',
         referenceId: externalId,
         intentId: existingEvent.paymentIntentId ?? undefined,
       };
     }
 
-    // Find the payment intent by provider reference (externalId from MTN callback)
-    const intent = await this.paymentIntents.findByProviderReference(externalId);
+    // Find the payment intent by the external id MTN echoes back (the idempotency
+    // key we sent as Request to Pay externalId). Resolves organization context.
+    const intent = await this.paymentIntents.findByIdempotencyKeyGlobal(externalId);
     if (!intent) {
-    // Unknown transaction reference - record but don't credit
-    await this.recordCallbackEvent(externalId, undefined, undefined, 'UNKNOWN_REFERENCE', false);
+      // Unknown transaction reference - record but don't credit
+      await this.recordCallbackEvent(externalId, undefined, undefined, 'UNKNOWN_REFERENCE', false);
       throw new NotFoundException({
         error: { code: 'unknown_transaction', message: 'Transaction reference not found.' },
       });
@@ -199,7 +200,7 @@ export class MtnCallbackProcessor {
     return this.paymentIntents.creditWallet(
       intent.amountMinor,
       intent.currency,
-      intent.providerReference!,
+      intent.providerReference ?? `unknown-${intent.id}`,
       intent.id,
       intent.organizationId,
     );

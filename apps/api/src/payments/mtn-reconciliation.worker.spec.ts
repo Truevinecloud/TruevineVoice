@@ -4,20 +4,27 @@ import type { PrismaClient } from '@truevine/database';
 
 import { MtnReconciliationWorker, type ReconcilableIntent } from './mtn-reconciliation.worker.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
-import type { PaymentIntentStore } from './payment-intents.store.js';
+import type { PaymentIntentStore, PaymentIntentStatus } from './payment-intents.store.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
 
+type TxClient = {
+  paymentIntent: { findFirst: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  paymentAttempt: { create: ReturnType<typeof vi.fn> };
+  walletEntry: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+  paymentProviderEvent: { updateMany: ReturnType<typeof vi.fn> };
+};
+
 class FakePaymentIntentStore {
-  intents: Record<string, unknown> = {};
-  async findById(organizationId: string, id: string) {
-    return (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
+  intents: Record<string, ReconcilableIntent> = {};
+  async findById(organizationId: string, id: string): Promise<ReconcilableIntent | null> {
+    return Object.values(this.intents).find((i) => i.id === id && i.organizationId === organizationId) ?? null;
   }
-  async updateStatus(organizationId: string, id: string, status: string) {
-    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === id && i.organizationId === organizationId);
+  async updateStatus(organizationId: string, id: string, status: PaymentIntentStatus): Promise<ReconcilableIntent | null> {
+    const intent = Object.values(this.intents).find((i) => i.id === id && i.organizationId === organizationId);
     if (!intent) return null;
     intent.status = status;
-    return { ...intent, status };
+    return { ...intent };
   }
 }
 
@@ -38,6 +45,12 @@ class FakeCipher {
 function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: ReturnType<typeof vi.fn>) {
   const wf = walletFind ?? vi.fn(() => null);
   const wc = walletCreate ?? vi.fn();
+  const tx: TxClient = {
+    paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
+    paymentAttempt: { create: vi.fn() },
+    walletEntry: { findUnique: wf, create: wc },
+    paymentProviderEvent: { updateMany: vi.fn() },
+  };
   return {
     paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
     paymentAttempt: { create: vi.fn() },
@@ -46,13 +59,8 @@ function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: Re
     $queryRaw: vi.fn(),
     $queryRawUnsafe: vi.fn(async () => []),
     $executeRaw: vi.fn(),
-    $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
-      return work({
-        paymentIntent: { findFirst: vi.fn(), update: vi.fn() },
-        paymentAttempt: { create: vi.fn() },
-        walletEntry: { findUnique: wf, create: wc },
-        paymentProviderEvent: { updateMany: vi.fn() },
-      });
+    $transaction: async <T>(work: (tx: TxClient) => Promise<T>): Promise<T> => {
+      return work(tx);
     },
   };
 }
@@ -80,7 +88,7 @@ describe('MtnReconciliationWorker', () => {
 
   it('skips reconciliation when provider not configured', async () => {
     providerStore.configs['MTN_MOMO:SANDBOX'] = undefined;
-    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([] as ReconcilableIntent[]);
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([]);
 
     await worker.reconcilePending();
     // Should not throw
@@ -98,6 +106,7 @@ describe('MtnReconciliationWorker', () => {
     store.intents['intent-1'] = {
       id: intentId,
       organizationId: 'org-1',
+      purpose: 'WALLET_TOP_UP',
       amountMinor: 10000n,
       currency: 'UGX',
       status: 'INITIATED',
@@ -105,12 +114,13 @@ describe('MtnReconciliationWorker', () => {
       provider: 'MTN_MOMO',
       environment: 'SANDBOX',
       idempotencyKey: 'key-1',
+      attemptCount: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
 
     vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
-      store.intents['intent-1'] as ReconcilableIntent,
+      store.intents['intent-1'],
     ]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
@@ -123,7 +133,7 @@ describe('MtnReconciliationWorker', () => {
 
     await worker.reconcilePending();
 
-    const intent = store.intents['intent-1'] as ReconcilableIntent;
+    const intent = store.intents['intent-1'];
     expect(intent.status).toBe('FAILED');
   });
 
@@ -139,6 +149,7 @@ describe('MtnReconciliationWorker', () => {
     store.intents['intent-2'] = {
       id: intentId,
       organizationId: 'org-1',
+      purpose: 'WALLET_TOP_UP',
       amountMinor: 10000n,
       currency: 'UGX',
       status: 'INITIATED',
@@ -146,6 +157,7 @@ describe('MtnReconciliationWorker', () => {
       provider: 'MTN_MOMO',
       environment: 'SANDBOX',
       idempotencyKey: 'key-2',
+      attemptCount: 0,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -161,7 +173,7 @@ describe('MtnReconciliationWorker', () => {
     );
 
     vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
-      store.intents['intent-2'] as ReconcilableIntent,
+      store.intents['intent-2'],
     ]);
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
@@ -174,7 +186,7 @@ describe('MtnReconciliationWorker', () => {
 
     await worker.reconcilePending();
 
-    const intent = store.intents['intent-2'] as ReconcilableIntent;
+    const intent = store.intents['intent-2'];
     expect(intent.status).toBe('SUCCEEDED');
   });
 });

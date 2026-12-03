@@ -7,10 +7,16 @@ const CREDENTIALS: MtnMomoCredentials = {
   apiKey: 'api-key',
 };
 
-function mockFetch(response: Response) {
+/**
+ * Stub the global `fetch` for the duration of a test.
+ *
+ * Returns void: the stub is installed on the global and torn down in `afterEach`.
+ * Tests that assert on the request URL/headers create their own `vi.fn()` so
+ * they can inspect it directly instead of reading the helper's return value.
+ */
+function mockFetch(response: Response): void {
   const mock = vi.fn(() => Promise.resolve(response));
-  vi.spyOn(globalThis, 'fetch').mockImplementation(mock);
-  return mock;
+  vi.stubGlobal('fetch', mock);
 }
 
 describe('MtnMomoClient', () => {
@@ -23,12 +29,12 @@ describe('MtnMomoClient', () => {
   });
 
   it('obtains an access token from MTN OAuth2 endpoint', async () => {
-    const fetch = mockFetch(
-      new Response(JSON.stringify({ access_token: 'tok-123', token_type: 'Bearer', expires_in: 3600 }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
+    const response = new Response(
+      JSON.stringify({ access_token: 'tok-123', token_type: 'Bearer', expires_in: 3600 }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
     );
+    const fetch = vi.fn(() => Promise.resolve(response));
+    vi.stubGlobal('fetch', fetch);
     const client = new MtnMomoClient();
     const token = await client.getAccessToken(CREDENTIALS);
     expect(token.accessToken).toBe('tok-123');
@@ -51,7 +57,9 @@ describe('MtnMomoClient', () => {
   });
 
   it('submits Request to Pay and returns reference ID', async () => {
-    const fetch = mockFetch(new Response(null, { status: 202 }));
+    const response = new Response(null, { status: 202 });
+    const fetch = vi.fn(() => Promise.resolve(response));
+    vi.stubGlobal('fetch', fetch);
     const client = new MtnMomoClient();
     const result = await client.requestToPay(CREDENTIALS, 'access-token', {
       amount: '10000',
@@ -93,12 +101,18 @@ describe('MtnMomoClient', () => {
   });
 
   it('queries transaction status and returns authoritative result', async () => {
-    const fetch = mockFetch(
-      new Response(JSON.stringify({ status: 'SUCCESSFUL', amount: '10000', currency: 'UGX', externalId: 'ext-1' }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
+    const response = new Response(
+      JSON.stringify({
+        status: 'SUCCESSFUL',
+        amount: '10000',
+        currency: 'UGX',
+        externalId: 'ext-1',
+        payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
       }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
     );
+    const fetch = vi.fn(() => Promise.resolve(response));
+    vi.stubGlobal('fetch', fetch);
     const client = new MtnMomoClient();
     const status = await client.getTransactionStatus(CREDENTIALS, 'access-token', 'ref-123');
     expect(status.status).toBe('SUCCESSFUL');

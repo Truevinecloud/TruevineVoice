@@ -6,11 +6,17 @@ import type { PrismaClient } from '@truevine/database';
 import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
 import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
 import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import type { MtnTransactionStatus } from '../src/payments/mtn-momo.client.js';
 import type { PaymentIntentStore } from '../src/payments/payment-intents.store.js';
 import type { PaymentProviderStore } from '../src/payments/payment-providers.store.js';
 import type { CredentialCipher } from '../src/payments/credential-cipher.js';
 import type { AuditStore } from '../src/auth/auth.store.js';
 import { BillingService } from '../src/billing/billing.service.js';
+
+type TxClient = {
+  walletEntry: { findUnique: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn> };
+  paymentProviderEvent: { updateMany: ReturnType<typeof vi.fn> };
+};
 
 class FakePaymentIntentStore {
   intents: Record<string, unknown> = {};
@@ -119,7 +125,7 @@ describe('MTN MoMo full payment lifecycle', () => {
           findUnique: vi.fn(() => null),
           create: vi.fn(),
         },
-        $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
+        $transaction: async <T>(work: (tx: TxClient) => Promise<T>): Promise<T> => {
           return work({
             walletEntry: { findUnique: vi.fn(() => null), create: vi.fn() },
             paymentProviderEvent: { updateMany: vi.fn() },
@@ -135,8 +141,30 @@ describe('MTN MoMo full payment lifecycle', () => {
     providerStore.configs['MTN_MOMO:SANDBOX'] = {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
-      callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+    callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
+    active: false,
+  };
+  }
+
+  /**
+   * Reusable typed MTN transaction-status fixture factory.
+   *
+   * Every fixture includes all required provider response fields, including
+   * `payer`, so mocks never weaken the `MtnTransactionStatus` contract.
+   */
+  function mtnTransactionStatus(overrides: {
+    status?: MtnTransactionStatus['status'];
+    amount?: string;
+    currency?: string;
+    externalId?: string;
+    payer?: MtnTransactionStatus['payer'];
+  } = {}): MtnTransactionStatus {
+    return {
+      status: overrides.status ?? 'SUCCESSFUL',
+      amount: overrides.amount ?? '10000',
+      currency: overrides.currency ?? 'UGX',
+      externalId: overrides.externalId ?? 'ext-1',
+      payer: overrides.payer ?? { partyIdType: 'MSISDN', partyId: '256700000000' },
     };
   }
 
@@ -166,18 +194,12 @@ describe('MTN MoMo full payment lifecycle', () => {
 
     // Step 3: Mock MTN accepts Request to Pay (already done in step 1)
     // Step 4: Callback is received
-    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
-      status: 'SUCCESSFUL',
-      amount: '10000',
-      currency: 'UGX',
-      externalId: idempotencyKey,
-      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
-    });
+    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue(mtnTransactionStatus({ externalId: idempotencyKey }));
 
     // Step 5: Callback payload is validated (externalId matches intent)
     // Step 6: MTN transaction status independently verified
     const callbackResult = await processor.processCallback('org-1', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'SUCCESSFUL',
       amount: '10000',
       currency: 'UGX',
@@ -192,7 +214,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
     // Step 12: Repeated callbacks do not create duplicate credits
     const callbackResult2 = await processor.processCallback('org-1', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'SUCCESSFUL',
       amount: '10000',
       currency: 'UGX',
@@ -208,7 +230,7 @@ describe('MTN MoMo full payment lifecycle', () => {
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-2', status: 'PENDING' });
 
-    const initiateResult = await initiation.initiateTopUp({
+    await initiation.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
       amountMinor: 10000n,
@@ -217,16 +239,10 @@ describe('MTN MoMo full payment lifecycle', () => {
       phoneNumber: '+256700000000',
     });
 
-    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
-      status: 'SUCCESSFUL',
-      amount: '999999',
-      currency: 'UGX',
-      externalId: initiateResult.intent.providerReference,
-      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
-    });
+    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue(mtnTransactionStatus({ amount: '999999', externalId: idempotencyKey }));
 
     await expect(processor.processCallback('org-1', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'SUCCESSFUL',
       amount: '999999',
       currency: 'UGX',
@@ -240,7 +256,7 @@ describe('MTN MoMo full payment lifecycle', () => {
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-3', status: 'PENDING' });
 
-    const initiateResult = await initiation.initiateTopUp({
+    await initiation.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
       amountMinor: 10000n,
@@ -249,16 +265,10 @@ describe('MTN MoMo full payment lifecycle', () => {
       phoneNumber: '+256700000000',
     });
 
-    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
-      status: 'SUCCESSFUL',
-      amount: '10000',
-      currency: 'KES',
-      externalId: initiateResult.intent.providerReference,
-      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
-    });
+    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue(mtnTransactionStatus({ currency: 'KES', externalId: idempotencyKey }));
 
     await expect(processor.processCallback('org-1', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'SUCCESSFUL',
       amount: '10000',
       currency: 'KES',
@@ -282,7 +292,7 @@ describe('MTN MoMo full payment lifecycle', () => {
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-4', status: 'PENDING' });
 
-    const initiateResult = await initiation.initiateTopUp({
+    await initiation.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
       amountMinor: 10000n,
@@ -291,16 +301,10 @@ describe('MTN MoMo full payment lifecycle', () => {
       phoneNumber: '+256700000000',
     });
 
-    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
-      status: 'FAILED',
-      amount: '10000',
-      currency: 'UGX',
-      externalId: initiateResult.intent.providerReference,
-      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
-    });
+    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue(mtnTransactionStatus({ status: 'FAILED', externalId: idempotencyKey }));
 
     const result = await processor.processCallback('org-1', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'FAILED',
       amount: '10000',
       currency: 'UGX',
@@ -315,7 +319,7 @@ describe('MTN MoMo full payment lifecycle', () => {
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-5', status: 'PENDING' });
 
-    const initiateResult = await initiation.initiateTopUp({
+    await initiation.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
       amountMinor: 10000n,
@@ -324,17 +328,11 @@ describe('MTN MoMo full payment lifecycle', () => {
       phoneNumber: '+256700000000',
     });
 
-    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue({
-      status: 'SUCCESSFUL',
-      amount: '10000',
-      currency: 'UGX',
-      externalId: initiateResult.intent.providerReference,
-      payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
-    });
+    vi.spyOn(mtnClient, 'getTransactionStatus').mockResolvedValue(mtnTransactionStatus({ externalId: idempotencyKey }));
 
     // Callback from different organization should be denied
     await expect(processor.processCallback('org-2', {
-      externalId: initiateResult.intent.providerReference,
+      externalId: idempotencyKey,
       status: 'SUCCESSFUL',
       amount: '10000',
       currency: 'UGX',

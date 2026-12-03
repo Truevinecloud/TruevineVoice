@@ -42,7 +42,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
     @Inject(PAYMENT_INTENT_STORE) private readonly paymentIntents: PaymentIntentStore,
     @Inject(PAYMENT_PROVIDER_STORE) private readonly providerStore: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
-    @Inject(DATABASE_CLIENT) readonly prisma: PrismaClient,
+    @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
     private readonly mtnClient: MtnMomoClient,
   ) {}
 

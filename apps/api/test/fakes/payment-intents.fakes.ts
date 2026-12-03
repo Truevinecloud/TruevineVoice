@@ -68,4 +68,19 @@ export class FakePaymentIntentStore implements PaymentIntentStore {
     this.intents[idx] = updated;
     return updated;
   }
+
+  async creditWallet(
+    amountMinor: bigint,
+    currency: string,
+    reference: string,
+    paymentIntentId: string,
+    organizationId: string,
+  ): Promise<PaymentIntentRecord> {
+    const found = this.intents.find((i) => i.id === paymentIntentId && i.organizationId === organizationId);
+    if (!found) throw new Error('Payment intent not found');
+    const updated = { ...found, status: 'SUCCEEDED' as PaymentIntentRecord['status'] };
+    const idx = this.intents.indexOf(found);
+    this.intents[idx] = updated;
+    return updated;
+  }
 }

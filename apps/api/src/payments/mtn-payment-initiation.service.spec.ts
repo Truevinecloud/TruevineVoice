@@ -65,7 +65,7 @@ class FakePaymentIntentStore {
     intent.currency = currency;
     intent.providerReference = reference;
     this.credits[paymentIntentId] = { id: randomUUID(), amountMinor, currency, reference, paymentIntentId, organizationId, createdAt: new Date() };
-    return { ...intent };
+    return { ...intent } as PaymentIntentRecord;
   }
   getCreditCount(paymentIntentId: string): number {
     return this.credits[paymentIntentId] ? 1 : 0;
