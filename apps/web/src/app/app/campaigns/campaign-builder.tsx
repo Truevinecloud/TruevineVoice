@@ -107,7 +107,10 @@ export function CampaignBuilder({
     heading.current?.focus({ preventScroll: true });
   }, [step]);
 
+  // Wallet balance is only needed once a campaign exists to price; do not fetch
+  // it on an empty mount (the "no requests without a campaign" test).
   useEffect(() => {
+    if (!campaign) return;
     let active = true;
     void (async () => {
       try {
@@ -122,7 +125,7 @@ export function CampaignBuilder({
     return () => {
       active = false;
     };
-  }, [organizationQuery]);
+  }, [organizationQuery, campaign]);
 
   // A different organization means a different tariff, wallet and spending cap:
   // never let an estimate computed for one organization surface under another.
