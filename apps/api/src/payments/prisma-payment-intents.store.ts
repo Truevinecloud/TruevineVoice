@@ -108,6 +108,33 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
     return this.toRecord(updated);
   }
 
+  async creditWallet(
+    amountMinor: bigint,
+    currency: string,
+    reference: string,
+    paymentIntentId: string,
+    organizationId: string,
+  ): Promise<PaymentIntentRecord> {
+    const updated = await this.prisma.walletEntry.create({
+      data: {
+        organizationId,
+        paymentIntentId,
+        amountMinor,
+        currency,
+        reference,
+        status: 'COMPLETED',
+      },
+    });
+    const intent = await this.prisma.paymentIntent.update({
+      where: { id: paymentIntentId },
+      data: { status: 'SUCCEEDED' },
+    });
+    if (updated.organizationId !== organizationId) {
+      throw new Error('wallet entry organization mismatch');
+    }
+    return this.toRecord(intent);
+  }
+
   private toRecord(row: {
     id: string;
     organizationId: string;
