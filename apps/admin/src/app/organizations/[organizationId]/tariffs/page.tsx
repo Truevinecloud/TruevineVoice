@@ -51,8 +51,6 @@ export default function OrganizationTariffsPage({
 
   const load = useCallback(async () => {
     const requestId = ++latestRequest.current;
-    setLoading(true);
-    setError('');
     try {
       const tariffs = await api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`);
       if (requestId === latestRequest.current) setTariffs(tariffs);
@@ -127,6 +125,8 @@ export default function OrganizationTariffsPage({
       setCreateEffectiveFrom('');
       setCreateEffectiveUntil('');
       setCreateProvider('');
+      setLoading(true);
+      setError('');
       void load();
     } catch (caught) {
       setCreateError(
@@ -147,6 +147,8 @@ export default function OrganizationTariffsPage({
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
+      setLoading(true);
+      setError('');
       void load();
     } catch (caught) {
       setActionError(
