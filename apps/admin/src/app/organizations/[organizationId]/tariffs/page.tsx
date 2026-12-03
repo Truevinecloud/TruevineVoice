@@ -49,17 +49,19 @@ export default function OrganizationTariffsPage({
 
   const latestRequest = useRef(0);
 
-  const load = useCallback(async () => {
+  const load = useCallback(() => {
     const requestId = ++latestRequest.current;
-    try {
-      const tariffs = await api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`);
-      if (requestId === latestRequest.current) setTariffs(tariffs);
-    } catch (caught) {
-      if (requestId === latestRequest.current)
-        setError(messageFor(caught, 'Failed to load tariffs.'));
-    } finally {
-      if (requestId === latestRequest.current) setLoading(false);
-    }
+    return api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`)
+      .then((tariffs) => {
+        if (requestId === latestRequest.current) setTariffs(tariffs);
+      })
+      .catch((caught) => {
+        if (requestId === latestRequest.current)
+          setError(messageFor(caught, 'Failed to load tariffs.'));
+      })
+      .finally(() => {
+        if (requestId === latestRequest.current) setLoading(false);
+      });
   }, [organizationId]);
 
   useEffect(() => {
