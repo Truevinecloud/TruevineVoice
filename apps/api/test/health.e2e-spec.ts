@@ -67,7 +67,7 @@ describe('GET /health', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    if (app) await app.close();
   });
 
   it('returns 200 with a structured report when all dependencies are up', async () => {
@@ -110,7 +110,7 @@ describe('GET /health with an unavailable dependency', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    if (app) await app.close();
   });
 
   it('returns 503 and reports which dependency failed', async () => {

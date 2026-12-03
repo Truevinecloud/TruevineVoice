@@ -71,7 +71,7 @@ describe('GET /health against live infrastructure', () => {
   });
 
   afterAll(async () => {
-    await app.close();
+    if (app) await app.close();
   });
 
   it('reports ok once PostgreSQL and Redis are reachable', async () => {

@@ -119,7 +119,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
       LIMIT 50
     `;
 
-    return rows.map((row) => ({
+    return (rows ?? []).map((row) => ({
       ...row,
       attemptCount: Number(row.attemptCount),
     }));

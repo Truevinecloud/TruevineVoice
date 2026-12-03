@@ -190,7 +190,7 @@ export class MtnMomoClient {
         partyIdType: data.payer?.partyIdType ?? 'MSISDN',
         partyId: data.payer?.partyId ?? '',
       },
-      status: (data.status as 'PENDING' | 'SUCCESSFUL' | 'FAILED') ?? 'PENDING',
+      status: data.status === 'SUCCESSFUL' ? 'SUCCESSFUL' : data.status === 'FAILED' ? 'FAILED' : 'PENDING',
       reason: data.reason,
     };
   }}

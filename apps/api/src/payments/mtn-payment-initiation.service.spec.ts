@@ -134,6 +134,16 @@ describe('MtnPaymentInitiationService', () => {
 
   it('returns existing intent on idempotent retry', async () => {
     const key = randomUUID();
+    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
+    const rtpSpy = vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'ref-1', status: 'PENDING' });
+
+    providerStore.configs['MTN_MOMO:SANDBOX'] = {
+      credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
+      credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
+      callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
+      active: false,
+    };
+
     const first = await service.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',
@@ -143,7 +153,6 @@ describe('MtnPaymentInitiationService', () => {
       phoneNumber: '+256700000000',
     });
     // Second call with same key should return the same intent without calling MTN
-    const rtpSpy = vi.spyOn(mtnClient, 'requestToPay');
     const second = await service.initiateTopUp({
       organizationId: 'org-1',
       actorUserId: 'user-1',

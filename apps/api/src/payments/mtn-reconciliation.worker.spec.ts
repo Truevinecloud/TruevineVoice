@@ -44,6 +44,7 @@ function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: Re
     walletEntry: { findUnique: wf, create: wc },
     paymentProviderEvent: { updateMany: vi.fn() },
     $queryRaw: vi.fn(),
+    $queryRawUnsafe: vi.fn(async () => []),
     $executeRaw: vi.fn(),
     $transaction: async <T>(work: (tx: Record<string, unknown>) => Promise<T>): Promise<T> => {
       return work({
