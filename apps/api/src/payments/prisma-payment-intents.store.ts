@@ -6,7 +6,7 @@ import { authorizeTenantWrite } from '../auth/tenant-write.js';
 
 import type { PaymentIntentStore, CreatePaymentIntentInput, PaymentIntentRecord, PaymentIntentStatus } from './payment-intents.store.js';
 
-type PaymentTx = Pick<PrismaClient, 'paymentIntent' | '$queryRaw'>;
+type PaymentTx = Pick<PrismaClient, 'paymentIntent' | 'walletEntry' | '$queryRaw'>;
 type PaymentDatabase = PaymentTx & {
   $transaction<T>(work: (tx: PaymentTx) => Promise<T>): Promise<T>;
 };

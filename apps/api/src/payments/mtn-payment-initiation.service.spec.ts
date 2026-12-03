@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
-import type { PaymentIntentStore } from './payment-intents.store.js';
+import type { PaymentIntentRecord, PaymentIntentStore } from './payment-intents.store.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
 import { BillingService } from '../billing/billing.service.js';
