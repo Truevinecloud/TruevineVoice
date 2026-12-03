@@ -11,6 +11,7 @@ import { BillingService } from '../billing/billing.service.js';
 
 class FakePaymentIntentStore {
   intents: Record<string, unknown> = {};
+  credits: Record<string, unknown> = {};
   async createPending(input: Record<string, unknown>) {
     const existing = this.intents[input.idempotencyKey as string];
     if (existing) return { ...existing };
@@ -63,7 +64,11 @@ class FakePaymentIntentStore {
     intent.amountMinor = amountMinor;
     intent.currency = currency;
     intent.providerReference = reference;
+    this.credits[paymentIntentId] = { id: randomUUID(), amountMinor, currency, reference, paymentIntentId, organizationId, createdAt: new Date() };
     return { ...intent };
+  }
+  getCreditCount(paymentIntentId: string): number {
+    return this.credits[paymentIntentId] ? 1 : 0;
   }
 }
 

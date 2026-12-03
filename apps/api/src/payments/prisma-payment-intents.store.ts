@@ -122,7 +122,6 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
         amountMinor,
         currency,
         reference,
-        status: 'COMPLETED',
       },
     });
     const intent = await this.prisma.paymentIntent.update({

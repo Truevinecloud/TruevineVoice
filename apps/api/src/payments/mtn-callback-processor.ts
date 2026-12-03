@@ -10,9 +10,8 @@ import {
 import type { PrismaClient } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
-import type { PaymentIntentRecord } from './payment-intents.store.js';
-import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { PaymentIntentRecord, PaymentIntentStore } from './payment-intents.store.js';
+import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { CredentialCipher } from './credential-cipher.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
@@ -200,7 +199,7 @@ export class MtnCallbackProcessor {
     return this.paymentIntents.creditWallet(
       intent.amountMinor,
       intent.currency,
-      intent.providerReference,
+      intent.providerReference!,
       intent.id,
       intent.organizationId,
     );
@@ -208,8 +207,8 @@ export class MtnCallbackProcessor {
 
   private async recordCallbackEvent(
     providerEventId: string,
-    organizationId: string | null,
-    paymentIntentId: string | null,
+    organizationId: string,
+    paymentIntentId: string,
     status: string,
     verified: boolean,
   ): Promise<void> {

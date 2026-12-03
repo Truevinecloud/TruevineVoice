@@ -102,7 +102,7 @@ export class MtnPaymentInitiationService {
       if (!config.credentialsCiphertext) {
         throw new Error('No credential ciphertext');
       }
-      const decrypted = this.cipher.decrypt(MTN_PROVIDER, SANDBOX_ENVIRONMENT, config.credentialsCiphertext);
+      const decrypted = this.cipher.decrypt(MTN_PROVIDER, SANDBOX_ENVIRONMENT, config.credentialsCiphertext!);
       credentials = {
         subscriptionKey: decrypted['subscriptionKey'] ?? '',
         apiUser: decrypted['apiUser'] ?? '',

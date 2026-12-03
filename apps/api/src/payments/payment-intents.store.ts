@@ -33,5 +33,4 @@ export interface PaymentIntentStore {
   updateStatus(organizationId: string, id: string, status: PaymentIntentStatus): Promise<PaymentIntentRecord>;
   updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string): Promise<PaymentIntentRecord>;
   creditWallet(amountMinor: bigint, currency: string, reference: string, paymentIntentId: string, organizationId: string): Promise<PaymentIntentRecord>;
-  creditWallet(amountMinor: bigint, currency: string, reference: string, paymentIntentId: string, organizationId: string): Promise<PaymentIntentRecord>;
 }
