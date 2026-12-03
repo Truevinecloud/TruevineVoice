@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import crypto from 'node:crypto';
+import * as crypto from 'node:crypto';
 
 import type { PrismaClient } from '@truevine/database';
 

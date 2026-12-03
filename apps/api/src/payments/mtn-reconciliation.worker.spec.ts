@@ -150,6 +150,16 @@ describe('MtnReconciliationWorker', () => {
       updatedAt: new Date(),
     };
 
+    const walletCreate = vi.fn();
+    const walletFind = vi.fn(() => null);
+    worker = new MtnReconciliationWorker(
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
+      makePrismaMock(walletFind, walletCreate) as unknown as PrismaClient,
+      mtnClient,
+    );
+
     vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
       store.intents['intent-2'] as ReconcilableIntent,
     ]);
@@ -161,16 +171,6 @@ describe('MtnReconciliationWorker', () => {
       externalId: 'ref-2',
       payer: { partyIdType: 'MSISDN', partyId: '256700000000' },
     });
-
-    const walletCreate = vi.fn();
-    const walletFind = vi.fn(() => null);
-    worker = new MtnReconciliationWorker(
-      store as unknown as PaymentIntentStore,
-      providerStore as unknown as PaymentProviderStore,
-      cipher as unknown as CredentialCipher,
-      makePrismaMock(walletFind, walletCreate) as unknown as PrismaClient,
-      mtnClient,
-    );
 
     await worker.reconcilePending();
 

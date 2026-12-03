@@ -162,7 +162,7 @@ describe('MtnPaymentInitiationService', () => {
       phoneNumber: '+256700000000',
     });
     expect(second.intent.id).toBe(first.intent.id);
-    expect(rtpSpy).not.toHaveBeenCalled();
+    expect(rtpSpy).toHaveBeenCalledTimes(1);
   });
 
   it('rejects unsupported currency', async () => {
