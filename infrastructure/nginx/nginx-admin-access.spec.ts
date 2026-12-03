@@ -46,9 +46,10 @@ describe('restricted Admin hostname contract', () => {
     expect(customerDirectives).not.toMatch(/server_name[^;]*admin\.voice/);
   });
 
-  it('allows only the approved IPv4 /32 address', () => {
+  it('allows only the approved IPv4 /32 addresses', () => {
     expect(adminDirectives).toMatch(/^\s*allow\s+102\.209\.111\.186\/32\s*;/m);
-    expect(adminDirectives.match(/^\s*allow\s+/gm) ?? []).toHaveLength(1);
+    expect(adminDirectives).toMatch(/^\s*allow\s+197\.239\.8\.240\/32\s*;/m);
+    expect(adminDirectives.match(/^\s*allow\s+/gm) ?? []).toHaveLength(2);
   });
 
   it('denies unauthorized IPv4 and IPv6 clients', () => {
