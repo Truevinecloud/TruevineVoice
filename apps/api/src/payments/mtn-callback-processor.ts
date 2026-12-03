@@ -197,57 +197,13 @@ export class MtnCallbackProcessor {
   }
 
   private async creditWallet(intent: PaymentIntentRecord): Promise<boolean> {
-    // Use the wallet_entries unique constraint on (organization_id, payment_intent_id)
-    // as the idempotency guard - one credit per intent
-    const existingCredit = await this.prisma.walletEntry.findUnique({
-      where: {
-        organizationId_paymentIntentId: {
-          organizationId: intent.organizationId,
-          paymentIntentId: intent.id,
-        },
-      },
-    });
-
-    if (existingCredit) {
-      return false; // Already credited
-    }
-
-    const reference = `payment-topup:${intent.id}`;
-    await this.prisma.$transaction(async (tx) => {
-      // Double-check within transaction for concurrent safety
-      const creditCheck = await tx.walletEntry.findUnique({
-        where: {
-          organizationId_paymentIntentId: {
-            organizationId: intent.organizationId,
-            paymentIntentId: intent.id,
-          },
-        },
-      });
-      if (creditCheck) return;
-
-      await tx.walletEntry.create({
-        data: {
-          organizationId: intent.organizationId,
-          amountMinor: intent.amountMinor,
-          currency: intent.currency,
-          reference,
-          description: 'MTN Mobile Money wallet top-up',
-          paymentIntentId: intent.id,
-        },
-      });
-
-      await tx.paymentProviderEvent.updateMany({
-        where: {
-          provider: MTN_PROVIDER,
-          environment: SANDBOX_ENVIRONMENT,
-          providerEventId: intent.providerReference ?? '',
-          paymentIntentId: intent.id,
-        },
-        data: { verified: true },
-      });
-    });
-
-    return true;
+    return this.paymentIntents.creditWallet(
+      intent.amountMinor,
+      intent.currency,
+      intent.providerReference,
+      intent.id,
+      intent.organizationId,
+    );
   }
 
   private async recordCallbackEvent(
