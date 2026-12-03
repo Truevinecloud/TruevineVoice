@@ -715,7 +715,7 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
       });
     }
     await db.platformRoleAssignment.create({ data: { userId: f.owner, role: 'PLATFORM_OWNER' } });
-    const before = JSON.stringify(await db.organization.findUnique({ where: { id: f.org }, select: { id: true, name: true, slug: true, status: true, createdAt: true, updatedAt: true } }));
+    const before = JSON.stringify(await db.organization.findUnique({ where: { id: f.org }, select: { id: true, name: true, slug: true, suspendedAt: true, createdAt: true, updatedAt: true } }));
     const provisionUser = randomUUID(),
       provisionOrg = randomUUID();
     const actionFn = () => {
@@ -791,7 +791,7 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     };
 
     await expect(actionFn()).rejects.toThrow('injected database audit failure');
-    expect(JSON.stringify(await db.organization.findUnique({ where: { id: f.org }, select: { id: true, name: true, slug: true, status: true, createdAt: true, updatedAt: true } }))).toBe(before);
+    expect(JSON.stringify(await db.organization.findUnique({ where: { id: f.org }, select: { id: true, name: true, slug: true, suspendedAt: true, createdAt: true, updatedAt: true } }))).toBe(before);
     expect(
       (
         await db.membership.findUnique({
