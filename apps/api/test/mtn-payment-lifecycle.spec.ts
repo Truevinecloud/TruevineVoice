@@ -142,7 +142,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('completes full payment lifecycle: initiate → callback → verify → credit → no duplicate', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-1', status: 'PENDING' });
@@ -203,7 +203,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('rejects forged successful callback with wrong amount', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-2', status: 'PENDING' });
@@ -235,7 +235,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('rejects forged successful callback with wrong currency', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-3', status: 'PENDING' });
@@ -277,7 +277,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('marks failed payment correctly', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-4', status: 'PENDING' });
@@ -310,7 +310,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('denies cross-tenant access to transaction', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-5', status: 'PENDING' });
@@ -343,7 +343,7 @@ describe('MTN MoMo full payment lifecycle', () => {
 
   it('prevents duplicate payment initiation with same idempotency key', async () => {
     configureMtnSandbox();
-    const idempotencyKey = randomUUID();
+    const idempotencyKey = crypto.randomUUID();
 
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     const rtpSpy = vi.spyOn(mtnClient, 'requestToPay').mockResolvedValue({ referenceId: 'mtxn-6', status: 'PENDING' });
