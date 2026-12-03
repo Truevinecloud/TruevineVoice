@@ -57,6 +57,14 @@ class FakePaymentIntentStore {
     intent.providerReference = providerReference;
     return { ...intent, provider, environment, providerReference };
   }
+  async creditWallet(amountMinor: bigint, currency: string, reference: string, paymentIntentId: string, organizationId: string): Promise<PaymentIntentRecord> {
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find((i) => i.id === paymentIntentId && i.organizationId === organizationId);
+    if (!intent) throw new Error('Intent not found');
+    intent.amountMinor = amountMinor;
+    intent.currency = currency;
+    intent.providerReference = reference;
+    return { ...intent };
+  }
 }
 
 class FakeProviderStore {

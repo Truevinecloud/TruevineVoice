@@ -196,7 +196,7 @@ export class MtnCallbackProcessor {
     };
   }
 
-  private async creditWallet(intent: PaymentIntentRecord): Promise<boolean> {
+  private async creditWallet(intent: PaymentIntentRecord): Promise<PaymentIntentRecord> {
     return this.paymentIntents.creditWallet(
       intent.amountMinor,
       intent.currency,
