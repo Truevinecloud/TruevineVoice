@@ -208,8 +208,8 @@ export class MtnCallbackProcessor {
 
   private async recordCallbackEvent(
     providerEventId: string,
-    organizationId: string,
-    paymentIntentId: string,
+    organizationId: string | null,
+    paymentIntentId: string | null,
     status: string,
     verified: boolean,
   ): Promise<void> {
