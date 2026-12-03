@@ -11,6 +11,10 @@ import {
 } from './voice-providers/voice-providers.service.js';
 import { SMS_PORT } from './sms/sms-tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
+import { PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
+import { PAYMENT_INTENT_STORE } from './payments/payment-intents.tokens.js';
+import { PAYMENT_CREDENTIAL_CIPHER } from './payments/tokens.js';
+import { FakePaymentProviderStore } from './test/fakes/payment-providers.fakes.js';
 
 const MANAGED_ENV = [
   'NODE_ENV',
@@ -74,6 +78,7 @@ describe('API startup with all commercial providers disabled', () => {
     };
     const redis = { disconnect: vi.fn() };
     let moduleRef: TestingModule | undefined;
+    const fakeProviderStore = new FakePaymentProviderStore();
 
     try {
       moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -81,6 +86,10 @@ describe('API startup with all commercial providers disabled', () => {
         .useValue(database)
         .overrideProvider(REDIS_CLIENT)
         .useValue(redis)
+        .overrideProvider(PAYMENT_PROVIDER_STORE)
+        .useValue(fakeProviderStore)
+        .overrideProvider(PAYMENT_CREDENTIAL_CIPHER)
+        .useValue(new FakeCipher())
         .compile();
 
       await moduleRef.init();

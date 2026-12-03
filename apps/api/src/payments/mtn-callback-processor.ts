@@ -81,8 +81,8 @@ export class MtnCallbackProcessor {
     // Find the payment intent by provider reference (externalId from MTN callback)
     const intent = await this.paymentIntents.findByProviderReference(externalId);
     if (!intent) {
-      // Unknown transaction reference - record but don't credit
-      await this.recordCallbackEvent(externalId, null, null, 'UNKNOWN_REFERENCE', false);
+    // Unknown transaction reference - record but don't credit
+    await this.recordCallbackEvent(externalId, undefined, undefined, 'UNKNOWN_REFERENCE', false);
       throw new NotFoundException({
         error: { code: 'unknown_transaction', message: 'Transaction reference not found.' },
       });
@@ -207,8 +207,8 @@ export class MtnCallbackProcessor {
 
   private async recordCallbackEvent(
     providerEventId: string,
-    organizationId: string,
-    paymentIntentId: string,
+    organizationId: string | undefined,
+    paymentIntentId: string | undefined,
     status: string,
     verified: boolean,
   ): Promise<void> {
@@ -226,15 +226,15 @@ export class MtnCallbackProcessor {
         providerEventId,
         status,
         verified,
-        organizationId,
-        paymentIntentId,
+        ...(organizationId !== undefined && { organizationId }),
+        ...(paymentIntentId !== undefined && { paymentIntentId }),
         receivedAt: new Date(),
       },
       update: {
         status,
         verified,
-        organizationId,
-        paymentIntentId,
+        ...(organizationId !== undefined && { organizationId }),
+        ...(paymentIntentId !== undefined && { paymentIntentId }),
       },
     });
   }

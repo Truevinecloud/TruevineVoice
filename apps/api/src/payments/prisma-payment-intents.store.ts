@@ -122,6 +122,7 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
         amountMinor,
         currency,
         reference,
+        description: 'MTN MoMo wallet top-up',
       },
     });
     const intent = await this.prisma.paymentIntent.update({
