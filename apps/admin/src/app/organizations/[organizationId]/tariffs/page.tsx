@@ -54,9 +54,7 @@ export default function OrganizationTariffsPage({
     setLoading(true);
     setError('');
     try {
-      const tariffs = await api<TariffRow[]>(
-        `/admin/organizations/${organizationId}/tariffs`,
-      );
+      const tariffs = await api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`);
       if (requestId === latestRequest.current) setTariffs(tariffs);
     } catch (caught) {
       if (requestId === latestRequest.current)
@@ -116,9 +114,7 @@ export default function OrganizationTariffsPage({
           currency: createCurrency.trim().toUpperCase(),
           ratePerSecondMinor: String(Math.round(rate * 100)),
           customerChargeMinor:
-            createCustomerCharge.trim() === ''
-              ? '0'
-              : String(Math.round(customerCharge * 100)),
+            createCustomerCharge.trim() === '' ? '0' : String(Math.round(customerCharge * 100)),
           effectiveFrom: createEffectiveFrom,
           effectiveUntil: createEffectiveUntil || null,
           provider: createProvider.trim() || 'generic',
@@ -182,15 +178,19 @@ export default function OrganizationTariffsPage({
         <p>Loading tariffs…</p>
       ) : (
         <>
-          {error && <p className="notice form-error" role="alert">{error}</p>}
+          {error && (
+            <p className="notice form-error" role="alert">
+              {error}
+            </p>
+          )}
           <section className="card">
             <div className="section-heading">
               <h2>Organization: {organizationId}</h2>
               <span>Voice tariff management</span>
             </div>
             <p className="footnote">
-              Tariffs control per-second voice pricing for this organization.
-              Only approved tariffs can be used to activate campaigns.
+              Tariffs control per-second voice pricing for this organization. Only approved tariffs
+              can be used to activate campaigns.
             </p>
 
             <h3>Existing tariffs</h3>
@@ -211,9 +211,7 @@ export default function OrganizationTariffsPage({
                       <tr key={tariff.id}>
                         <td>{tariff.name}</td>
                         <td>
-                          <span
-                            className={`status status-${tariff.status.toLowerCase()}`}
-                          >
+                          <span className={`status status-${tariff.status.toLowerCase()}`}>
                             {tariffStatusLabel(tariff.status)}
                           </span>
                         </td>
@@ -250,10 +248,14 @@ export default function OrganizationTariffsPage({
 
             <h3>Create draft tariff</h3>
             <p className="footnote">
-              Draft tariffs must be approved by a billing administrator before
-              campaigns can use them. Rates are in minor units per second.
+              Draft tariffs must be approved by a billing administrator before campaigns can use
+              them. Rates are in minor units per second.
             </p>
-            {createError && <p className="notice form-error" role="alert">{createError}</p>}
+            {createError && (
+              <p className="notice form-error" role="alert">
+                {createError}
+              </p>
+            )}
             <form className="search-bar" onSubmit={submitCreateTariff}>
               <label>
                 Name
@@ -322,7 +324,9 @@ export default function OrganizationTariffsPage({
             </form>
           </section>
           {actionError && !loading && (
-            <p className="notice form-error" role="alert">{actionError}</p>
+            <p className="notice form-error" role="alert">
+              {actionError}
+            </p>
           )}
         </>
       )}

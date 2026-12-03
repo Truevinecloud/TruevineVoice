@@ -24,15 +24,17 @@ export interface CampaignAudioAsset {
   readonly durationMs?: number | null;
 }
 
-type PriceInfo = {
-  readonly status: 'estimated';
-  readonly currency: string;
-  readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
-  readonly totalMinor: string;
-  readonly shortfallMinor: string;
-  readonly spendingCapMinor: string;
-  readonly exceedsSpendingCap: boolean;
-} | { readonly status: 'unavailable' };
+type PriceInfo =
+  | {
+      readonly status: 'estimated';
+      readonly currency: string;
+      readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
+      readonly totalMinor: string;
+      readonly shortfallMinor: string;
+      readonly spendingCapMinor: string;
+      readonly exceedsSpendingCap: boolean;
+    }
+  | { readonly status: 'unavailable' };
 
 type WalletInfo = {
   readonly currency: string;
@@ -198,10 +200,10 @@ export function CampaignBuilder({
         { method: campaign ? 'PATCH' : 'POST', body },
       );
       if (requestId !== pricingRequestId.current) return;
-      const result = await request<PriceInfo>(
-        `${base}/${encodeURIComponent(saved.id)}/preflight`,
-        { method: 'POST', body: {} },
-      );
+      const result = await request<PriceInfo>(`${base}/${encodeURIComponent(saved.id)}/preflight`, {
+        method: 'POST',
+        body: {},
+      });
       if (requestId !== pricingRequestId.current) return;
       setPriceInfo(result);
     } catch (cause) {
@@ -508,11 +510,11 @@ export function CampaignBuilder({
                   min={5}
                   max={1440}
                   value={retryDelayMinutes}
-                onChange={(event) => {
-                  setRetryDelayMinutes(Number(event.target.value));
-                  clearPrice();
-                }}
-                aria-describedby="campaign-retry-delay-hint"
+                  onChange={(event) => {
+                    setRetryDelayMinutes(Number(event.target.value));
+                    clearPrice();
+                  }}
+                  aria-describedby="campaign-retry-delay-hint"
                   disabled={busy}
                 />
                 <span>minutes</span>
@@ -577,7 +579,9 @@ export function CampaignBuilder({
             <div>
               <dt>Wallet balance</dt>
               <dd>
-                {walletInfo === null ? '—' : `${walletInfo.currency} ${walletInfo.amountMinor} minor units`}
+                {walletInfo === null
+                  ? '—'
+                  : `${walletInfo.currency} ${walletInfo.amountMinor} minor units`}
               </dd>
             </div>
             <div>
@@ -586,14 +590,24 @@ export function CampaignBuilder({
                 {priceInfo?.status === 'estimated' ? (
                   <>
                     {priceInfo.charges.map((charge, i) => (
-                      <div key={i}>{charge.label}: {charge.amountMinor} {priceInfo.currency} minor units</div>
+                      <div key={i}>
+                        {charge.label}: {charge.amountMinor} {priceInfo.currency} minor units
+                      </div>
                     ))}
-                    <strong>Total: {priceInfo.totalMinor} {priceInfo.currency} minor units</strong>
+                    <strong>
+                      Total: {priceInfo.totalMinor} {priceInfo.currency} minor units
+                    </strong>
                     {priceInfo.shortfallMinor !== '0' && (
-                      <span> · Shortfall: {priceInfo.shortfallMinor} {priceInfo.currency} minor units</span>
+                      <span>
+                        {' '}
+                        · Shortfall: {priceInfo.shortfallMinor} {priceInfo.currency} minor units
+                      </span>
                     )}
                     {priceInfo.exceedsSpendingCap && (
-                      <span className="campaign-builder__hint" style={{ color: 'var(--danger-color, #c00)' }}>
+                      <span
+                        className="campaign-builder__hint"
+                        style={{ color: 'var(--danger-color, #c00)' }}
+                      >
                         Exceeds spending cap
                       </span>
                     )}
@@ -601,11 +615,7 @@ export function CampaignBuilder({
                 ) : priceInfo?.status === 'unavailable' ? (
                   <span>Pricing unavailable — no approved tariff for this organization.</span>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={pricingBusy}
-                    onClick={calculatePricing}
-                  >
+                  <button type="button" disabled={pricingBusy} onClick={calculatePricing}>
                     {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
                   </button>
                 )}
@@ -614,7 +624,10 @@ export function CampaignBuilder({
           </dl>
 
           {priceInfo?.status === 'estimated' && priceInfo.exceedsSpendingCap && (
-            <p className="campaign-builder__safety-note" style={{ color: 'var(--danger-color, #c00)' }}>
+            <p
+              className="campaign-builder__safety-note"
+              style={{ color: 'var(--danger-color, #c00)' }}
+            >
               The estimated cost exceeds the organization spending cap. Activation will be blocked
               until the cap is raised or the campaign is reduced in scope.
             </p>

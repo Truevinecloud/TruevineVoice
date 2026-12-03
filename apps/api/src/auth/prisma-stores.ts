@@ -70,13 +70,20 @@ type TransactionClient = Pick<
 export type SecurityDatabase = TransactionClient & {
   $transaction<T>(
     work: (tx: TransactionClient) => Promise<T>,
-    options?: { readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel },
+    options?: {
+      readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel;
+    },
   ): Promise<T>;
 };
 @Injectable()
 export class PrismaSecurityTransaction implements SecurityTransaction {
   constructor(@Inject(DATABASE_CLIENT) private readonly database: SecurityDatabase) {}
-  run<T>(work: (stores: SecurityStores) => Promise<T>, options?: { readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel }): Promise<T> {
+  run<T>(
+    work: (stores: SecurityStores) => Promise<T>,
+    options?: {
+      readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel;
+    },
+  ): Promise<T> {
     return this.database.$transaction(async (tx) => {
       const client: SecurityDatabase = {
         user: tx.user,

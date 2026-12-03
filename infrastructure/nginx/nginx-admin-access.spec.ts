@@ -20,22 +20,26 @@ const customerConfig = readText(new URL('./voice.truevinecloud.online.conf', imp
 const adminDirectives = directivesOnly(adminConfig);
 const customerDirectives = directivesOnly(customerConfig);
 
-const runbook = readText(
-  new URL('../../docs/runbooks/production-deployment.md', import.meta.url),
-);
+const runbook = readText(new URL('../../docs/runbooks/production-deployment.md', import.meta.url));
 const adminApiProxy = readText(
   new URL('../../apps/admin/src/app/api/[...path]/route.ts', import.meta.url),
 );
 const ecosystem = readText(new URL('../pm2/ecosystem.apps.js', import.meta.url));
 
 const deploymentSources: ReadonlyArray<readonly [string, string]> = [
-  ['infrastructure/scripts/deploy.mjs', readText(new URL('../scripts/deploy.mjs', import.meta.url))],
+  [
+    'infrastructure/scripts/deploy.mjs',
+    readText(new URL('../scripts/deploy.mjs', import.meta.url)),
+  ],
   ['infrastructure/scripts/deploy.sh', readText(new URL('../scripts/deploy.sh', import.meta.url))],
   [
     'infrastructure/scripts/verify-deployment.mjs',
     readText(new URL('../scripts/verify-deployment.mjs', import.meta.url)),
   ],
-  ['.github/workflows/deploy.yml', readText(new URL('../../.github/workflows/deploy.yml', import.meta.url))],
+  [
+    '.github/workflows/deploy.yml',
+    readText(new URL('../../.github/workflows/deploy.yml', import.meta.url)),
+  ],
 ];
 
 describe('restricted Admin hostname contract', () => {
