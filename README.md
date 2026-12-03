@@ -942,3 +942,5 @@ connection credentials in memory, verifies the connected database name and never
 connects to `truevine_voice`. It creates fresh synthetic fixtures only, does not
 apply migrations or reset accounts, and fails loudly if the QA database is not
 ready. See [RBAC-012 architecture, scope and verification](docs/rbac-012-tenant-isolation.md).
+#   C I   r e t r y   t r i g g e r  
+ 
