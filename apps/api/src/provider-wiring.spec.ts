@@ -33,6 +33,7 @@ import {
   smsPortFromEnvironment,
 } from './sms/sms-fallback.module.js';
 import { DATABASE_CLIENT } from './tokens.js';
+import { CAMPAIGN_SETTLEMENT } from './campaigns/tokens.js';
 import { VoiceProvidersController } from './voice-providers/voice-providers.module.js';
 import { VoiceProvidersModule } from './voice-providers/voice-providers.module.js';
 import {
@@ -220,22 +221,22 @@ describe('fail-closed API provider wiring', () => {
     ).toBe('UNKNOWN');
   });
 
-  it('wires callback receipts without a settlement or charging side effect', () => {
+  it('wires callback receipts with settlement into Africa Talking callback', () => {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AfricaTalkingCallbackModule) as readonly {
       readonly provide?: unknown;
       readonly inject?: readonly unknown[];
       readonly useFactory?: (...args: unknown[]) => unknown;
     }[];
     const receiptsProvider = providers.find((provider) => provider.provide === CallbackReceipts);
-    expect(receiptsProvider?.inject).toEqual([DATABASE_CLIENT]);
+    expect(receiptsProvider?.inject).toEqual([DATABASE_CLIENT, CAMPAIGN_SETTLEMENT]);
 
     const factory = receiptsProvider?.useFactory;
     expect(factory).toBeTypeOf('function');
-    const created = factory?.({}) as unknown as {
+    const created = factory?.({}, {}) as unknown as {
       readonly options?: { readonly settlement?: unknown };
     };
     expect(created).toBeInstanceOf(CallbackReceipts);
-    expect(created.options?.settlement).toBeUndefined();
+    expect(created.options?.settlement).toBeDefined();
   });
 
   it('dedupes an exact callback replay to one durable receipt', async () => {

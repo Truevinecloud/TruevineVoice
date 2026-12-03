@@ -86,9 +86,14 @@ export function CampaignBuilder({
   const [priceInfo, setPriceInfo] = useState<PriceInfo | null>(null);
   const [walletInfo, setWalletInfo] = useState<WalletInfo>(null);
   const [pricingBusy, setPricingBusy] = useState(false);
+
+  /** Clear any stale estimate the moment a pricing-relevant input changes. */
+  const clearPrice = () => setPriceInfo(null);
   const wizard = useRef<HTMLElement>(null);
   const heading = useRef<HTMLParagraphElement>(null);
   const shouldFocusStep = useRef(false);
+  const pricingRequestId = useRef(0);
+  const priorOrganizationId = useRef(organizationId);
   const organizationQuery = encodeURIComponent(organizationId);
   const audioLibraryHref = `/app/audio?organization=${organizationQuery}`;
   const contactsHref = `/app/contacts?organization=${organizationQuery}`;
@@ -119,10 +124,14 @@ export function CampaignBuilder({
     };
   }, [organizationQuery]);
 
-  // Invalidate stale pricing estimates when campaign inputs change.
+  // A different organization means a different tariff, wallet and spending cap:
+  // never let an estimate computed for one organization surface under another.
   useEffect(() => {
-    setPriceInfo(null);
-  }, [name, audioAssetId, audienceGroupIds, scheduledAt, retryMaxAttempts, retryDelayMinutes]);
+    if (priorOrganizationId.current !== organizationId) {
+      priorOrganizationId.current = organizationId;
+      setPriceInfo(null);
+    }
+  }, [organizationId]);
 
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
@@ -166,6 +175,7 @@ export function CampaignBuilder({
       goToStep(0);
       return;
     }
+    const requestId = ++pricingRequestId.current;
     setPricingBusy(true);
     setError('');
     try {
@@ -184,16 +194,19 @@ export function CampaignBuilder({
         campaign ? `${base}/${encodeURIComponent(campaign.id)}` : base,
         { method: campaign ? 'PATCH' : 'POST', body },
       );
+      if (requestId !== pricingRequestId.current) return;
       const result = await request<PriceInfo>(
         `${base}/${encodeURIComponent(saved.id)}/preflight`,
         { method: 'POST', body: {} },
       );
+      if (requestId !== pricingRequestId.current) return;
       setPriceInfo(result);
     } catch (cause) {
+      if (requestId !== pricingRequestId.current) return;
       setPriceInfo({ status: 'unavailable' });
       setError(messageFor(cause));
     } finally {
-      setPricingBusy(false);
+      if (requestId === pricingRequestId.current) setPricingBusy(false);
     }
   }
 
@@ -296,7 +309,10 @@ export function CampaignBuilder({
                 required
                 maxLength={200}
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  clearPrice();
+                }}
                 placeholder="For example, October member follow-up"
                 aria-describedby="campaign-name-hint"
                 disabled={busy}
@@ -325,7 +341,10 @@ export function CampaignBuilder({
               <select
                 id="campaign-audio"
                 value={audioAssetId}
-                onChange={(event) => setAudioAssetId(event.target.value)}
+                onChange={(event) => {
+                  setAudioAssetId(event.target.value);
+                  clearPrice();
+                }}
                 aria-describedby="campaign-audio-hint"
                 disabled={busy}
               >
@@ -408,13 +427,14 @@ export function CampaignBuilder({
                       type="checkbox"
                       checked={audienceGroupIds.includes(group.id)}
                       disabled={busy}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setAudienceGroupIds((ids) =>
                           event.target.checked
                             ? [...ids, group.id]
                             : ids.filter((id) => id !== group.id),
-                        )
-                      }
+                        );
+                        clearPrice();
+                      }}
                     />
                     <span>{group.name}</span>
                     {group.memberCount !== undefined && <small>{group.memberCount} contacts</small>}
@@ -445,7 +465,10 @@ export function CampaignBuilder({
                 value={scheduledAt}
                 min={minimumScheduleValue()}
                 max={maximumScheduleValue()}
-                onChange={(event) => setScheduledAt(event.target.value)}
+                onChange={(event) => {
+                  setScheduledAt(event.target.value);
+                  clearPrice();
+                }}
                 aria-describedby="campaign-scheduled-hint"
                 disabled={busy}
               />
@@ -462,7 +485,10 @@ export function CampaignBuilder({
                 min={1}
                 max={5}
                 value={retryMaxAttempts}
-                onChange={(event) => setRetryMaxAttempts(Number(event.target.value))}
+                onChange={(event) => {
+                  setRetryMaxAttempts(Number(event.target.value));
+                  clearPrice();
+                }}
                 aria-describedby="campaign-retry-attempts-hint"
                 disabled={busy}
               />
@@ -479,8 +505,11 @@ export function CampaignBuilder({
                   min={5}
                   max={1440}
                   value={retryDelayMinutes}
-                  onChange={(event) => setRetryDelayMinutes(Number(event.target.value))}
-                  aria-describedby="campaign-retry-delay-hint"
+                onChange={(event) => {
+                  setRetryDelayMinutes(Number(event.target.value));
+                  clearPrice();
+                }}
+                aria-describedby="campaign-retry-delay-hint"
                   disabled={busy}
                 />
                 <span>minutes</span>

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'react';
 
-import { ApiError, api } from '../../../lib/api';
+import { ApiError, api } from '../../../../lib/api';
 import Link from 'next/link';
 
 export type TariffRow = {
@@ -31,10 +31,10 @@ export default function OrganizationTariffsPage({
 }: {
   params: Promise<{ readonly organizationId: string }>;
 }) {
-  const { organizationId } = params;
+  const { organizationId } = use(params);
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useError('');
+  const [error, setError] = useState('');
   const [createName, setCreateName] = useState('');
   const [createCurrency, setCreateCurrency] = useState('UGX');
   const [createRate, setCreateRate] = useState('');
@@ -47,33 +47,28 @@ export default function OrganizationTariffsPage({
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
 
-  const loadRef = useRef<() => Promise<void>>();
+  const latestRequest = useRef(0);
 
-  const load = async () => {
+  const load = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError('');
     try {
-      const tariffsResult = await api<TariffRow[]>(
+      const tariffs = await api<TariffRow[]>(
         `/admin/organizations/${organizationId}/tariffs`,
       );
-      if (tariffsResult.status === 'fulfilled') setTariffs(tariffsResult.value);
-      if (tariffsResult.status === 'rejected')
-        setError(messageFor(tariffsResult.reason, 'Tariffs unavailable.'));
+      if (requestId === latestRequest.current) setTariffs(tariffs);
     } catch (caught) {
-      setError(messageFor(caught, 'Failed to load tariffs.'));
+      if (requestId === latestRequest.current)
+        setError(messageFor(caught, 'Failed to load tariffs.'));
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
-  };
-
-  loadRef.current = load;
+  }, [organizationId]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadRef.current!();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
+    void load();
+  }, [load]);
 
   function messageFor(error: unknown, fallback: string): string {
     if (error instanceof ApiError) {
@@ -84,11 +79,6 @@ export default function OrganizationTariffsPage({
       if (error.status >= 500) return 'Service is temporarily unavailable. Try again.';
     }
     return fallback;
-  }
-
-  function useError(initial: string) {
-    const [value, setValue] = useState(initial);
-    return [value, setValue] as const;
   }
 
   async function submitCreateTariff(event: FormEvent) {
@@ -141,7 +131,7 @@ export default function OrganizationTariffsPage({
       setCreateEffectiveFrom('');
       setCreateEffectiveUntil('');
       setCreateProvider('');
-      void loadRef.current!();
+      void load();
     } catch (caught) {
       setCreateError(
         caught instanceof ApiError && caught.detail
@@ -161,7 +151,7 @@ export default function OrganizationTariffsPage({
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      void loadRef.current!();
+      void load();
     } catch (caught) {
       setActionError(
         caught instanceof ApiError && caught.detail

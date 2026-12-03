@@ -359,7 +359,14 @@ export class PrismaOrganizationStore implements OrganizationStore {
 
   async updateName(organizationId: string, name: string): Promise<OrganizationRecord> {
     // `id` comes from the validated guard context, never from a body field.
-    return this.prisma.organization.update({ where: { id: organizationId }, data: { name } });
+    // Select only the view fields: the full row carries BigInt money columns
+    // (spendingCapMinor) that JSON.stringify cannot serialize, which surfaced as
+    // an HTTP 500 on a successful profile update.
+    return this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { name },
+      select: { id: true, slug: true, name: true, suspendedAt: true },
+    });
   }
 
   async listMembershipsForUser(userId: string) {
