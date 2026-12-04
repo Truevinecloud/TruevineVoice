@@ -7,13 +7,15 @@
  */
 
 import { createHmac } from 'node:crypto';
-import type { AlertEvaluation, AlertNotifier } from './alert.js';
-import type { AlertSeverity } from './metrics.js';
+import type { AlertEvaluation, AlertSeverity } from './alert.js';
+import type { AlertNotifier } from './alert.js';
 import {
   buildLogEntry,
   generateCorrelationId,
   redactRecord,
   serializeLogEntry,
+  StructuredLogger,
+  consoleStructuredLogger,
 } from './logging.js';
 
 /** Notification destination types. */
@@ -84,26 +86,11 @@ export interface DeliveryResult {
 export class NotificationService implements AlertNotifier {
   readonly name = 'notification-service';
   private readonly config: NotificationServiceConfig;
+  private readonly logger: StructuredLogger;
 
-  constructor(config: NotificationServiceConfig) {
+  constructor(config: NotificationServiceConfig, logger?: StructuredLogger) {
     this.config = config;
-  }
-
-  private log(
-    level: 'log' | 'error',
-    message: string,
-    fields: Record<string, unknown>,
-  ): void {
-    const entry = buildLogEntry(
-      'truevine-voice-observability',
-      level,
-      message,
-      generateCorrelationId(),
-      fields,
-    );
-    const line = `${serializeLogEntry(entry)}\n`;
-    if (level === 'error') process.stderr.write(line);
-    else process.stdout.write(line);
+    this.logger = logger ?? consoleStructuredLogger;
   }
 
   /** Get enabled destinations that match the severity. */
@@ -127,42 +114,31 @@ export class NotificationService implements AlertNotifier {
 
     // Fire all deliveries in parallel, collect results
     const results = await Promise.allSettled(
-      destinations.map((dest) => this.deliverToDestination(dest, payload)),
+      destinations.map((dest) => this.deliverToDestination(dest, payload, evaluation)),
     );
 
-    // Log results without echoing destination URLs or provider error text.
-    for (const [index, result] of results.entries()) {
-      const destination = destinations[index];
-      if (!destination) continue;
+    // Log results
+    let index = 0;
+    for (const result of results) {
+      const dest = destinations[index];
+      index++;
+      if (!dest) continue;
       if (result.status === 'fulfilled') {
         const delivery = result.value;
         if (delivery.success) {
-          this.log('log', `Alert notification delivered to ${destination.name}`, {
-            event: 'alert_notification',
-            outcome: 'delivered',
-            severity: evaluation.severity,
-            latencyMs: delivery.latencyMs,
-          });
+          this.logger.log(
+            `Alert notification delivered to ${dest.name} (${delivery.latencyMs}ms)`,
+          );
         } else {
-          this.log(
-            'error',
-            `Alert notification failed to ${destination.name} after ${delivery.attempts} attempts`,
-            {
-              event: 'alert_notification',
-              outcome: 'delivery_failed',
-              severity: evaluation.severity,
-              reason: 'delivery_failed',
-              latencyMs: delivery.latencyMs,
-            },
+          this.logger.error(
+            `Alert notification failed to ${dest.name} after ${delivery.attempts} attempts: ${delivery.error}`,
           );
         }
       } else {
-        this.log('error', `Alert notification threw for ${destination.name}`, {
-          event: 'alert_notification',
-          outcome: 'delivery_threw',
-          severity: evaluation.severity,
-          reason: result.reason instanceof Error ? result.reason.name : 'unknown_error',
-        });
+        const reason = result.reason;
+        this.logger.error(
+          `Alert notification threw for ${dest.name}: ${reason instanceof Error ? reason.message : String(reason)}`,
+        );
       }
     }
   }
@@ -183,8 +159,6 @@ export class NotificationService implements AlertNotifier {
       consecutiveBreaches: evaluation.consecutiveBreaches,
       suppressed: evaluation.suppressed,
       reason: evaluation.reason,
-      previousSeverity: evaluation.previousSeverity,
-      resolutionInfo: evaluation.resolutionInfo,
     };
     // Redact any sensitive fields that might have leaked into the evaluation
     return redactRecord(rawPayload);
@@ -194,6 +168,7 @@ export class NotificationService implements AlertNotifier {
   private async deliverToDestination(
     destination: NotificationDestination,
     payload: Record<string, unknown>,
+    _evaluation: AlertEvaluation,
   ): Promise<DeliveryResult> {
     const startTime = Date.now();
 
@@ -364,36 +339,8 @@ export function createNotificationServiceFromEnv(): NotificationService {
     });
   }
 
-  // Deduplicate destinations by URL: same URL means same endpoint, so
-  // register only one destination per unique URL regardless of severity.
-  // Severity routing is handled by the destination's minSeverity field.
-  const seenUrls = new Set<string>();
-  const deduplicatedDestinations: NotificationDestination[] = [];
-  for (const dest of destinations) {
-    if (dest.channel === 'webhook') {
-      const url = (dest as WebhookDestination).url;
-      if (seenUrls.has(url)) {
-        // Merge severity: take the lowest minSeverity so nothing is lost
-        const existing = deduplicatedDestinations.find(
-          (d) => d.channel === 'webhook' && (d as WebhookDestination).url === url,
-        );
-        if (existing) {
-          const severityOrder: AlertSeverity[] = ['ok', 'warning', 'critical'];
-          const existingIdx = severityOrder.indexOf(existing.minSeverity);
-          const newIdx = severityOrder.indexOf(dest.minSeverity);
-          if (newIdx < existingIdx) {
-            (existing as { minSeverity: AlertSeverity }).minSeverity = dest.minSeverity;
-          }
-        }
-        continue;
-      }
-      seenUrls.add(url);
-    }
-    deduplicatedDestinations.push(dest);
-  }
-
   return new NotificationService({
-    destinations: deduplicatedDestinations,
+    destinations,
     defaultWebhookTimeoutMs: 10_000,
     defaultWebhookRetries: 3,
     defaultWebhookBackoffMs: 1_000,
@@ -428,8 +375,6 @@ export class StructuredLogNotifierWithDelivery implements AlertNotifier {
         consecutiveBreaches: evaluation.consecutiveBreaches,
         suppressed: evaluation.suppressed,
         reason: evaluation.reason,
-        previousSeverity: evaluation.previousSeverity,
-        resolutionInfo: evaluation.resolutionInfo,
         correlationId,
       },
     );

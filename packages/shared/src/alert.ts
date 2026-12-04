@@ -19,7 +19,7 @@ import type {
   MetricStatus,
 } from './metrics.js';
 
-export type { AlertRule, AlertEvaluation } from './metrics.js';
+export type { AlertRule, AlertEvaluation, AlertSeverity } from './metrics.js';
 
 /**
  * Tracks the running state of a single alert rule across evaluations.
