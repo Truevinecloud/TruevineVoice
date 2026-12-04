@@ -920,7 +920,7 @@ export class PrismaContactStore implements ContactStore {
     suppressionReason: string | null;
     createdAt: Date;
     updatedAt: Date;
-    groupLinks: readonly { group: { organizationId: string; id: string; name: string; normalizedName: string } }[];
+    groupLinks: readonly { group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date } }[];
   }): ContactRecord {
     return {
       organizationId: row.organizationId,
@@ -938,6 +938,7 @@ export class PrismaContactStore implements ContactStore {
         id: gl.group.id,
         name: gl.group.name,
         normalizedName: gl.group.normalizedName,
+        createdAt: gl.group.createdAt,
       })),
     };
   }
@@ -957,7 +958,7 @@ export class PrismaContactStore implements ContactStore {
       },
       include: {
         groupLinks: {
-          include: { group: true },
+          include: { group: { select: { organizationId: true, id: true, name: true, normalizedName: true, createdAt: true } } },
         },
       },
       orderBy: { id: 'asc' },

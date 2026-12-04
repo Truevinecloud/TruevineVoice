@@ -168,7 +168,7 @@ describe('CampaignActivationService', () => {
 
   it('blocks activation of a non-draft campaign', async () => {
     const store = storeFactory();
-    store.activation = { ...FULL_ACTIVATION, status: 'ACTIVE' };
+    store.activation = { ...FULL_ACTIVATION, status: 'ENQUEUED' };
     const { service } = serviceFactory({ store });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('Only an unstopped draft');

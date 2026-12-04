@@ -160,7 +160,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
         if (!beforeRow) return undefined;
 
         const data: Prisma.CampaignExecutionUpdateInput = {
-          ...(Object.hasOwn(changes, 'status') ? { status: changes.status } : {}),
+          ...(Object.hasOwn(changes, 'status') && changes.status ? { status: changes.status } : {}),
           ...(Object.hasOwn(changes, 'scheduledAt') ? { scheduledAt: changes.scheduledAt } : {}),
           ...(Object.hasOwn(changes, 'dispatchEpoch') ? { dispatchEpoch: changes.dispatchEpoch } : {}),
           ...(Object.hasOwn(changes, 'perAttemptMinor') ? { perAttemptMinor: changes.perAttemptMinor } : {}),
