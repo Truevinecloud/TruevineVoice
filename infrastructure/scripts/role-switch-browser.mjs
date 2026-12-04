@@ -265,12 +265,12 @@ async function run() {
       }
 
       // Test session revocation across roles
-      for (const { role, sessionId } of roleMatrix) {
+      for (const { role, sessionId, allowed } of roleMatrix) {
         // Test revoked session in a separate context
         const revokedSession = `${role}-revoked`;
         const { page: revokedPage, context: revokedContext } = await openPage(desktop, {}, 'campaigns', revokedSession);
         try {
-          const response = await revokedContext.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
+          const response = await revokedContext.request.get(`http://127.0.0.1:${api.address().port}${allowed[0]}`);
           assert.equal(response.status(), 401, `Revoked session for ${role} should be denied`);
         } finally {
           await revokedContext.close();
@@ -279,7 +279,7 @@ async function run() {
         // Original session should still work in a fresh context
         const { page, context } = await openPage(desktop, {}, 'campaigns', sessionId);
         try {
-          const originalResponse = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
+          const originalResponse = await context.request.get(`http://127.0.0.1:${api.address().port}${allowed[0]}`);
           assert.equal(originalResponse.status(), 200, `Original session for ${role} should still work`);
         } finally {
           await context.close();
