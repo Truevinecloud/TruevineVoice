@@ -48,6 +48,7 @@ describe('RBAC-012 cross-tenant release blocker', () => {
   const csrf = 'tenant-isolation-synthetic-csrf';
   type Method = 'get' | 'post' | 'patch' | 'delete';
   function http(user: string | null, method: Method, path: string, body?: unknown) {
+    console.log('HTTP DIAG:', method.toUpperCase(), path);
     const req = request(app.getHttpServer())[method](path);
     if (user)
       req
@@ -857,12 +858,11 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       expect((await http(ub, 'get', orgAForeign + path)).status).toBe(403);
     }
     for (const path of ['', '/calls']) {
-      console.log('TEST DIAG: path =', JSON.stringify(path));
       const diag = await db.campaign.findUnique({ where: { organizationId_id: { organizationId: a, id: ca } } });
-      expect((await http(ua, 'get', root(a) + '/campaigns/' + ca + path)).status).toBe(200);
-      expect((await http(ua, 'get', root(a) + '/campaigns/' + cb + path)).status).toBe(404);
-      expect((await http(ub, 'get', root(b) + '/campaigns/' + cb + path)).status).toBe(200);
-      expect((await http(ub, 'get', root(b) + '/campaigns/' + ca + path)).status).toBe(404);
+      expect((await http(ua, 'get', orgAForeign + '/campaigns/' + ca + path)).status).toBe(200);
+      expect((await http(ua, 'get', orgAForeign + '/campaigns/' + cb + path)).status).toBe(404);
+      expect((await http(ub, 'get', orgBForeign + '/campaigns/' + cb + path)).status).toBe(200);
+      expect((await http(ub, 'get', orgBForeign + '/campaigns/' + ca + path)).status).toBe(404);
     }
     const exportA = await http(ua, 'get', root(a) + '/calls.csv');
     expect(exportA.status).toBe(200);
