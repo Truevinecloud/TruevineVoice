@@ -10,8 +10,6 @@
  * accidentally build an unscoped query (AGENTS.md 5).
  */
 
-import type { PrismaClient } from '@truevine/database';
-
 /** An activation attempt record as the application sees it. */
 export interface CampaignActivationAttempt {
   readonly organizationId: string;

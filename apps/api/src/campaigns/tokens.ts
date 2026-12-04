@@ -15,3 +15,6 @@ export const CAMPAIGN_ACTIVATION_STORE = Symbol('CAMPAIGN_ACTIVATION_STORE');
 
 /** BullMQ queue client for campaign execution jobs. */
 export const CAMPAIGN_EXECUTION_QUEUE_CLIENT = Symbol('CAMPAIGN_EXECUTION_QUEUE_CLIENT');
+
+/** Campaign settlement processor for wallet settlement. */
+export const CAMPAIGN_SETTLEMENT = Symbol('CAMPAIGN_SETTLEMENT');

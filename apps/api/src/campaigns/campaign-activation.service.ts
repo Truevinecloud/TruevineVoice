@@ -12,7 +12,6 @@ import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { Queue } from 'bullmq';
 import type { PrismaClient } from '@truevine/database';
 
-import { CAMPAIGN_EXECUTION_QUEUE } from '@truevine/queue';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';

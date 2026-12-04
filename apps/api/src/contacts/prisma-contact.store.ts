@@ -908,6 +908,40 @@ export class PrismaContactStore implements ContactStore {
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
   }
 
+  private toRecord(row: {
+    organizationId: string;
+    id: string;
+    phoneE164: string | null;
+    destination: string | null;
+    name: string | null;
+    email: string | null;
+    voiceConsentAt: Date | null;
+    suppressedAt: Date | null;
+    suppressionReason: string | null;
+    createdAt: Date;
+    updatedAt: Date;
+    groupLinks: readonly { group: { organizationId: string; id: string; name: string; normalizedName: string } }[];
+  }): ContactRecord {
+    return {
+      organizationId: row.organizationId,
+      id: row.id,
+      phoneE164: row.phoneE164 ?? row.destination ?? '',
+      name: row.name,
+      email: row.email,
+      voiceConsentAt: row.voiceConsentAt,
+      suppressedAt: row.suppressedAt,
+      suppressionReason: row.suppressionReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      groups: row.groupLinks.map((gl) => ({
+        organizationId: gl.group.organizationId,
+        id: gl.group.id,
+        name: gl.group.name,
+        normalizedName: gl.group.normalizedName,
+      })),
+    };
+  }
+
   async listEligibleForCampaign(i: {
     organizationId: string;
     groupIds: readonly string[];
@@ -919,6 +953,11 @@ export class PrismaContactStore implements ContactStore {
         suppressedAt: null,
         groupLinks: {
           some: { organizationId: i.organizationId, groupId: { in: [...i.groupIds] } },
+        },
+      },
+      include: {
+        groupLinks: {
+          include: { group: true },
         },
       },
       orderBy: { id: 'asc' },

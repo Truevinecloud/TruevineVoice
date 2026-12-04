@@ -19,12 +19,26 @@ type ActivationDatabase = ActivationClient & {
   $transaction<T>(work: (tx: ActivationClient) => Promise<T>): Promise<T>;
 };
 
-function toRecord(row: Prisma.CampaignExecutionGetPayload<{}>): CampaignActivationAttempt {
+type CampaignExecutionRow = {
+  organizationId: string;
+  id: string;
+  campaignId: string;
+  status: string;
+  scheduledAt: Date | null;
+  dispatchEpoch: number;
+  perAttemptMinor: bigint;
+  policyVersion: string;
+  actorUserId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function toRecord(row: CampaignExecutionRow): CampaignActivationAttempt {
   return {
     organizationId: row.organizationId,
     id: row.id,
     campaignId: row.campaignId,
-    status: row.status,
+    status: row.status as CampaignActivationAttempt['status'],
     scheduledAt: row.scheduledAt,
     dispatchEpoch: row.dispatchEpoch,
     perAttemptMinor: row.perAttemptMinor,
@@ -59,6 +73,19 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             perAttemptMinor: attempt.perAttemptMinor,
             policyVersion: attempt.policyVersion,
             actorUserId: attempt.actorUserId,
+          },
+          select: {
+            organizationId: true,
+            id: true,
+            campaignId: true,
+            status: true,
+            scheduledAt: true,
+            dispatchEpoch: true,
+            perAttemptMinor: true,
+            policyVersion: true,
+            actorUserId: true,
+            createdAt: true,
+            updatedAt: true,
           },
         });
         await writeMutationAudit(tx, {
@@ -103,6 +130,19 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
   ): Promise<CampaignActivationAttempt | undefined> {
     const row = await this.prisma.campaignExecution.findUnique({
       where: { organizationId_campaignId: { organizationId, campaignId } },
+      select: {
+        organizationId: true,
+        id: true,
+        campaignId: true,
+        status: true,
+        scheduledAt: true,
+        dispatchEpoch: true,
+        perAttemptMinor: true,
+        policyVersion: true,
+        actorUserId: true,
+        createdAt: true,
+        updatedAt: true,
+      },
     });
     return row ? toRecord(row) : undefined;
   }
@@ -126,7 +166,6 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
           ...(Object.hasOwn(changes, 'perAttemptMinor') ? { perAttemptMinor: changes.perAttemptMinor } : {}),
           ...(Object.hasOwn(changes, 'policyVersion') ? { policyVersion: changes.policyVersion } : {}),
           ...(Object.hasOwn(changes, 'actorUserId') ? { actorUserId: changes.actorUserId } : {}),
-          updatedAt: new Date(),
         };
 
         await tx.campaignExecution.update({
@@ -136,6 +175,19 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
 
         const afterRow = await tx.campaignExecution.findUniqueOrThrow({
           where: { organizationId_campaignId: { organizationId, campaignId } },
+          select: {
+            organizationId: true,
+            id: true,
+            campaignId: true,
+            status: true,
+            scheduledAt: true,
+            dispatchEpoch: true,
+            perAttemptMinor: true,
+            policyVersion: true,
+            actorUserId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
         });
         return toRecord(afterRow);
       })

@@ -78,11 +78,12 @@ function baseCampaign() {
   };
 }
 
-function storeFactory(): CampaignActivationStore & { calls: string[] } {
+function storeFactory(): CampaignActivationStore & { calls: string[]; activation: CampaignActivationAttempt | undefined } {
   const calls: string[] = [];
   let activation: CampaignActivationAttempt | undefined;
   return {
     calls,
+    activation,
     findActivation: vi.fn(async (organizationId: string, campaignId: string) => {
       calls.push(`findActivation:${organizationId}:${campaignId}`);
       return activation;
@@ -98,7 +99,7 @@ function storeFactory(): CampaignActivationStore & { calls: string[] } {
       activation = { ...activation, ...changes, updatedAt: new Date() };
       return activation;
     }),
-  } as unknown as CampaignActivationStore & { calls: string[] };
+  } as CampaignActivationStore & { calls: string[]; activation: CampaignActivationAttempt | undefined };
 }
 
 function serviceFactory(overrides: {
@@ -158,7 +159,7 @@ describe('CampaignActivationService', () => {
     const { service, store, queueAdd } = serviceFactory();
     // Pre-create an activation
     store.calls = [];
-    (store as any).activation = FULL_ACTIVATION;
+    store.activation = FULL_ACTIVATION;
     
     const result = await service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' });
     expect(result.activation.id).toBe(FULL_ACTIVATION.id);
@@ -167,7 +168,7 @@ describe('CampaignActivationService', () => {
 
   it('blocks activation of a non-draft campaign', async () => {
     const store = storeFactory();
-    (store as any).activation = { ...FULL_ACTIVATION, status: 'ACTIVE' };
+    store.activation = { ...FULL_ACTIVATION, status: 'ACTIVE' };
     const { service } = serviceFactory({ store });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('Only an unstopped draft');

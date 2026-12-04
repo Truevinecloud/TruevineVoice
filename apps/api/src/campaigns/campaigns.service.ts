@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
-import { summarizeCampaignPricing, type CampaignPricing } from '@truevine/pricing';
+import { type CampaignPricing } from '@truevine/pricing';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
 import { PRICING_RESOLVER } from '../tokens.js';
@@ -67,7 +67,7 @@ export interface CampaignPreflightView {
   readonly checkedAt: string;
   readonly selectedGroupCount: number;
   readonly eligibleContactCount: number;
-  readonly activation: { readonly status: 'unavailable' };
+  readonly activation: { readonly status: 'ready' | 'unavailable' };
   readonly pricing: CampaignPricing;
   readonly issues: readonly CampaignPreflightIssue[];
 }
