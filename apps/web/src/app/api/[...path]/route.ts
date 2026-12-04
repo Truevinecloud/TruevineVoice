@@ -101,6 +101,7 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/contact-imports\/[^/]+$/ },
 
   // Tenant-scoped campaign reports. The API enforces reporting:read.
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/reports\/campaign-status$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/campaigns\/[^/]+$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/campaigns\/[^/]+\/calls$/ },
 

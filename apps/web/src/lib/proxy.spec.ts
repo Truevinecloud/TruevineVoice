@@ -44,6 +44,7 @@ describe('proxy allowlist', () => {
       'PATCH /organizations/abc/campaigns/campaign-id',
       'DELETE /organizations/abc/campaigns/campaign-id',
       'POST /organizations/abc/campaigns/campaign-id/preflight',
+      'GET /organizations/abc/reports/campaign-status',
       'GET /organizations/abc/analytics/campaigns/campaign-id',
       'GET /organizations/abc/analytics/campaigns/campaign-id/calls',
       'POST /organizations/abc/contacts',
@@ -100,6 +101,10 @@ describe('proxy allowlist', () => {
       'DELETE /organizations/abc/analytics/campaigns/campaign-id/calls',
       'GET /organizations/abc/analytics/campaigns/campaign-id/calls/extra',
       'GET /organizations/abc/analytics/campaigns',
+      // Campaign status report stays read-only and tenant-scoped.
+      'POST /organizations/abc/reports/campaign-status',
+      'DELETE /organizations/abc/reports/campaign-status',
+      'GET /organizations/abc/reports/campaign-status/extra',
       // Contact routing stays exact and method-qualified.
       'DELETE /organizations/abc/contacts/def/voice-consent',
       'DELETE /organizations/abc/contacts/def/extra',
