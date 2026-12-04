@@ -52,10 +52,13 @@ export class PlatformAdminController {
       readonly userId?: unknown;
       readonly role?: unknown;
       readonly reason?: { readonly reasonCode?: unknown; readonly justification?: unknown };
+      readonly reasonCode?: unknown;
+      readonly justification?: unknown;
     },
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.admin.grantRole(principal.userId, body.userId, body.role, body.reason);
+    const reason = body.reason ?? { reasonCode: body.reasonCode, justification: body.justification };
+    return this.admin.grantRole(principal.userId, body.userId, body.role, reason);
   }
 
   @Post('roles/:userId/revoke')
@@ -64,9 +67,15 @@ export class PlatformAdminController {
   @RequirePlatformPermission('platform:admin:manage')
   revokeRole(
     @Param('userId') userId: string,
-    @Body() body: { readonly reason?: { readonly reasonCode?: unknown; readonly justification?: unknown } },
+    @Body()
+    body: {
+      readonly reason?: { readonly reasonCode?: unknown; readonly justification?: unknown };
+      readonly reasonCode?: unknown;
+      readonly justification?: unknown;
+    },
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.admin.revokeRole(principal.userId, userId, body.reason);
+    const reason = body.reason ?? { reasonCode: body.reasonCode, justification: body.justification };
+    return this.admin.revokeRole(principal.userId, userId, reason);
   }
 }

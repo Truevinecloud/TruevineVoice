@@ -190,7 +190,11 @@ export default function PlatformAdminPage() {
       try {
         await api('/platform/admin/roles', {
           method: 'POST',
-          body: JSON.stringify({ userId: preview.userId, role: preview.role, reasonCode: preview.reasonCode, justification: preview.justification }),
+          body: JSON.stringify({
+            userId: preview.userId,
+            role: preview.role,
+            reason: { reasonCode: preview.reasonCode, justification: preview.justification },
+          }),
         });
         setMessage(`Granted ${preview.role} to ${preview.email}.`);
         setSelectedUser(null);
@@ -231,9 +235,9 @@ export default function PlatformAdminPage() {
     setRevokePreview(null);
     void (async () => {
       try {
-        await api(`/platform/admin/roles/${preview.userId}/revoke`, {
+        await api(`/platform/admin/roles/${encodeURIComponent(preview.userId)}/revoke`, {
           method: 'POST',
-          body: JSON.stringify({ reasonCode: preview.reasonCode, justification: preview.justification }),
+          body: JSON.stringify({ reason: { reasonCode: preview.reasonCode, justification: preview.justification } }),
         });
         setMessage(`Revoked platform role from ${preview.email}.`);
         setJustification('');
