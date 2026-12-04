@@ -21,7 +21,7 @@ async function bootstrap(): Promise<void> {
   const config = loadApiConfig();
 
   const app = await NestFactory.create(AppModule, { bodyParser: false });
-  app.use(express.json({ limit: '600kb', strict: false }));
+  app.use(express.json({ limit: '600kb' }));
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
   // Lets Nest run onApplicationShutdown hooks, so Prisma and Redis connections

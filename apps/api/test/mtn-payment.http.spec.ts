@@ -186,8 +186,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
       .post('/payments/mtn/callback')
       .type('json')
       .send(JSON.stringify(null));
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('invalid_payload');
+    expect(res.status).toBe(400);
   });
 
   it('rejects callback with missing externalId', async () => {
