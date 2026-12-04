@@ -183,7 +183,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
 
   it('rejects callback with invalid payload', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/payments/mtn/callback')
+      .post('/payments/mtn/callback')
       .type('json')
       .send(JSON.stringify(null));
     expect(res.status).toBe(200);
@@ -192,7 +192,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
 
   it('rejects callback with missing externalId', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/payments/mtn/callback')
+      .post('/payments/mtn/callback')
       .type('json')
       .send({ status: 'SUCCESSFUL' });
     expect(res.status).toBe(200);
@@ -201,7 +201,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
 
   it('returns unknown transaction for unknown reference', async () => {
     const res = await request(app.getHttpServer())
-      .post('/api/payments/mtn/callback')
+      .post('/payments/mtn/callback')
       .type('json')
       .send({ externalId: 'unknown-ext', status: 'SUCCESSFUL', amount: '10000', currency: 'UGX' });
     expect(res.status).toBe(200);
