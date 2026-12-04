@@ -266,15 +266,19 @@ async function run() {
 
       // Test session revocation across roles
       for (const { role, sessionId } of roleMatrix) {
-        const { page, context } = await openPage(desktop, {}, 'campaigns', role);
+        // Test revoked session in a separate context
+        const revokedSession = `${role}-revoked`;
+        const { page: revokedPage, context: revokedContext } = await openPage(desktop, {}, 'campaigns', revokedSession);
         try {
-          // Create a second session for the same user
-          const revokedSession = `${role}-revoked`;
-          await context.addCookies([{ name: 'tv_session', value: revokedSession, url: portal, httpOnly: true }]);
-          const response = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
+          const response = await revokedContext.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
           assert.equal(response.status(), 401, `Revoked session for ${role} should be denied`);
-          await context.clearCookies();
-          // Original session should still work
+        } finally {
+          await revokedContext.close();
+        }
+
+        // Original session should still work in a fresh context
+        const { page, context } = await openPage(desktop, {}, 'campaigns', sessionId);
+        try {
           const originalResponse = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
           assert.equal(originalResponse.status(), 200, `Original session for ${role} should still work`);
         } finally {
