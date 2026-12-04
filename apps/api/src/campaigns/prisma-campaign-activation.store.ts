@@ -159,14 +159,13 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
         });
         if (!beforeRow) return undefined;
 
-        const data: Prisma.CampaignExecutionUpdateInput = {
-          ...(Object.hasOwn(changes, 'status') && changes.status ? { status: changes.status } : {}),
-          ...(Object.hasOwn(changes, 'scheduledAt') ? { scheduledAt: changes.scheduledAt } : {}),
-          ...(Object.hasOwn(changes, 'dispatchEpoch') ? { dispatchEpoch: changes.dispatchEpoch } : {}),
-          ...(Object.hasOwn(changes, 'perAttemptMinor') ? { perAttemptMinor: changes.perAttemptMinor } : {}),
-          ...(Object.hasOwn(changes, 'policyVersion') ? { policyVersion: changes.policyVersion } : {}),
-          ...(Object.hasOwn(changes, 'actorUserId') ? { actorUserId: changes.actorUserId } : {}),
-        };
+        const data: Prisma.CampaignExecutionUpdateInput = {} as Prisma.CampaignExecutionUpdateInput;
+        if (Object.hasOwn(changes, 'status') && changes.status) data.status = changes.status;
+        if (Object.hasOwn(changes, 'scheduledAt')) data.scheduledAt = changes.scheduledAt;
+        if (Object.hasOwn(changes, 'dispatchEpoch')) data.dispatchEpoch = changes.dispatchEpoch;
+        if (Object.hasOwn(changes, 'perAttemptMinor')) data.perAttemptMinor = changes.perAttemptMinor;
+        if (Object.hasOwn(changes, 'policyVersion')) data.policyVersion = changes.policyVersion;
+        if (Object.hasOwn(changes, 'actorUserId')) data.actorUserId = changes.actorUserId;
 
         await tx.campaignExecution.update({
           where: { organizationId_campaignId: { organizationId, campaignId } },
