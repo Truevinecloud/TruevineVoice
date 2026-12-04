@@ -4,7 +4,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { hashToken } from '@truevine/auth';
 import request from 'supertest';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
 import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
 import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
@@ -13,11 +13,27 @@ import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
 import { BillingService } from '../src/billing/billing.service.js';
 import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
 import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
+import { DATABASE_CLIENT } from '../src/tokens.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard } from '../src/auth/organization.guard.js';
 import { CsrfGuard } from '../src/auth/csrf.guard.js';
 import { AuthExceptionFilter } from '../src/auth/auth-exception.filter.js';
 import { BILLING_STORE } from '../src/billing/billing.store.js';
+
+const mockPrisma = {
+  paymentProviderEvent: {
+    upsert: vi.fn(),
+    findUnique: vi.fn(),
+  },
+  walletEntry: {
+    findUnique: vi.fn(() => null),
+    create: vi.fn(),
+  },
+  paymentIntent: {
+    findFirst: vi.fn(),
+  },
+  $transaction: vi.fn(async (work) => work(mockPrisma)),
+};
 import {
   AUTH_STORE,
   ORGANIZATION_STORE,
@@ -119,6 +135,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },
         { provide: AUDIT_STORE, useValue: new FakeAuditStore() },
         { provide: TERMS_VERSION, useValue: '2026-10-01' },
+        { provide: DATABASE_CLIENT, useValue: mockPrisma },
         { provide: APP_FILTER, useClass: AuthExceptionFilter },
       ],
     }).compile();
