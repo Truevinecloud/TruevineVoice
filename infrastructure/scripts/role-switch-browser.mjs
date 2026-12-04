@@ -12,14 +12,41 @@ assert.equal(
   'Run browser role-switch verification on a disposable GitHub runner.',
 );
 
-const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
-const portal = 'http://127.0.0.1:3000';
-const api = createServer((request, response) => {
-  const json = (status, value) => {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(value));
+  const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+  const portal = 'http://127.0.0.1:3000';
+  
+  // Permission matrix
+  const orgPermissions = {
+    OWNER: ['campaign:read', 'campaign:create', 'campaign:update', 'campaign:delete', 'report:read', 'analytics:read', 'analytics:export', 'wallet:read', 'billing:read', 'billing:write'],
+    ADMIN: ['campaign:read', 'campaign:create', 'campaign:update', 'report:read', 'analytics:read'],
+    CAMPAIGN_MANAGER: ['campaign:read', 'campaign:create', 'campaign:update', 'report:read'],
+    BILLING: ['report:read', 'wallet:read', 'billing:read', 'billing:write'],
+    VIEWER: ['report:read'],
   };
-  if (request.url === '/me') {
+  
+  const platformPermissions = {
+    PLATFORM_OWNER: ['platform:operations:read', 'platform:operations:write', 'platform:audit:read', 'platform:technical:read', 'platform:support:read'],
+    OPERATIONS_ADMIN: ['platform:operations:read', 'platform:operations:write'],
+    BILLING_ADMIN: ['platform:billing:read'],
+    TECHNICAL_ADMIN: ['platform:technical:read'],
+    SUPPORT_ADMIN: ['platform:support:read'],
+  };
+  
+  function hasOrgPermission(role, permission) {
+    return orgPermissions[role]?.includes(permission) ?? false;
+  }
+  
+  function hasPlatformPermission(role, permission) {
+    return platformPermissions[role]?.includes(permission) ?? false;
+  }
+  
+  const api = createServer((request, response) => {
+    const json = (status, value) => {
+      response.writeHead(status, { 'content-type': 'application/json' });
+      response.end(JSON.stringify(value));
+    };
+    
+    // Extract user from session
     const cookie = request.headers.cookie ?? '';
     const sessionMatch = cookie.match(/tv_session=([^;]+)/);
     const session = sessionMatch ? sessionMatch[1] : null;
@@ -37,34 +64,87 @@ const api = createServer((request, response) => {
     };
     const sessionId = session ? session.split('.')[0] : null;
     const user = sessionId ? users[sessionId] : null;
-    if (!user) return response.writeHead(401).end(JSON.stringify({ error: { code: 'unauthenticated' } }));
-    return json(200, user);
-  }
-  if (request.url === '/auth/terms') return json(200, { version: 'test', accepted: true });
-  if (request.url === '/auth/terms/accept') return json(204, {});
-  if (request.url === '/organizations/org-a/campaigns' && request.method === 'GET') return json(200, [{ id: 'campaign-1', name: 'Test Campaign', status: 'DRAFT', createdById: 'qa-owner', createdAt: new Date().toISOString() }]);
-  if (request.url === '/organizations/org-a/reports/campaign-status' && request.method === 'GET') return json(200, { total: 1, draft: 1, active: 0, completed: 0 });
-  if (request.url === '/organizations/org-a/analytics/summary' && request.method === 'GET') return json(200, { calls: 0, minutes: 0, cost: 0 });
-  if (request.url === '/organizations/org-a/analytics/calls.csv' && request.method === 'GET') {
-    response.writeHead(200, { 'content-type': 'text/csv' });
-    return response.end('date,calls,minutes\n2026-01-01,0,0\n');
-  }
-  if (request.url === '/organizations/org-a/wallet' && request.method === 'GET') return json(200, { currency: 'UGX', amountMinor: '0' });
-  if (request.url === '/organizations/org-a/billing' && request.method === 'GET') return json(200, { profile: { name: 'Test' }, topUps: [] });
-  if (request.url === '/platform/operations/organizations' && request.method === 'GET') return json(200, [{ id: 'org-a', slug: 'org-a', name: 'Org A', status: 'ACTIVE' }]);
-  if (request.url === '/platform/operations/campaigns' && request.method === 'GET') return json(200, [{ id: 'campaign-1', organizationId: 'org-a', name: 'Test', status: 'DRAFT' }]);
-  if (request.url === '/platform/operations/metrics' && request.method === 'GET') return json(200, { cpu: 10, memory: 50 });
-  if (request.url === '/platform/audit/organizations' && request.method === 'GET') return json(200, []);
-  if (request.url === '/platform/technical/audit' && request.method === 'GET') return json(200, []);
-  if (request.url === '/platform/support/organizations' && request.method === 'GET') return json(200, []);
-  if (request.url === '/platform/billing-admin/organizations' && request.method === 'GET') return json(200, []);
-  if (request.url === '/auth/terms') return json(200, { version: 'test', accepted: true });
-  return json(403, { error: { code: 'permission_denied' } });
-});
-function json(status, value) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(value));
-}
+    
+    if (request.url === '/me') {
+      if (!user) return json(401, { error: { code: 'unauthenticated' } });
+      return json(200, user);
+    }
+    
+    if (!user) return json(401, { error: { code: 'unauthenticated' } });
+    
+    const orgRole = user.memberships[0]?.role;
+    const platformRole = user.platformRole?.role;
+    
+    // Check organization-scoped routes
+    if (request.url === '/organizations/org-a/campaigns' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'campaign:read')) return json(200, [{ id: 'campaign-1', name: 'Test Campaign', status: 'DRAFT', createdById: 'qa-owner', createdAt: new Date().toISOString() }]);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/organizations/org-a/reports/campaign-status' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'report:read')) return json(200, { total: 1, draft: 1, active: 0, completed: 0 });
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/organizations/org-a/analytics/summary' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'analytics:read')) return json(200, { calls: 0, minutes: 0, cost: 0 });
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/organizations/org-a/analytics/calls.csv' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'analytics:export')) {
+        response.writeHead(200, { 'content-type': 'text/csv' });
+        return response.end('date,calls,minutes\n2026-01-01,0,0\n');
+      }
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/organizations/org-a/wallet' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'wallet:read')) return json(200, { currency: 'UGX', amountMinor: '0' });
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/organizations/org-a/billing' && request.method === 'GET') {
+      if (hasOrgPermission(orgRole, 'billing:read')) return json(200, { profile: { name: 'Test' }, topUps: [] });
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    
+    // Check platform-scoped routes
+    if (request.url === '/platform/operations/organizations' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:operations:read')) return json(200, [{ id: 'org-a', slug: 'org-a', name: 'Org A', status: 'ACTIVE' }]);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/operations/campaigns' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:operations:read')) return json(200, [{ id: 'campaign-1', organizationId: 'org-a', name: 'Test', status: 'DRAFT' }]);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/operations/metrics' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:operations:read')) return json(200, { cpu: 10, memory: 50 });
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/audit/organizations' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:audit:read')) return json(200, []);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/technical/audit' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:technical:read')) return json(200, []);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/support/organizations' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:support:read')) return json(200, []);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    if (request.url === '/platform/billing-admin/organizations' && request.method === 'GET') {
+      if (hasPlatformPermission(platformRole, 'platform:billing:read')) return json(200, []);
+      return json(403, { error: { code: 'permission_denied' } });
+    }
+    
+    // Auth endpoints
+    if (request.url === '/auth/terms') return json(200, { version: 'test', accepted: true });
+    if (request.url === '/auth/terms/accept') return json(204, {});
+    
+    // Cross-org access
+    if (request.url.startsWith('/organizations/org-b/') && user.memberships[0]?.organizationId !== 'org-b') {
+      return json(404, { error: { code: 'not_found' } });
+    }
+    
+    return json(403, { error: { code: 'permission_denied' } });
+  });
 
 api.listen(0, '127.0.0.1');
 await once(api, 'listening');
