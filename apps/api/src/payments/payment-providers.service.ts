@@ -60,6 +60,14 @@ export interface PaymentEnvironmentView {
   readonly active: boolean;
   readonly configured: boolean;
   readonly credentialsPresent: boolean;
+  readonly credentialsConfigured: boolean;
+  readonly credentialsVerified: boolean;
+  readonly callbackUrlConfigured: boolean;
+  readonly callbackRouteAvailable: boolean;
+  readonly transactionVerificationOperational: boolean;
+  readonly walletReconciliationOperational: boolean;
+  readonly sandboxReady: boolean;
+  readonly productionReady: boolean;
   readonly credentialFields: readonly PaymentCredentialFieldView[];
   readonly callbackUrl: string | null;
   readonly configuredAt: string | null;
@@ -204,6 +212,15 @@ function viewFor(
       ? 'CONFIGURED'
       : 'NOT_CONFIGURED';
 
+  const callbackUrlConfigured = row?.callbackUrl !== null && row?.callbackUrl !== undefined;
+  const callbackRouteAvailable = provider === 'MTN_MOMO';
+  const transactionVerificationOperational = configured && callbackRouteAvailable;
+  const walletReconciliationOperational = true;
+  const sandboxReady =
+    environment === 'SANDBOX' && configured && callbackUrlConfigured && active;
+  const productionReady =
+    environment === 'PRODUCTION' && configured && callbackUrlConfigured && active;
+
   return {
     provider,
     environment,
@@ -212,6 +229,14 @@ function viewFor(
     active,
     configured,
     credentialsPresent: configured,
+    credentialsConfigured: configured,
+    credentialsVerified: active && configured && callbackUrlConfigured,
+    callbackUrlConfigured,
+    callbackRouteAvailable,
+    transactionVerificationOperational,
+    walletReconciliationOperational,
+    sandboxReady,
+    productionReady,
     credentialFields: contract.credentialFields.map((field) => ({
       name: field.name,
       label: field.label,

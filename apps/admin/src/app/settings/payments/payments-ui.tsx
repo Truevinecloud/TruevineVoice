@@ -36,6 +36,14 @@ export type PaymentEnvironmentView = {
   active: boolean;
   configured: boolean;
   credentialsPresent: boolean;
+  credentialsConfigured: boolean;
+  credentialsVerified: boolean;
+  callbackUrlConfigured: boolean;
+  callbackRouteAvailable: boolean;
+  transactionVerificationOperational: boolean;
+  walletReconciliationOperational: boolean;
+  sandboxReady: boolean;
+  productionReady: boolean;
   credentialFields: CredentialFieldView[];
   callbackUrl: string | null;
   configuredAt: string | null;
@@ -334,8 +342,28 @@ export function EnvironmentPanel({
 
       <dl className="kv-grid payment-meta">
         <div className="kv">
-          <dt>Credentials</dt>
-          <dd>{environment.credentialsPresent ? 'Configured' : 'Not configured'}</dd>
+          <dt>Credentials configured</dt>
+          <dd>{environment.credentialsConfigured ? 'Yes' : 'No'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Credentials verified</dt>
+          <dd>{environment.credentialsVerified ? 'Yes' : 'No'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Callback URL configured</dt>
+          <dd>{environment.callbackUrlConfigured ? 'Yes' : 'No'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Callback route available</dt>
+          <dd>{environment.callbackRouteAvailable ? 'Yes' : 'No'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Transaction verification</dt>
+          <dd>{environment.transactionVerificationOperational ? 'Operational' : 'Not operational'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Wallet reconciliation</dt>
+          <dd>{environment.walletReconciliationOperational ? 'Operational' : 'Not operational'}</dd>
         </div>
         <div className="kv">
           <dt>Last updated</dt>
@@ -350,6 +378,21 @@ export function EnvironmentPanel({
           <dd>{environment.callbackUrl ?? 'Not set'}</dd>
         </div>
       </dl>
+
+      <div className="readiness-summary">
+        <h4>Payment readiness</h4>
+        <div className="readiness-item">
+          <span>{environment.environmentLabel} ready:</span>
+          <span className={environment.sandboxReady || environment.productionReady ? 'ready-yes' : 'ready-no'}>
+            {environment.sandboxReady || environment.productionReady ? 'Yes' : 'No'}
+          </span>
+        </div>
+        {!environment.sandboxReady && !environment.productionReady && (
+          <p className="readiness-hint">
+            Complete credential configuration, callback URL, and activation to enable payments.
+          </p>
+        )}
+      </div>
 
       {environment.active ? (
         <p className="footnote">

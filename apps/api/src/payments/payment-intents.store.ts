@@ -28,4 +28,9 @@ export interface PaymentIntentStore {
   createPending(input: CreatePaymentIntentInput): Promise<PaymentIntentRecord>;
   findById(organizationId: string, id: string): Promise<PaymentIntentRecord | null>;
   findByIdempotencyKey(organizationId: string, idempotencyKey: string): Promise<PaymentIntentRecord | null>;
+  findByIdempotencyKeyGlobal(idempotencyKey: string): Promise<PaymentIntentRecord | null>;
+  findByProviderReference(providerReference: string): Promise<PaymentIntentRecord | null>;
+  updateStatus(organizationId: string, id: string, status: PaymentIntentStatus): Promise<PaymentIntentRecord>;
+  updateProviderReference(organizationId: string, id: string, provider: string, environment: string, providerReference: string): Promise<PaymentIntentRecord>;
+  creditWallet(amountMinor: bigint, currency: string, reference: string, paymentIntentId: string, organizationId: string): Promise<PaymentIntentRecord>;
 }

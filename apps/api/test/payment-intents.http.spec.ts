@@ -27,7 +27,35 @@ import {
   aUser,
   aMembership,
 } from './fakes/auth.fakes.js';
+import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
+import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
+import { BillingService } from '../src/billing/billing.service.js';
+import { BILLING_STORE } from '../src/billing/billing.store.js';
+import { PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER } from '../src/payments/tokens.js';
 import { FakePaymentIntentStore } from './fakes/payment-intents.fakes.js';
+
+class FakeProviderStore {
+  configs: Record<string, unknown> = {};
+  async find(provider: string, environment: string) {
+    return this.configs[`${provider}:${environment}`] as unknown;
+  }
+}
+
+class FakeCipher {
+  available = true;
+  decrypt(provider: string, environment: string, ciphertext: string) {
+    return JSON.parse(ciphertext) as Record<string, string>;
+  }
+}
+
+class FakeBillingStore {
+  async balance(_organizationId: string) { return 0n; }
+  async transactions(_organizationId: string, _cursor?: string) { return []; }
+  async profile(_organizationId: string) { return null; }
+  async saveProfile(_organizationId: string, profile: Record<string, unknown>, _actorUserId: string) { return profile; }
+  async topUps(_organizationId: string) { return []; }
+  async requestTopUp(input: Record<string, unknown>) { return { id: 'tu-1', organizationId: input.organizationId as string, amountMinor: input.amountMinor as bigint, status: 'PENDING', createdAt: new Date() }; }
+}
 
 describe('Payment intents HTTP', () => {
   let app: INestApplication;
@@ -57,10 +85,16 @@ describe('Payment intents HTTP', () => {
       controllers: [PaymentIntentsController],
       providers: [
         PaymentIntentsService,
+        MtnPaymentInitiationService,
+        MtnMomoClient,
+        BillingService,
         SessionGuard,
         OrganizationGuard,
         CsrfGuard,
         { provide: PAYMENT_INTENT_STORE, useValue: store },
+        { provide: PAYMENT_PROVIDER_STORE, useValue: new FakeProviderStore() },
+        { provide: PAYMENT_CREDENTIAL_CIPHER, useValue: new FakeCipher() },
+        { provide: BILLING_STORE, useValue: new FakeBillingStore() },
         { provide: AUTH_STORE, useValue: auth },
         { provide: ORGANIZATION_STORE, useValue: organizations },
         { provide: PLATFORM_ROLE_STORE, useValue: new FakePlatformRoleStore() },

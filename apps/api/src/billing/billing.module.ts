@@ -9,5 +9,6 @@ import { PrismaBillingStore } from './prisma-billing.store.js';
   imports: [AuthModule, InfrastructureModule],
   controllers: [BillingController],
   providers: [BillingService, { provide: BILLING_STORE, useClass: PrismaBillingStore }],
+  exports: [BillingService],
 })
 export class BillingModule {}
