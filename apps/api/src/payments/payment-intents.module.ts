@@ -7,7 +7,6 @@ import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import { PrismaPaymentIntentStore } from './prisma-payment-intents.store.js';
 import { BillingModule } from '../billing/billing.module.js';
 import { PaymentProvidersModule } from './payment-providers.module.js';
-import { MtnMomoClient } from './mtn-momo.client.js';
 import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js';
 import { MtnCallbackProcessor } from './mtn-callback-processor.js';
 import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';

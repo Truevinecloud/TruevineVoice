@@ -10,6 +10,7 @@ import { BillingService } from '../src/billing/billing.service.js';
 import { BILLING_STORE } from '../src/billing/billing.store.js';
 import { CampaignsController } from '../src/campaigns/campaigns.controller.js';
 import { CampaignsService } from '../src/campaigns/campaigns.service.js';
+import { CampaignActivationService } from '../src/campaigns/campaign-activation.service.js';
 import { SessionGuard } from '../src/auth/session.guard.js';
 import { OrganizationGuard } from '../src/auth/organization.guard.js';
 import { CsrfGuard } from '../src/auth/csrf.guard.js';
@@ -75,6 +76,7 @@ describe('RBAC-004 authenticated billing HTTP journey', () => {
           provide: CampaignsService,
           useValue: { update: campaignUpdate, statusReport: campaignStatusReport },
         },
+        { provide: CampaignActivationService, useValue: { activate: vi.fn(), schedule: vi.fn() } },
         { provide: APP_FILTER, useClass: AuthExceptionFilter },
       ],
     }).compile();

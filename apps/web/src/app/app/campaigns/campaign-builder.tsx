@@ -24,6 +24,23 @@ export interface CampaignAudioAsset {
   readonly durationMs?: number | null;
 }
 
+type PriceInfo =
+  | {
+      readonly status: 'estimated';
+      readonly currency: string;
+      readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
+      readonly totalMinor: string;
+      readonly shortfallMinor: string;
+      readonly spendingCapMinor: string;
+      readonly exceedsSpendingCap: boolean;
+    }
+  | { readonly status: 'unavailable' };
+
+type WalletInfo = {
+  readonly currency: string;
+  readonly amountMinor: string;
+} | null;
+
 const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
 
 /**
@@ -68,9 +85,17 @@ export function CampaignBuilder({
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [refreshingResources, setRefreshingResources] = useState(false);
+  const [priceInfo, setPriceInfo] = useState<PriceInfo | null>(null);
+  const [walletInfo, setWalletInfo] = useState<WalletInfo>(null);
+  const [pricingBusy, setPricingBusy] = useState(false);
+
+  /** Clear any stale estimate the moment a pricing-relevant input changes. */
+  const clearPrice = () => setPriceInfo(null);
   const wizard = useRef<HTMLElement>(null);
   const heading = useRef<HTMLParagraphElement>(null);
   const shouldFocusStep = useRef(false);
+  const pricingRequestId = useRef(0);
+  const priorOrganizationId = useRef(organizationId);
   const organizationQuery = encodeURIComponent(organizationId);
   const audioLibraryHref = `/app/audio?organization=${organizationQuery}`;
   const contactsHref = `/app/contacts?organization=${organizationQuery}`;
@@ -83,6 +108,35 @@ export function CampaignBuilder({
     wizard.current?.scrollIntoView?.({ block: 'start' });
     heading.current?.focus({ preventScroll: true });
   }, [step]);
+
+  // Wallet balance is only needed once a campaign exists to price; do not fetch
+  // it on an empty mount (the "no requests without a campaign" test).
+  useEffect(() => {
+    if (!campaign) return;
+    let active = true;
+    void (async () => {
+      try {
+        const wallet = await request<{ readonly currency: string; readonly amountMinor: string }>(
+          `/organizations/${organizationQuery}/wallet`,
+        );
+        if (active) setWalletInfo(wallet);
+      } catch {
+        if (active) setWalletInfo(null);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [organizationQuery, campaign]);
+
+  // A different organization means a different tariff, wallet and spending cap:
+  // never let an estimate computed for one organization surface under another.
+  useEffect(() => {
+    if (priorOrganizationId.current !== organizationId) {
+      priorOrganizationId.current = organizationId;
+      setPriceInfo(null);
+    }
+  }, [organizationId]);
 
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
@@ -118,6 +172,47 @@ export function CampaignBuilder({
       return false;
     }
     return true;
+  }
+
+  async function calculatePricing(): Promise<void> {
+    if (!name.trim() || audienceGroupIds.length === 0 || !audioAssetId) {
+      setError('Complete details, audience, and audio before estimating cost.');
+      goToStep(0);
+      return;
+    }
+    const requestId = ++pricingRequestId.current;
+    setPricingBusy(true);
+    setError('');
+    try {
+      // Save the draft first so preflight can run against a persisted campaign.
+      const body = {
+        name: name.trim(),
+        audioAssetId: audioAssetId || null,
+        audienceGroupIds,
+        ...(!campaign || scheduledAt !== initialSchedule
+          ? { scheduledAt: isoFromLocalDateTime(scheduledAt) }
+          : {}),
+        retryMaxAttempts,
+        retryDelayMinutes,
+      };
+      const saved = await request<Campaign>(
+        campaign ? `${base}/${encodeURIComponent(campaign.id)}` : base,
+        { method: campaign ? 'PATCH' : 'POST', body },
+      );
+      if (requestId !== pricingRequestId.current) return;
+      const result = await request<PriceInfo>(`${base}/${encodeURIComponent(saved.id)}/preflight`, {
+        method: 'POST',
+        body: {},
+      });
+      if (requestId !== pricingRequestId.current) return;
+      setPriceInfo(result);
+    } catch (cause) {
+      if (requestId !== pricingRequestId.current) return;
+      setPriceInfo({ status: 'unavailable' });
+      setError(messageFor(cause));
+    } finally {
+      if (requestId === pricingRequestId.current) setPricingBusy(false);
+    }
   }
 
   async function refreshResources(): Promise<void> {
@@ -219,7 +314,10 @@ export function CampaignBuilder({
                 required
                 maxLength={200}
                 value={name}
-                onChange={(event) => setName(event.target.value)}
+                onChange={(event) => {
+                  setName(event.target.value);
+                  clearPrice();
+                }}
                 placeholder="For example, October member follow-up"
                 aria-describedby="campaign-name-hint"
                 disabled={busy}
@@ -248,7 +346,10 @@ export function CampaignBuilder({
               <select
                 id="campaign-audio"
                 value={audioAssetId}
-                onChange={(event) => setAudioAssetId(event.target.value)}
+                onChange={(event) => {
+                  setAudioAssetId(event.target.value);
+                  clearPrice();
+                }}
                 aria-describedby="campaign-audio-hint"
                 disabled={busy}
               >
@@ -331,13 +432,14 @@ export function CampaignBuilder({
                       type="checkbox"
                       checked={audienceGroupIds.includes(group.id)}
                       disabled={busy}
-                      onChange={(event) =>
+                      onChange={(event) => {
                         setAudienceGroupIds((ids) =>
                           event.target.checked
                             ? [...ids, group.id]
                             : ids.filter((id) => id !== group.id),
-                        )
-                      }
+                        );
+                        clearPrice();
+                      }}
                     />
                     <span>{group.name}</span>
                     {group.memberCount !== undefined && <small>{group.memberCount} contacts</small>}
@@ -368,7 +470,10 @@ export function CampaignBuilder({
                 value={scheduledAt}
                 min={minimumScheduleValue()}
                 max={maximumScheduleValue()}
-                onChange={(event) => setScheduledAt(event.target.value)}
+                onChange={(event) => {
+                  setScheduledAt(event.target.value);
+                  clearPrice();
+                }}
                 aria-describedby="campaign-scheduled-hint"
                 disabled={busy}
               />
@@ -385,7 +490,10 @@ export function CampaignBuilder({
                 min={1}
                 max={5}
                 value={retryMaxAttempts}
-                onChange={(event) => setRetryMaxAttempts(Number(event.target.value))}
+                onChange={(event) => {
+                  setRetryMaxAttempts(Number(event.target.value));
+                  clearPrice();
+                }}
                 aria-describedby="campaign-retry-attempts-hint"
                 disabled={busy}
               />
@@ -402,7 +510,10 @@ export function CampaignBuilder({
                   min={5}
                   max={1440}
                   value={retryDelayMinutes}
-                  onChange={(event) => setRetryDelayMinutes(Number(event.target.value))}
+                  onChange={(event) => {
+                    setRetryDelayMinutes(Number(event.target.value));
+                    clearPrice();
+                  }}
                   aria-describedby="campaign-retry-delay-hint"
                   disabled={busy}
                 />
@@ -465,7 +576,62 @@ export function CampaignBuilder({
                 {retryDelayMinutes} minute delay
               </dd>
             </div>
+            <div>
+              <dt>Wallet balance</dt>
+              <dd>
+                {walletInfo === null
+                  ? '—'
+                  : `${walletInfo.currency} ${walletInfo.amountMinor} minor units`}
+              </dd>
+            </div>
+            <div>
+              <dt>Estimated cost</dt>
+              <dd>
+                {priceInfo?.status === 'estimated' ? (
+                  <>
+                    {priceInfo.charges.map((charge, i) => (
+                      <div key={i}>
+                        {charge.label}: {charge.amountMinor} {priceInfo.currency} minor units
+                      </div>
+                    ))}
+                    <strong>
+                      Total: {priceInfo.totalMinor} {priceInfo.currency} minor units
+                    </strong>
+                    {priceInfo.shortfallMinor !== '0' && (
+                      <span>
+                        {' '}
+                        · Shortfall: {priceInfo.shortfallMinor} {priceInfo.currency} minor units
+                      </span>
+                    )}
+                    {priceInfo.exceedsSpendingCap && (
+                      <span
+                        className="campaign-builder__hint"
+                        style={{ color: 'var(--danger-color, #c00)' }}
+                      >
+                        Exceeds spending cap
+                      </span>
+                    )}
+                  </>
+                ) : priceInfo?.status === 'unavailable' ? (
+                  <span>Pricing unavailable — no approved tariff for this organization.</span>
+                ) : (
+                  <button type="button" disabled={pricingBusy} onClick={calculatePricing}>
+                    {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
+                  </button>
+                )}
+              </dd>
+            </div>
           </dl>
+
+          {priceInfo?.status === 'estimated' && priceInfo.exceedsSpendingCap && (
+            <p
+              className="campaign-builder__safety-note"
+              style={{ color: 'var(--danger-color, #c00)' }}
+            >
+              The estimated cost exceeds the organization spending cap. Activation will be blocked
+              until the cap is raised or the campaign is reduced in scope.
+            </p>
+          )}
 
           <p className="campaign-builder__safety-note">
             Saving never places a call, snapshots recipients, or starts a provider. Preflight is a
@@ -494,6 +660,16 @@ export function CampaignBuilder({
               onClick={() => void refreshResources()}
             >
               {refreshingResources ? 'Refreshing…' : 'Refresh choices'}
+            </button>
+          )}
+          {step === steps.length - 1 && priceInfo?.status !== 'estimated' && (
+            <button
+              className="button-secondary"
+              type="button"
+              disabled={pricingBusy}
+              onClick={calculatePricing}
+            >
+              {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
             </button>
           )}
           <button

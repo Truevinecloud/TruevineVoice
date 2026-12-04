@@ -11,12 +11,13 @@ import {
 } from './voice-providers/voice-providers.service.js';
 import { SMS_PORT } from './sms/sms-tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
-import { PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
-import { PAYMENT_CREDENTIAL_CIPHER } from './payments/tokens.js';
+import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
 import { PAYMENT_INTENT_STORE } from './payments/payment-intents.tokens.js';
 import { FakePaymentProviderStore } from '../test/fakes/payment-providers.fakes.js';
 import { FakePaymentIntentStore } from '../test/fakes/payment-intents.fakes.js';
 import { FakeCipher } from '../test/fakes/cipher.fakes.js';
+import { PrismaVoiceTariffStore } from './pricing/voice-tariff.store.js';
+import { VoiceTariffService } from './pricing/voice-tariff.service.js';
 
 const MANAGED_ENV = [
   'NODE_ENV',
@@ -79,6 +80,18 @@ describe('API startup with all commercial providers disabled', () => {
       $disconnect: vi.fn(async () => undefined),
     };
     const redis = { disconnect: vi.fn() };
+    const tariffStore = {
+      findApprovedTariff: vi.fn(async () => null),
+      findWalletBalance: vi.fn(async () => 0n),
+      findSpendingCap: vi.fn(async () => null),
+    };
+    const tariffService = {
+      findApprovedTariff: vi.fn(async () => null),
+      listTariffs: vi.fn(async () => []),
+      createTariff: vi.fn(async () => ({ id: 'mock-tariff' })),
+      updateTariffStatus: vi.fn(async () => {}),
+      estimateCampaignCost: vi.fn(() => ({ amountMinor: 0n, currency: 'UGX' })),
+    };
     let moduleRef: TestingModule | undefined;
     const fakeProviderStore = new FakePaymentProviderStore();
     const fakeIntentStore = new FakePaymentIntentStore();
@@ -95,6 +108,10 @@ describe('API startup with all commercial providers disabled', () => {
         .useValue(fakeProviderStore)
         .overrideProvider(PAYMENT_CREDENTIAL_CIPHER)
         .useValue(new FakeCipher())
+        .overrideProvider(PrismaVoiceTariffStore)
+        .useValue(tariffStore)
+        .overrideProvider(VoiceTariffService)
+        .useValue(tariffService)
         .compile();
 
       await moduleRef.init();

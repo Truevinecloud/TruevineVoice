@@ -45,8 +45,8 @@ export class MtnPaymentInitiationService {
     @Inject(PAYMENT_INTENT_STORE) private readonly paymentIntents: PaymentIntentStore,
     @Inject(PAYMENT_PROVIDER_STORE) private readonly providerStore: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
-    private readonly mtnClient: MtnMomoClient,
-    private readonly billing: BillingService,
+    @Inject(MtnMomoClient) private readonly mtnClient: MtnMomoClient,
+    @Inject(BillingService) private readonly billing: BillingService,
   ) {}
 
   async initiateTopUp(input: InitiateTopUpInput): Promise<InitiateTopUpResult> {

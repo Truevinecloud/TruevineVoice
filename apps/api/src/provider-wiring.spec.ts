@@ -15,24 +15,22 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
-import { AfricaTalkingCallbackController, callbackApiKeyFromEnv } from './africas-talking-callback/africa-talking-callback.controller.js';
+import {
+  AfricaTalkingCallbackController,
+  callbackApiKeyFromEnv,
+} from './africas-talking-callback/africa-talking-callback.controller.js';
 import { AfricaTalkingCallbackModule } from './africas-talking-callback/africa-talking-callback.module.js';
 import { CsrfGuard } from './auth/csrf.guard.js';
 import { OrganizationGuard, PlatformGuard } from './auth/organization.guard.js';
-import {
-  ORGANIZATION_PERMISSION,
-  PLATFORM_PERMISSION,
-} from './auth/permission.decorators.js';
+import { ORGANIZATION_PERMISSION, PLATFORM_PERMISSION } from './auth/permission.decorators.js';
 import { SessionGuard } from './auth/session.guard.js';
 import { ObservabilityController } from './observability/observability.controller.js';
 import { TechnicalModule } from './technical/technical.module.js';
 import { ObservabilityModule } from './observability/observability.module.js';
 import { SmsFallbackController } from './sms/sms-fallback.controller.js';
-import {
-  SmsFallbackModule,
-  smsPortFromEnvironment,
-} from './sms/sms-fallback.module.js';
+import { SmsFallbackModule, smsPortFromEnvironment } from './sms/sms-fallback.module.js';
 import { DATABASE_CLIENT } from './tokens.js';
+import { CAMPAIGN_SETTLEMENT } from './campaigns/tokens.js';
 import { VoiceProvidersController } from './voice-providers/voice-providers.module.js';
 import { VoiceProvidersModule } from './voice-providers/voice-providers.module.js';
 import {
@@ -63,13 +61,18 @@ describe('fail-closed API provider wiring', () => {
 
   it('keeps voice provider reads and writes behind platform-owner authorization', () => {
     const routes = [
-      'list', 'readiness', 'history', 'save', 'check', 'activate', 'rotate', 'reencrypt',
+      'list',
+      'readiness',
+      'history',
+      'save',
+      'check',
+      'activate',
+      'rotate',
+      'reencrypt',
     ] as const;
     for (const name of routes) {
       const route = VoiceProvidersController.prototype[name];
-      expect(guardsOf(route), name).toEqual(
-        expect.arrayContaining([SessionGuard, PlatformGuard]),
-      );
+      expect(guardsOf(route), name).toEqual(expect.arrayContaining([SessionGuard, PlatformGuard]));
       expect(Reflect.getMetadata(PLATFORM_PERMISSION, route), name).toBe(
         'platform:technical:write',
       );
@@ -101,8 +104,7 @@ describe('fail-closed API provider wiring', () => {
 
   it('wires fail-closed voice credential and activation gate tokens', () => {
     const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, VoiceProvidersModule) as
-      | readonly { readonly provide?: unknown; readonly inject?: readonly unknown[] }[]
-      | undefined;
+      readonly { readonly provide?: unknown; readonly inject?: readonly unknown[] }[] | undefined;
     for (const token of [
       VOICE_CREDENTIAL_KEY,
       VOICE_CREDENTIAL_KEY_PREVIOUS,
@@ -110,14 +112,21 @@ describe('fail-closed API provider wiring', () => {
       VOICE_EMERGENCY_STOP,
       VOICE_FETCH,
     ]) {
-      expect(providers?.some((provider) => provider.provide === token), String(token)).toBe(true);
+      expect(
+        providers?.some((provider) => provider.provide === token),
+        String(token),
+      ).toBe(true);
     }
-    expect(PLATFORM_ROLES.filter((role) => canActAsPlatform(role, 'platform:technical:write')))
-      .toEqual(['PLATFORM_OWNER']);
+    expect(
+      PLATFORM_ROLES.filter((role) => canActAsPlatform(role, 'platform:technical:write')),
+    ).toEqual(['PLATFORM_OWNER']);
   });
 
   it('gives technical diagnostics stored-fact provider readiness', () => {
-    const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, TechnicalModule) as readonly unknown[];
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      TechnicalModule,
+    ) as readonly unknown[];
     expect(imports).toContain(VoiceProvidersModule);
   });
 
@@ -220,22 +229,25 @@ describe('fail-closed API provider wiring', () => {
     ).toBe('UNKNOWN');
   });
 
-  it('wires callback receipts without a settlement or charging side effect', () => {
-    const providers = Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AfricaTalkingCallbackModule) as readonly {
+  it('wires callback receipts with settlement into Africa Talking callback', () => {
+    const providers = Reflect.getMetadata(
+      MODULE_METADATA.PROVIDERS,
+      AfricaTalkingCallbackModule,
+    ) as readonly {
       readonly provide?: unknown;
       readonly inject?: readonly unknown[];
       readonly useFactory?: (...args: unknown[]) => unknown;
     }[];
     const receiptsProvider = providers.find((provider) => provider.provide === CallbackReceipts);
-    expect(receiptsProvider?.inject).toEqual([DATABASE_CLIENT]);
+    expect(receiptsProvider?.inject).toEqual([DATABASE_CLIENT, CAMPAIGN_SETTLEMENT]);
 
     const factory = receiptsProvider?.useFactory;
     expect(factory).toBeTypeOf('function');
-    const created = factory?.({}) as unknown as {
+    const created = factory?.({}, {}) as unknown as {
       readonly options?: { readonly settlement?: unknown };
     };
     expect(created).toBeInstanceOf(CallbackReceipts);
-    expect(created.options?.settlement).toBeUndefined();
+    expect(created.options?.settlement).toBeDefined();
   });
 
   it('dedupes an exact callback replay to one durable receipt', async () => {

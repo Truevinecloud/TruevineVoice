@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
-import { CallbackReceipts, type CallDatabase } from '@truevine/telephony';
+import { CallbackReceipts, type CallDatabase, type CallbackSettlement } from '@truevine/telephony';
 
+import { CampaignsModule } from '../campaigns/campaigns.module.js';
+import { CAMPAIGN_SETTLEMENT } from '../campaigns/tokens.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 import { DATABASE_CLIENT } from '../tokens.js';
 import {
@@ -13,11 +15,12 @@ import {
  *
  * The route is registered with fail-closed verification: a missing, blank or
  * short `AT_CALLBACK_API_KEY` leaves the controller rejecting every callback.
- * The only side effect is a durable receipt insert; no settlement, dispatch or
- * provider call is wired here.
+ * Voice usage settlement is wired via CampaignsModule's exported
+ * `CAMPAIGN_SETTLEMENT`: settlement runs inside the receipt transaction, so a
+ * settlement failure rolls back call state too.
  */
 @Module({
-  imports: [InfrastructureModule],
+  imports: [InfrastructureModule, CampaignsModule],
   providers: [
     {
       provide: 'AT_CALLBACK_API_KEY',
@@ -25,8 +28,9 @@ import {
     },
     {
       provide: CallbackReceipts,
-      inject: [DATABASE_CLIENT],
-      useFactory: (database: CallDatabase) => new CallbackReceipts(database),
+      inject: [DATABASE_CLIENT, CAMPAIGN_SETTLEMENT],
+      useFactory: (database: CallDatabase, settlement: CallbackSettlement) =>
+        new CallbackReceipts(database, { settlement }),
     },
     AfricaTalkingCallbackController,
   ],

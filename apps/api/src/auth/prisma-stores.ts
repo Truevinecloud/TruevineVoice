@@ -70,13 +70,20 @@ type TransactionClient = Pick<
 export type SecurityDatabase = TransactionClient & {
   $transaction<T>(
     work: (tx: TransactionClient) => Promise<T>,
-    options?: { readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel },
+    options?: {
+      readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel;
+    },
   ): Promise<T>;
 };
 @Injectable()
 export class PrismaSecurityTransaction implements SecurityTransaction {
   constructor(@Inject(DATABASE_CLIENT) private readonly database: SecurityDatabase) {}
-  run<T>(work: (stores: SecurityStores) => Promise<T>, options?: { readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel }): Promise<T> {
+  run<T>(
+    work: (stores: SecurityStores) => Promise<T>,
+    options?: {
+      readonly isolationLevel: import('@truevine/database').Prisma.TransactionIsolationLevel;
+    },
+  ): Promise<T> {
     return this.database.$transaction(async (tx) => {
       const client: SecurityDatabase = {
         user: tx.user,
@@ -333,7 +340,17 @@ export class PrismaOrganizationStore implements OrganizationStore {
 
   async findOrganizationById(organizationId: string): Promise<OrganizationRecord | undefined> {
     return (
-      (await this.prisma.organization.findUnique({ where: { id: organizationId } })) ?? undefined
+      (await this.prisma.organization.findUnique({
+        where: { id: organizationId },
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          suspendedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      })) ?? undefined
     );
   }
 
@@ -349,7 +366,14 @@ export class PrismaOrganizationStore implements OrganizationStore {
 
   async updateName(organizationId: string, name: string): Promise<OrganizationRecord> {
     // `id` comes from the validated guard context, never from a body field.
-    return this.prisma.organization.update({ where: { id: organizationId }, data: { name } });
+    // Select only the view fields: the full row carries BigInt money columns
+    // (spendingCapMinor) that JSON.stringify cannot serialize, which surfaced as
+    // an HTTP 500 on a successful profile update.
+    return this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { name },
+      select: { id: true, slug: true, name: true, suspendedAt: true },
+    });
   }
 
   async listMembershipsForUser(userId: string) {

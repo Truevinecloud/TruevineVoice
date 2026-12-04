@@ -56,6 +56,13 @@ export const AUDIT_ACTIONS = [
   'audio.operation.failed',
   'campaign.audio_selected',
 
+  // Campaign activation, scheduling and the immutable reservation trail that
+  // backs them. Activation evidence is atomic with the execution rows it
+  // describes.
+  'campaign.activated',
+  'campaign.recipients_snapshotted',
+  'campaign.reservations_held',
+
   // Contacts and groups. Never include contact PII or raw import data.
   'contact.created',
   'contact.updated',
@@ -71,6 +78,8 @@ export const AUDIT_ACTIONS = [
   'contact_import.completed',
   'billing.profile_updated',
   'billing.top_up_requested',
+  'organization.tariff.created',
+  'organization.tariff.status_changed',
   'organization.owner.provisioned',
   'auth.owner_provisioned',
   'platform.campaign.emergency_stopped',

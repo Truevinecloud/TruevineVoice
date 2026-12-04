@@ -22,7 +22,7 @@ import { hashPassword } from '@truevine/auth/passwords';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
@@ -30,6 +30,7 @@ import type { ApiConfig } from '../src/config/api.config.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from '../src/auth/cookies.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 
 const TEST_CONFIG: ApiConfig = Object.freeze({
   host: '127.0.0.1',
@@ -41,6 +42,11 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   healthTimeoutMs: 50,
   serviceName: 'truevine-voice-api',
 });
+
+/** Mock BullMQ queue for tests. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn>,
+};
 
 const PASSWORD = 'a-long-enough-passphrase';
 
@@ -165,6 +171,8 @@ beforeAll(async () => {
     .useValue(database)
     .overrideProvider(REDIS_CLIENT)
     .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue(mockCampaignExecutionQueue)
     // Rate limiting is replaced deliberately. Every request in this file arrives
     // from 127.0.0.1, so the real limiter counts them all as one client and
     // correctly refuses the tenth - which would make this suite fail for a
