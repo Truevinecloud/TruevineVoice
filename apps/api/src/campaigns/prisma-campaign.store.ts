@@ -211,6 +211,7 @@ export class PrismaCampaignStore implements CampaignStore {
       where: { organizationId_id: { organizationId, id: campaignId } },
       include: audienceInclude,
     });
+    console.log('STORE DIAG: findCampaign', organizationId, campaignId, 'found:', !!row);
     return row ? toRecord(row) : undefined;
   }
 
@@ -394,3 +395,4 @@ export class PrismaCampaignStore implements CampaignStore {
       );
   }
 }
+
