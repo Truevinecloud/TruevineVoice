@@ -135,6 +135,7 @@ export class CampaignsController {
     @CurrentOrganization() context: { organizationId: string },
     @Param('campaignId') campaignId: string,
   ): Promise<CampaignView> {
+    console.log('CTRL DIAG: get campaign', context.organizationId, campaignId);
     return this.campaigns.get(context.organizationId, campaignId);
   }
 
