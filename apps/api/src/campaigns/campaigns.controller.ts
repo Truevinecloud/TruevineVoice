@@ -29,7 +29,6 @@ import {
   Param,
   Patch,
   Post,
-  Req,
   UseGuards,
 } from '@nestjs/common';
 
@@ -135,9 +134,7 @@ export class CampaignsController {
   async get(
     @CurrentOrganization() context: { organizationId: string },
     @Param('campaignId') campaignId: string,
-    @Req() req: any,
   ): Promise<CampaignView> {
-    console.log('CTRL DIAG: get campaign', context.organizationId, campaignId, 'url:', req.url, 'params:', req.params);
     return this.campaigns.get(context.organizationId, campaignId);
   }
 
