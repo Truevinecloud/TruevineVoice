@@ -838,6 +838,38 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     expect(exportResponse.text).not.toContain(cb);
   });
 
+  it('explicitly verifies cross-tenant report and export isolation for both synthetic organizations', async () => {
+    const analytics = '/analytics';
+    const _orgAOwn = root(a) + analytics;
+    const _orgBOwn = root(b) + analytics;
+    const orgAForeign = root(a) + analytics;
+    const orgBForeign = root(b) + analytics;
+
+    for (const path of ['/summary', '/calls.csv']) {
+      expect((await http(ua, 'get', orgAForeign + path)).status).toBe(200);
+      expect((await http(ua, 'get', orgBForeign + path)).status).toBe(403);
+      expect((await http(ub, 'get', orgBForeign + path)).status).toBe(200);
+      expect((await http(ub, 'get', orgAForeign + path)).status).toBe(403);
+    }
+    for (const path of ['', '/calls']) {
+      expect((await http(ua, 'get', root(a) + '/campaigns/' + ca + path)).status).toBe(200);
+      expect((await http(ua, 'get', root(a) + '/campaigns/' + cb + path)).status).toBe(404);
+      expect((await http(ub, 'get', root(b) + '/campaigns/' + cb + path)).status).toBe(200);
+      expect((await http(ub, 'get', root(b) + '/campaigns/' + ca + path)).status).toBe(404);
+    }
+    const exportA = await http(ua, 'get', root(a) + '/calls.csv');
+    expect(exportA.status).toBe(200);
+    expect(exportA.headers['content-type']).toMatch(/^text\/csv/);
+    expect(exportA.text).not.toContain(cb);
+    const exportB = await http(ub, 'get', root(b) + '/calls.csv');
+    expect(exportB.status).toBe(200);
+    expect(exportB.headers['content-type']).toMatch(/^text\/csv/);
+    expect(exportB.text).not.toContain(ca);
+    const manipulatedExport = await http(ua, 'get', root(a) + '/calls.csv?organizationId=' + b + '&org_id=' + b);
+    expect(manipulatedExport.status).toBe(200);
+    expect(manipulatedExport.text).not.toContain(cb);
+  });
+
   it('restricts operations metrics and credential rotation to their platform permissions', async () => {
     const metrics = '/platform/operations/metrics';
     const rotation = '/platform/voice-providers/SANDBOX/rotation';
