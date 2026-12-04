@@ -74,6 +74,7 @@ function baseCampaign() {
     audienceGroupIds: ['group-1'],
     dispatchEpoch: 0,
     createdById: ACTOR,
+    audienceGroups: [{ groupId: 'group-1' }],
   };
 }
 
