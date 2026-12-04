@@ -908,6 +908,24 @@ export class PrismaContactStore implements ContactStore {
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
   }
 
+  async listEligibleForCampaign(i: {
+    organizationId: string;
+    groupIds: readonly string[];
+  }): Promise<readonly ContactRecord[]> {
+    const rows = await this.prisma.contact.findMany({
+      where: {
+        organizationId: i.organizationId,
+        voiceConsentAt: { not: null },
+        suppressedAt: null,
+        groupLinks: {
+          some: { organizationId: i.organizationId, groupId: { in: [...i.groupIds] } },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(this.toRecord);
+  }
+
   countEligibleForGroups(i: { organizationId: string; groupIds: readonly string[] }): Promise<number> {
     return this.prisma.contact.count({
       where: {

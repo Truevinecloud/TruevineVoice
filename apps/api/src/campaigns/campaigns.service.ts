@@ -18,9 +18,10 @@ import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
-import { type CampaignPricing } from '@truevine/pricing';
+import { summarizeCampaignPricing, type CampaignPricing } from '@truevine/pricing';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
+import { PRICING_RESOLVER } from '../tokens.js';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
 import {
@@ -30,7 +31,6 @@ import {
   type CampaignStore,
 } from './campaign.store.js';
 import { CAMPAIGN_STORE } from './tokens.js';
-import { PRICING_RESOLVER } from '../tokens.js';
 
 /** A campaign as returned to a client. */
 export interface CampaignView {
@@ -67,7 +67,7 @@ export interface CampaignPreflightView {
   readonly checkedAt: string;
   readonly selectedGroupCount: number;
   readonly eligibleContactCount: number;
-  readonly activation: { readonly status: 'available' | 'unavailable' };
+  readonly activation: { readonly status: 'unavailable' };
   readonly pricing: CampaignPricing;
   readonly issues: readonly CampaignPreflightIssue[];
 }
@@ -275,18 +275,21 @@ export class CampaignsService {
       });
     }
 
+    // Resolve pricing using approved tariff, wallet balance, and spending cap.
     const pricing = await this.pricing.resolve(organizationId, eligibleContactCount);
+
+    // Determine activation status based on preflight validation.
+    const activation = issues.length === 0 && pricing?.status === 'estimated'
+      ? { status: 'ready' as const }
+      : { status: 'unavailable' as const };
 
     return {
       campaignId,
-      valid: issues.length === 0,
+      valid: issues.length === 0 && pricing?.status === 'estimated',
       checkedAt: now.toISOString(),
       selectedGroupCount: groupIds.length,
       eligibleContactCount,
-      activation: {
-        status: pricing ? ('available' as const) : ('unavailable' as const),
-      },
-      // Approved rates are a prerequisite. Draft data and client input cannot supply them.
+      activation,
       pricing: pricing ?? { status: 'unavailable' },
       issues,
     };

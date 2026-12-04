@@ -9,8 +9,6 @@
 
 import { Module } from '@nestjs/common';
 
-import { AuthModule } from '../auth/auth.module.js';
-import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 import { DatabasePricingResolver } from './pricing-resolver.service.js';
 import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
 import { VoiceTariffService } from './voice-tariff.service.js';
@@ -18,7 +16,6 @@ import { TariffController } from './tariff.controller.js';
 import { PRICING_RESOLVER } from '../tokens.js';
 
 @Module({
-  imports: [AuthModule, InfrastructureModule],
   controllers: [TariffController],
   providers: [
     VoiceTariffService,
