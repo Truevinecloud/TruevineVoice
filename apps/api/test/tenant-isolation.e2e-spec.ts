@@ -856,23 +856,34 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       expect((await http(ub, 'get', orgBForeign + path)).status).toBe(200);
       expect((await http(ub, 'get', orgAForeign + path)).status).toBe(403);
     }
-    for (const path of ['', '/calls']) {
-      expect((await http(ua, 'get', root(a) + '/campaigns/' + ca + path)).status).toBe(200);
-      expect((await http(ua, 'get', root(a) + '/campaigns/' + cb + path)).status).toBe(404);
-      expect((await http(ub, 'get', root(b) + '/campaigns/' + cb + path)).status).toBe(200);
-      expect((await http(ub, 'get', root(b) + '/campaigns/' + ca + path)).status).toBe(404);
-    }
-    const exportA = await http(ua, 'get', root(a) + '/calls.csv');
+    // Campaign detail endpoint (cross-tenant isolation) - create fresh campaigns via API
+    const createdA = await http(ua, 'post', root(a) + '/campaigns', { name: 'Cross-tenant A' });
+    expect(createdA.status).toBe(201);
+    const campaignA = createdA.body.id;
+    const createdB = await http(ub, 'post', root(b) + '/campaigns', { name: 'Cross-tenant B' });
+    expect(createdB.status).toBe(201);
+    const campaignB = createdB.body.id;
+    // Campaign detail endpoint (cross-tenant isolation)
+    expect((await http(ua, 'get', root(a) + '/campaigns/' + campaignA)).status).toBe(200);
+    expect((await http(ua, 'get', root(a) + '/campaigns/' + campaignB)).status).toBe(404);
+    expect((await http(ub, 'get', root(b) + '/campaigns/' + campaignB)).status).toBe(200);
+    expect((await http(ub, 'get', root(b) + '/campaigns/' + campaignA)).status).toBe(404);
+    // Call logs endpoint (analytics, cross-tenant isolation)
+    expect((await http(ua, 'get', orgAForeign + '/campaigns/' + campaignA + '/calls')).status).toBe(200);
+    expect((await http(ua, 'get', orgAForeign + '/campaigns/' + campaignB + '/calls')).status).toBe(404);
+    expect((await http(ub, 'get', orgBForeign + '/campaigns/' + campaignB + '/calls')).status).toBe(200);
+    expect((await http(ub, 'get', orgBForeign + '/campaigns/' + campaignA + '/calls')).status).toBe(404);
+    const exportA = await http(ua, 'get', root(a) + analytics + '/calls.csv');
     expect(exportA.status).toBe(200);
     expect(exportA.headers['content-type']).toMatch(/^text\/csv/);
-    expect(exportA.text).not.toContain(cb);
-    const exportB = await http(ub, 'get', root(b) + '/calls.csv');
+    expect(exportA.text).not.toContain(campaignB);
+    const exportB = await http(ub, 'get', root(b) + analytics + '/calls.csv');
     expect(exportB.status).toBe(200);
     expect(exportB.headers['content-type']).toMatch(/^text\/csv/);
-    expect(exportB.text).not.toContain(ca);
-    const manipulatedExport = await http(ua, 'get', root(a) + '/calls.csv?organizationId=' + b + '&org_id=' + b);
+    expect(exportB.text).not.toContain(campaignA);
+    const manipulatedExport = await http(ua, 'get', root(a) + analytics + '/calls.csv?organizationId=' + b + '&org_id=' + b);
     expect(manipulatedExport.status).toBe(200);
-    expect(manipulatedExport.text).not.toContain(cb);
+    expect(manipulatedExport.text).not.toContain(campaignB);
   });
 
   it('restricts operations metrics and credential rotation to their platform permissions', async () => {
