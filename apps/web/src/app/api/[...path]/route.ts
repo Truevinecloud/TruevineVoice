@@ -68,6 +68,15 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/billing$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/billing$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/wallet\/top-ups$/ },
+  // Tenant-scoped custom roles and assignments.
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
+  { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
+  { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments$/ },
+  { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments\/[^/]+$/ },
 
   // Tenant-scoped contacts, groups and resumable CSV imports. Keep each
   // method/path pair explicit; the API still enforces session, organization,
