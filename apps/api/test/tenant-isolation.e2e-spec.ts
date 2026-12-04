@@ -856,12 +856,16 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       expect((await http(ub, 'get', orgBForeign + path)).status).toBe(200);
       expect((await http(ub, 'get', orgAForeign + path)).status).toBe(403);
     }
-    for (const path of ['', '/calls']) {
-      expect((await http(ua, 'get', orgAForeign + '/campaigns/' + ca + path)).status).toBe(200);
-      expect((await http(ua, 'get', orgAForeign + '/campaigns/' + cb + path)).status).toBe(404);
-      expect((await http(ub, 'get', orgBForeign + '/campaigns/' + cb + path)).status).toBe(200);
-      expect((await http(ub, 'get', orgBForeign + '/campaigns/' + ca + path)).status).toBe(404);
-    }
+    // Campaign detail endpoint (cross-tenant isolation)
+    expect((await http(ua, 'get', root(a) + '/campaigns/' + ca)).status).toBe(200);
+    expect((await http(ua, 'get', root(a) + '/campaigns/' + cb)).status).toBe(404);
+    expect((await http(ub, 'get', root(b) + '/campaigns/' + cb)).status).toBe(200);
+    expect((await http(ub, 'get', root(b) + '/campaigns/' + ca)).status).toBe(404);
+    // Call logs endpoint (analytics, cross-tenant isolation)
+    expect((await http(ua, 'get', orgAForeign + '/campaigns/' + ca + '/calls')).status).toBe(200);
+    expect((await http(ua, 'get', orgAForeign + '/campaigns/' + cb + '/calls')).status).toBe(404);
+    expect((await http(ub, 'get', orgBForeign + '/campaigns/' + cb + '/calls')).status).toBe(200);
+    expect((await http(ub, 'get', orgBForeign + '/campaigns/' + ca + '/calls')).status).toBe(404);
     const exportA = await http(ua, 'get', root(a) + '/calls.csv');
     expect(exportA.status).toBe(200);
     expect(exportA.headers['content-type']).toMatch(/^text\/csv/);
