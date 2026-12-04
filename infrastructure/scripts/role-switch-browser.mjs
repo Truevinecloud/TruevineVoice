@@ -169,7 +169,7 @@ async function openPage(browser, options, route, sessionId) {
 }
 
 async function verifyRoleAccess(browser, role, sessionId, expectedAllowed, expectedDenied) {
-  const { page, context } = await openPage(browser, {}, 'campaigns', role);
+  const { context } = await openPage(browser, {}, 'campaigns', role);
   try {
     // Test allowed routes
     for (const route of expectedAllowed) {
@@ -268,7 +268,7 @@ async function run() {
       for (const { role, sessionId, allowed } of roleMatrix) {
         // Test revoked session in a separate context
         const revokedSession = `${role}-revoked`;
-        const { page: revokedPage, context: revokedContext } = await openPage(desktop, {}, 'campaigns', revokedSession);
+        const { context: revokedContext } = await openPage(desktop, {}, 'campaigns', revokedSession);
         try {
           const response = await revokedContext.request.get(`http://127.0.0.1:${api.address().port}${allowed[0]}`);
           assert.equal(response.status(), 401, `Revoked session for ${role} should be denied`);
@@ -277,7 +277,7 @@ async function run() {
         }
 
         // Original session should still work in a fresh context
-        const { page, context } = await openPage(desktop, {}, 'campaigns', sessionId);
+        const { context } = await openPage(desktop, {}, 'campaigns', sessionId);
         try {
           const originalResponse = await context.request.get(`http://127.0.0.1:${api.address().port}${allowed[0]}`);
           assert.equal(originalResponse.status(), 200, `Original session for ${role} should still work`);
@@ -289,7 +289,7 @@ async function run() {
 
       // Test cross-organization navigation denial
       for (const { role, sessionId } of roleMatrix) {
-        const { page, context } = await openPage(desktop, {}, 'campaigns', sessionId);
+        const { context } = await openPage(desktop, {}, 'campaigns', sessionId);
         try {
           const response = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-b/campaigns`);
           const deniedStatus = [401, 403, 404].includes(response.status());
@@ -302,7 +302,7 @@ async function run() {
 
       // Test expired session
       const expiredSession = 'qa-expired';
-      const { page: expiredPage, context: expiredContext } = await openPage(desktop, {}, 'campaigns', expiredSession);
+      const { context: expiredContext } = await openPage(desktop, {}, 'campaigns', expiredSession);
       try {
         const response = await expiredContext.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
         assert.equal(response.status(), 401);
@@ -312,7 +312,7 @@ async function run() {
       process.stdout.write('Expired session denial - PASS\n');
 
       // Sensitive data not in browser responses
-      const { page: sensitivePage, context: sensitiveContext } = await openPage(desktop, {}, 'campaigns', 'qa-owner');
+      const { context: sensitiveContext } = await openPage(desktop, {}, 'campaigns', 'qa-owner');
       try {
         const response = await sensitiveContext.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/wallet`);
         assert.equal(response.status(), 200);
@@ -331,7 +331,7 @@ async function run() {
     const mobile = await webkit.launch();
     try {
       // Test mobile viewport for one role
-      const { page, context } = await openPage(mobile, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 'campaigns', 'qa-owner');
+      const { context } = await openPage(mobile, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 'campaigns', 'qa-owner');
       try {
         const response = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-a/campaigns`);
         assert.equal(response.status(), 200);
@@ -350,6 +350,6 @@ async function run() {
 }
 
 run().catch((error) => {
-  console.error('Role-switch matrix test failed:', error);
+  process.stderr.write(`Role-switch matrix test failed: ${error}\n`);
   process.exit(1);
 });
