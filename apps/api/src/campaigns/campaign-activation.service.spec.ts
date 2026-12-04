@@ -80,24 +80,25 @@ function baseCampaign() {
 
 function storeFactory(): CampaignActivationStore & { calls: string[]; activation: CampaignActivationAttempt | undefined } {
   const calls: string[] = [];
-  let activation: CampaignActivationAttempt | undefined;
+  const state = { activation: undefined as CampaignActivationAttempt | undefined };
   return {
     calls,
-    activation,
+    get activation() { return state.activation; },
+    set activation(v) { state.activation = v; },
     findActivation: vi.fn(async (organizationId: string, campaignId: string) => {
       calls.push(`findActivation:${organizationId}:${campaignId}`);
-      return activation;
+      return state.activation;
     }),
     createActivation: vi.fn(async (attempt) => {
       calls.push(`createActivation:${attempt.organizationId}`);
-      activation = attempt;
+      state.activation = attempt;
       return attempt;
     }),
     updateActivation: vi.fn(async (organizationId: string, campaignId: string, changes: Partial<CampaignActivationAttempt>) => {
       calls.push(`updateActivation:${organizationId}:${campaignId}`);
-      if (!activation) return undefined;
-      activation = { ...activation, ...changes, updatedAt: new Date() };
-      return activation;
+      if (!state.activation) return undefined;
+      state.activation = { ...state.activation, ...changes, updatedAt: new Date() };
+      return state.activation;
     }),
   } as CampaignActivationStore & { calls: string[]; activation: CampaignActivationAttempt | undefined };
 }
@@ -168,8 +169,17 @@ describe('CampaignActivationService', () => {
 
   it('blocks activation of a non-draft campaign', async () => {
     const store = storeFactory();
-    store.activation = { ...FULL_ACTIVATION, status: 'ENQUEUED' };
-    const { service } = serviceFactory({ store });
+    const { service } = serviceFactory({
+      store,
+      prisma: {
+        campaign: {
+          findUnique: vi.fn().mockResolvedValue({
+            ...baseCampaign(),
+            status: 'ACTIVE',
+          }),
+        },
+      },
+    });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('Only an unstopped draft');
   });
