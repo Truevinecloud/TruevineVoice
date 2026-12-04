@@ -857,8 +857,8 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       expect((await http(ub, 'get', orgAForeign + path)).status).toBe(403);
     }
     for (const path of ['', '/calls']) {
+      console.log('TEST DIAG: path =', JSON.stringify(path));
       const diag = await db.campaign.findUnique({ where: { organizationId_id: { organizationId: a, id: ca } } });
-      console.log('DIAG: campaign ca exists:', !!diag, 'org:', a, 'ca:', ca);
       expect((await http(ua, 'get', root(a) + '/campaigns/' + ca + path)).status).toBe(200);
       expect((await http(ua, 'get', root(a) + '/campaigns/' + cb + path)).status).toBe(404);
       expect((await http(ub, 'get', root(b) + '/campaigns/' + cb + path)).status).toBe(200);
