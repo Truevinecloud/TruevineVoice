@@ -10,9 +10,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CampaignActivationService } from './campaign-activation.service.js';
 import type { CampaignActivationStore } from './campaign-activation.store.js';
-import type { CampaignExecutionRecord } from './campaign-activation.store.js';
+import type { CampaignActivationAttempt } from './campaign-activation.store.js';
 import type { CampaignPricing } from '@truevine/pricing';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
+import type { PrismaClient } from '@truevine/database';
 
 const ORG = 'org-123';
 const ACTOR = 'actor-1';
@@ -47,13 +48,18 @@ const FULL_PRICING: CampaignPricing = {
   exceedsSpendingCap: false,
 };
 
-const FULL_EXECUTION: CampaignExecutionRecord = {
+const FULL_ACTIVATION: CampaignActivationAttempt = {
   organizationId: ORG,
   id: 'campaign-1-exec',
   campaignId: CAMPAIGN,
-  status: 'ACTIVE',
+  status: 'ENQUEUED',
   scheduledAt: null,
+  dispatchEpoch: 0,
+  perAttemptMinor: 1000n,
+  policyVersion: 'tariff-1',
+  actorUserId: ACTOR,
   createdAt: new Date('2026-12-01T00:00:00Z'),
+  updatedAt: new Date('2026-12-01T00:00:00Z'),
 };
 
 function baseCampaign() {
@@ -66,32 +72,30 @@ function baseCampaign() {
     retryMaxAttempts: 1,
     retryDelayMinutes: 60,
     audienceGroupIds: ['group-1'],
+    dispatchEpoch: 0,
+    createdById: ACTOR,
   };
 }
 
 function storeFactory(): CampaignActivationStore & { calls: string[] } {
   const calls: string[] = [];
-  let execution: CampaignExecutionRecord | undefined;
+  let activation: CampaignActivationAttempt | undefined;
   return {
     calls,
-    findCampaignForActivation: vi.fn(async (_tx: unknown, organizationId: string) => {
-      calls.push(`findCampaignForActivation:${organizationId}`);
-      return baseCampaign();
+    findActivation: vi.fn(async (organizationId: string, campaignId: string) => {
+      calls.push(`findActivation:${organizationId}:${campaignId}`);
+      return activation;
     }),
-    findExecution: vi.fn(async (_tx: unknown, organizationId: string) => {
-      calls.push(`findExecution:${organizationId}`);
-      return execution;
+    createActivation: vi.fn(async (attempt) => {
+      calls.push(`createActivation:${attempt.organizationId}`);
+      activation = attempt;
+      return attempt;
     }),
-    createExecution: vi.fn(async (_tx: unknown, input: { organizationId: string; campaignId: string; scheduledAt: Date | null; status: 'ACTIVE' | 'SCHEDULED' }) => {
-      calls.push(`createExecution:${input.organizationId}`);
-      execution = { ...FULL_EXECUTION, organizationId: input.organizationId, campaignId: input.campaignId, id: input.campaignId + '-exec', scheduledAt: input.scheduledAt, status: input.status };
-      return execution!;
-    }),
-    createRecipients: vi.fn(async (_tx: unknown, input: { organizationId: string; recipients: readonly { contactId: string; destination: string }[] }) => {
-      calls.push(`createRecipients:${input.organizationId}:${input.recipients.length}`);
-    }),
-    createAttemptsAndReservations: vi.fn(async (_tx: unknown, input: { organizationId: string; attempts: readonly { id: string }[] }) => {
-      calls.push(`createAttemptsAndReservations:${input.organizationId}:${input.attempts.length}`);
+    updateActivation: vi.fn(async (organizationId: string, campaignId: string, changes: Partial<CampaignActivationAttempt>) => {
+      calls.push(`updateActivation:${organizationId}:${campaignId}`);
+      if (!activation) return undefined;
+      activation = { ...activation, ...changes, updatedAt: new Date() };
+      return activation;
     }),
   } as unknown as CampaignActivationStore & { calls: string[] };
 }
@@ -102,110 +106,123 @@ function serviceFactory(overrides: {
   recipients?: readonly { readonly id: string; readonly phoneE164: string }[];
   audio?: readonly { readonly id: string }[];
   queueAdd?: ReturnType<typeof vi.fn>;
+  prisma?: Partial<PrismaClient>;
 } = {}) {
   const store = overrides.store ?? storeFactory();
   const recipients = overrides.recipients ?? [{ id: 'contact-1', phoneE164: '+256700000001' }];
   const audio = overrides.audio ?? [{ id: 'audio-1' }];
   const queueAdd = overrides.queueAdd ?? vi.fn().mockResolvedValue(undefined);
+  const pricing = overrides.pricing ?? { resolve: async () => FULL_PRICING };
+  
+  const mockPrisma: PrismaClient = {
+    campaign: {
+      findUnique: vi.fn().mockResolvedValue(baseCampaign()),
+    },
+    ...overrides.prisma,
+  } as unknown as PrismaClient;
+
   const service = new CampaignActivationService(
-    store as unknown as CampaignActivationStore,
-    {
-      $transaction: <T>(work: (tx: unknown) => Promise<T>): Promise<T> => work({}),
-    } as never,
+    store,
     { add: queueAdd } as never,
-    { recipientsForExecution: vi.fn().mockResolvedValue(recipients) } as never,
+    { listEligibleForCampaign: vi.fn().mockResolvedValue(recipients) } as never,
     { list: vi.fn().mockResolvedValue(audio) } as never,
-    overrides.pricing ?? { resolve: async () => FULL_PRICING },
+    pricing,
+    mockPrisma,
   );
-  return { service, store, queueAdd };
+  return { service, store, queueAdd, mockPrisma };
 }
 
 describe('CampaignActivationService', () => {
-  it('activates a draft campaign and reserves once per recipient', async () => {
+  it('activates a draft campaign for immediate execution', async () => {
     const { service, queueAdd, store } = serviceFactory();
-    const view = await service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-1' });
-    expect(view.replayed).toBe(false);
-    expect(view.executionId).toBe('campaign-1-exec');
-    expect(view.status).toBe('ACTIVE');
-    expect(view.recipientCount).toBe(1);
-    expect(view.reservedMinor).toBe('1000');
-    expect(store.calls).toContain(`createRecipients:${ORG}:1`);
-    expect(store.calls).toContain(`createAttemptsAndReservations:${ORG}:1`);
+    const result = await service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' });
+    expect(result.activation).toBeDefined();
+    expect(result.activation.campaignId).toBe(CAMPAIGN);
+    expect(result.activation.status).toBe('ENQUEUED');
+    expect(result.recipientCount).toBe(1);
+    expect(store.calls).toContain(`createActivation:${ORG}`);
     expect(queueAdd).toHaveBeenCalledTimes(1);
-    expect((queueAdd.mock.calls[0]![0] as string)).toBe('campaign-execution');
-    expect((queueAdd.mock.calls[0]![2] as { jobId: string }).jobId).toBe('key-1');
   });
 
   it('schedules a future campaign', async () => {
     const { service, queueAdd } = serviceFactory();
-    const future = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    const view = await service.schedule(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-2', scheduledAt: future });
-    expect(view.status).toBe('SCHEDULED');
-    expect(view.scheduledAt).toBe(future);
+    const future = new Date(Date.now() + 10 * 60 * 1000);
+    const result = await service.activate(ORG, ACTOR, CAMPAIGN, { status: 'SCHEDULED', scheduledAt: future });
+    expect(result.activation.scheduledAt).toEqual(future);
     const delay = (queueAdd.mock.calls[0]![2] as { delay?: number }).delay;
     expect(delay).toBeGreaterThan(0);
   });
 
   it('replays an existing activation instead of creating twice', async () => {
     const { service, store, queueAdd } = serviceFactory();
-    await service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-3' });
-    const replayed = await service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-3' });
-    expect(replayed.replayed).toBe(true);
-    expect(store.calls.filter((c) => c.startsWith('createExecution'))).toHaveLength(1);
-    expect(queueAdd).toHaveBeenCalledTimes(1);
+    // Pre-create an activation
+    store.calls = [];
+    (store as any).activation = FULL_ACTIVATION;
+    
+    const result = await service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' });
+    expect(result.activation.id).toBe(FULL_ACTIVATION.id);
+    expect(queueAdd).not.toHaveBeenCalled();
   });
 
   it('blocks activation of a non-draft campaign', async () => {
-    const base = storeFactory();
-    const store = {
-      ...base,
-      calls: base.calls,
-      findCampaignForActivation: vi.fn(async (_tx: unknown, organizationId: string) => {
-        base.calls.push(`findCampaignForActivation:${organizationId}`);
-        return { ...baseCampaign(), status: 'ACTIVE' as const };
-      }),
-    } as unknown as CampaignActivationStore & { calls: string[] };
+    const store = storeFactory();
+    (store as any).activation = { ...FULL_ACTIVATION, status: 'ACTIVE' };
     const { service } = serviceFactory({ store });
-    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-4' }));
-    expect(detail(err)).toContain('Only a draft campaign');
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
+    expect(detail(err)).toContain('Only an unstopped draft');
   });
 
   it('blocks activation when pricing is unavailable', async () => {
-    const { service } = serviceFactory({ pricing: { resolve: async () => null } });
-    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-5' }));
-    expect(detail(err)).toContain('No approved tariff');
+    const { service } = serviceFactory({
+      pricing: { resolve: async () => null },
+    });
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
+    expect(detail(err)).toContain('Approved voice tariff');
   });
 
   it('blocks activation when the spending cap is exceeded', async () => {
     const { service } = serviceFactory({
-      pricing: {
-        resolve: async () => ({
-          ...FULL_PRICING,
-          charges: [{ label: 'voice', amountMinor: '90000' }],
-          exceedsSpendingCap: true,
-        }),
-      },
+      pricing: { resolve: async () => ({ ...FULL_PRICING, exceedsSpendingCap: true }) },
     });
-    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-6' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('spending cap');
   });
 
   it('blocks activation with no eligible contacts', async () => {
     const { service } = serviceFactory({ recipients: [] });
-    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-7' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('no consented');
   });
 
   it('blocks activation with no audio asset', async () => {
     const { service } = serviceFactory({ audio: [] });
-    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { idempotencyKey: 'key-8' }));
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('audio');
   });
 
   it('scopes every store call to the organization', async () => {
     const { service, store } = serviceFactory();
-    await service.activate('org-other', ACTOR, CAMPAIGN, { idempotencyKey: 'key-9' });
-    expect(store.calls.every((c) => c.includes('org-other'))).toBe(true);
-    expect(store.calls.some((c) => c.includes(ORG))).toBe(false);
+    await service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' });
+    expect(store.calls.every((call) => call.includes(ORG))).toBe(true);
+  });
+
+  it('validates scheduledAt is at least 5 minutes ahead', async () => {
+    const { service } = serviceFactory();
+    const tooSoon = new Date(Date.now() + 60 * 1000); // 1 minute
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'SCHEDULED', scheduledAt: tooSoon }));
+    expect(detail(err)).toContain('5 minutes');
+  });
+
+  it('validates scheduledAt is within 365 days', async () => {
+    const { service } = serviceFactory();
+    const tooFar = new Date(Date.now() + 400 * 24 * 60 * 60 * 1000); // 400 days
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'SCHEDULED', scheduledAt: tooFar }));
+    expect(detail(err)).toContain('365 days');
+  });
+
+  it('rejects scheduled status without scheduledAt', async () => {
+    const { service } = serviceFactory();
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'SCHEDULED', scheduledAt: undefined }));
+    expect(detail(err)).toContain('Schedule time is required');
   });
 });

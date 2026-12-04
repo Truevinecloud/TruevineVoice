@@ -8,11 +8,11 @@
 
 import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import { createRedisClient, createBullConnection, type Redis } from '@truevine/queue';
+import { createBullConnection, type Redis } from '@truevine/queue';
 
 import { CAMPAIGN_EXECUTION_QUEUE } from '@truevine/queue';
-import { APP_CONFIG } from '../config/app-config.module.js';
-import type { ApiConfig } from '../config/api.config.js';
+import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
+import { REDIS_CLIENT } from '../tokens.js';
 import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../campaigns/tokens.js';
 
 class QueueLifecycle implements OnApplicationShutdown {
@@ -23,16 +23,10 @@ class QueueLifecycle implements OnApplicationShutdown {
   }
 }
 
-const REDIS_CLIENT = Symbol('REDIS_CLIENT');
-
 @Global()
 @Module({
+  imports: [InfrastructureModule],
   providers: [
-    {
-      provide: REDIS_CLIENT,
-      inject: [APP_CONFIG],
-      useFactory: (config: ApiConfig): Redis => createRedisClient(config.redisUrl),
-    },
     {
       provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
       inject: [REDIS_CLIENT],

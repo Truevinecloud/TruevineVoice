@@ -128,8 +128,21 @@ function buildService(): {
       ];
     },
   };
+  const pricing = {
+    resolve: async () => ({
+      status: 'estimated',
+      version: 'tariff-1',
+      expiresAt: new Date('2027-01-01T00:00:00Z').toISOString(),
+      currency: 'UGX',
+      charges: [{ label: 'voice', amountMinor: '1000' }],
+      totalMinor: '1000',
+      shortfallMinor: '0',
+      spendingCapMinor: '50000',
+      exceedsSpendingCap: false,
+    }),
+  };
   return {
-    service: new CampaignsService(store, contacts as never, audio as never),
+    service: new CampaignsService(store, contacts as never, audio as never, pricing as never),
     store,
     audit,
     audioScopes,
