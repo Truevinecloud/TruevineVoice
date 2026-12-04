@@ -9,6 +9,7 @@ import { PaymentIntentsController } from '../src/payments/payment-intents.contro
 import { MtnCallbackController } from '../src/payments/mtn-callback.controller.js';
 import { MtnCallbackProcessor } from '../src/payments/mtn-callback-processor.js';
 import { PaymentIntentsService } from '../src/payments/payment-intents.service.js';
+import { MtnPaymentInitiationService } from '../src/payments/mtn-payment-initiation.service.js';
 import { MtnMomoClient } from '../src/payments/mtn-momo.client.js';
 import { BillingService } from '../src/billing/billing.service.js';
 import { PAYMENT_INTENT_STORE } from '../src/payments/payment-intents.tokens.js';
@@ -123,6 +124,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
         OrganizationGuard,
         CsrfGuard,
         PaymentIntentsService,
+        MtnPaymentInitiationService,
         MtnCallbackProcessor,
         MtnMomoClient,
         BillingService,
