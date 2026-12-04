@@ -9,10 +9,11 @@ import { RequestMethod, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { hashPassword } from '@truevine/auth/passwords';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import { bootstrapPlatformOwner } from '../../../infrastructure/scripts/bootstrap-platform-owner.mjs';
 import { executeRollout, INVENTORY_DIGEST, ROLLOUT_ACCOUNTS } from '../../../infrastructure/scripts/production-test-rollout.mjs';
@@ -108,6 +109,7 @@ beforeAll(async () => {
       databaseUrl, redisUrl: 'redis://stub:6379', healthTimeoutMs: 50, serviceName: 'truevine-voice-api' })
     .overrideProvider(DATABASE_CLIENT).useValue(database)
     .overrideProvider(REDIS_CLIENT).useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT).useValue({ add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn> })
     // Fixture-only limiter: real rate-limit contracts remain covered by the
     // unchanged suite. Production tooling never substitutes its limiter.
     .overrideProvider(RATE_LIMITER).useValue({ consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 1000 }) })

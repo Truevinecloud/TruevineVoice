@@ -12,6 +12,7 @@ import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { RATE_LIMITER, TERMS_VERSION } from '../src/auth/tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import { CallPersistence } from '../src/calls/call-persistence.js';
 import { PrismaCampaignStore } from '../src/campaigns/prisma-campaign.store.js';
 import { PrismaBillingStore } from '../src/billing/prisma-billing.store.js';
@@ -155,6 +156,8 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       .useValue(effects.database)
       .overrideProvider(REDIS_CLIENT)
       .useValue(effects.redis)
+      .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+      .useValue({ add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn> })
       .overrideProvider(AUDIO_OBJECT_STORE)
       .useValue({
         backend: 'POSTGRESQL' as const,
@@ -290,6 +293,8 @@ describe('RBAC-012 cross-tenant release blocker', () => {
       .useValue(db)
       .overrideProvider(REDIS_CLIENT)
       .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+      .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+      .useValue({ add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn> })
       .overrideProvider(RATE_LIMITER)
       .useValue({ consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 10000 }) })
       .compile();

@@ -24,7 +24,7 @@ import { hashPassword } from '@truevine/auth/passwords';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import {
@@ -35,6 +35,7 @@ import { APP_CONFIG } from '../src/config/app-config.module.js';
 import type { ApiConfig } from '../src/config/api.config.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from '../src/auth/cookies.js';
 
 const TEST_CONFIG: ApiConfig = Object.freeze({
@@ -47,6 +48,12 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   healthTimeoutMs: 50,
   serviceName: 'truevine-voice-api',
 });
+
+/** Mock BullMQ queue: e2e tests exercise the API, not the worker. The real
+ * queue consumer runs in the worker app and is covered by its own suite. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })),
+};
 
 const PASSWORD = 'a-long-enough-passphrase';
 
@@ -156,6 +163,8 @@ beforeAll(async () => {
     .useValue(database)
     .overrideProvider(REDIS_CLIENT)
     .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue(mockCampaignExecutionQueue)
     // Rate limiting is replaced deliberately: every request arrives from
     // 127.0.0.1, so the real limiter would correctly refuse after a handful of
     // calls - for a reason unrelated to what this suite tests.

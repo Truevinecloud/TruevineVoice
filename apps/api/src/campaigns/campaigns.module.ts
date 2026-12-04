@@ -28,15 +28,13 @@ import { PrismaCampaignStore } from './prisma-campaign.store.js';
 import {
   CAMPAIGN_ACTIVATION_STORE,
   CAMPAIGN_EXECUTION_QUEUE_CLIENT,
+  CAMPAIGN_SETTLEMENT,
   CAMPAIGN_STORE,
 } from './tokens.js';
 import { REDIS_CLIENT } from '../tokens.js';
+import { VoiceUsageSettlement } from './voice-usage-settlement.js';
 
 @Module({
-  // Explicit, even though `InfrastructureModule` is `@Global()`. Relying on a
-  // global provider being registered before this module is initialised is an
-  // ordering assumption, and it fails in a testing module that overrides the
-  // client. Declaring the import states the dependency instead of implying it.
   imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule, PricingModule],
   controllers: [CampaignsController],
   providers: [
@@ -45,12 +43,18 @@ import { REDIS_CLIENT } from '../tokens.js';
     CampaignActivationService,
     { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
     // Queue producer: one BullMQ client reusing the API's Redis connection.
+    // Production always creates a real queue; tests override this provider.
     {
       provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
       useFactory: (redis: Redis) => createCampaignExecutionQueue(createBullConnection(redis)),
       inject: [REDIS_CLIENT],
     },
+    // W5-01 voice usage settlement: invoked inside the callback receipt
+    // transaction. Exported as CAMPAIGN_SETTLEMENT so Africa's Talking callback
+    // module can wire it without reaching into campaign internals.
+    VoiceUsageSettlement,
+    { provide: CAMPAIGN_SETTLEMENT, useExisting: VoiceUsageSettlement },
   ],
-  exports: [CampaignsService, CampaignActivationService],
+  exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })
 export class CampaignsModule {}

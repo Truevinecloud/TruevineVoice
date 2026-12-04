@@ -186,6 +186,7 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
             <th>Billing profile</th>
             <th>Wallets</th>
             <th>Top-ups</th>
+            <th>Tariffs</th>
           </tr>
         </thead>
         <tbody>
@@ -216,6 +217,14 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
                         {topUp.currency} {topUp.totalRequestedMinor} ({topUp.requestCount})
                       </div>
                     ))}
+              </td>
+              <td>
+                <Link
+                  href={`/admin/organizations/${encodeURIComponent(organization.id)}/tariffs`}
+                  className="quiet-button"
+                >
+                  Manage
+                </Link>
               </td>
             </tr>
           ))}

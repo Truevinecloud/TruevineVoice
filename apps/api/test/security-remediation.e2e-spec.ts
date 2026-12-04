@@ -10,9 +10,10 @@ import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import { NullEmailSender } from '@truevine/messaging';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import {
   PrismaAuditStore,
@@ -83,6 +84,8 @@ beforeAll(async () => {
     .useValue(db)
     .overrideProvider(REDIS_CLIENT)
     .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue({ add: vi.fn(async () => ({ id: 'mock-job' })) as unknown as ReturnType<typeof vi.fn> })
     // The HTTP IP limiter is covered separately. These tests isolate the real
     // persistent per-account protection and repeated DB concurrency contracts.
     .overrideProvider(RATE_LIMITER)

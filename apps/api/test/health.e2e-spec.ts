@@ -7,6 +7,7 @@ import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import type { ApiConfig } from '../src/config/api.config.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 
 /**
  * `GET /health` over the real HTTP stack, with infrastructure clients replaced
@@ -23,6 +24,11 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   healthTimeoutMs: 50,
   serviceName: 'truevine-voice-api',
 });
+
+/** Mock BullMQ queue: e2e tests exercise the API, not the worker. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })),
+};
 
 /**
  * Fakes must satisfy the full lifecycle contract, not just the surface the
@@ -49,6 +55,8 @@ async function createTestApp(overrides: {
     .useValue(overrides.database)
     .overrideProvider(REDIS_CLIENT)
     .useValue(overrides.redis)
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue(mockCampaignExecutionQueue)
     .compile();
 
   const app = moduleRef.createNestApplication();

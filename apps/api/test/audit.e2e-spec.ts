@@ -6,7 +6,7 @@ import { hashPassword } from '@truevine/auth/passwords';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { APP_CONFIG } from '../src/config/app-config.module.js';
 import type { ApiConfig } from '../src/config/api.config.js';
@@ -14,6 +14,7 @@ import { CSRF_COOKIE, CSRF_HEADER, SESSION_COOKIE } from '../src/auth/cookies.js
 import { AppModule } from '../src/app.module.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 import {
   assertConnectedToDisposableDatabase,
   assertDisposableDatabase,
@@ -29,6 +30,12 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   healthTimeoutMs: 50,
   serviceName: 'truevine-voice-api',
 });
+
+/** Mock BullMQ queue: e2e tests exercise the API, not the worker. */
+const mockCampaignExecutionQueue = {
+  add: vi.fn(async () => ({ id: 'mock-job' })),
+};
+
 const PASSWORD = 'a-long-enough-passphrase';
 const RUN = randomUUID().replace(/-/g, '').slice(0, 8);
 const ORG_A = randomUUID();
@@ -221,6 +228,8 @@ beforeAll(async () => {
     .useValue(database)
     .overrideProvider(REDIS_CLIENT)
     .useValue({ ping: async () => 'PONG', disconnect: () => undefined })
+    .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT)
+    .useValue(mockCampaignExecutionQueue)
     .overrideProvider(RATE_LIMITER)
     .useValue({ consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 1000 }) })
     .compile();

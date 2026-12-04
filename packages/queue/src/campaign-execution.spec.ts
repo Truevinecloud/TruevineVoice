@@ -1,6 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { CAMPAIGN_EXECUTION_QUEUE, createCampaignExecutionQueue } from './campaign-execution.js';
+
+vi.mock('bullmq', () => {
+  class MockQueue {
+    constructor(name: string, opts: unknown) {
+      this.name = name;
+      this.opts = opts;
+    }
+    name = CAMPAIGN_EXECUTION_QUEUE;
+    opts = {
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 1_000 },
+      },
+    };
+  }
+  return { Queue: MockQueue };
+});
 
 describe('campaign execution queue', () => {
   it('uses a stable queue name', () => {
