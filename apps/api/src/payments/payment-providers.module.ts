@@ -25,5 +25,6 @@ import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
       inject: [APP_CONFIG],
     },
   ],
+  exports: [PAYMENT_PROVIDER_STORE, PAYMENT_CREDENTIAL_CIPHER, MtnMomoClient],
 })
 export class PaymentProvidersModule {}

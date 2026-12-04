@@ -91,7 +91,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
   }
 
   private async findReconcilableIntents(): Promise<ReconcilableIntent[]> {
-    const rows = await this.prisma.$queryRaw<ReconcilableIntent[]>`
+    const rows = await this.prisma.$queryRawUnsafe<ReconcilableIntent[]>(`
       SELECT
         pi.id::text,
         pi.organization_id::text,
@@ -108,8 +108,8 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
         COUNT(pa.id) AS attempt_count
       FROM payment_intents pi
       LEFT JOIN payment_attempts pa ON pa.payment_intent_id = pi.id AND pa.organization_id = pi.organization_id
-      WHERE pi.provider = ${MTN_PROVIDER}
-        AND pi.environment = ${SANDBOX_ENVIRONMENT}
+      WHERE pi.provider = '${MTN_PROVIDER}'
+        AND pi.environment = '${SANDBOX_ENVIRONMENT}'
         AND pi.status IN ('PENDING', 'INITIATED', 'VERIFYING', 'RECONCILIATION_REQUIRED')
       GROUP BY pi.id, pi.organization_id, pi.purpose, pi.amount_minor, pi.currency, pi.status,
                pi.idempotency_key, pi.provider, pi.environment, pi.provider_reference,
@@ -117,7 +117,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
       HAVING COUNT(pa.id) < ${MAX_RECONCILIATION_ATTEMPTS}
       ORDER BY pi.created_at ASC
       LIMIT 50
-    `;
+    `);
 
     return (rows ?? []).map((row) => ({
       ...row,

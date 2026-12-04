@@ -19,7 +19,6 @@ import { MtnCallbackController } from './mtn-callback.controller.js';
   providers: [
     PaymentIntentsService,
     { provide: PAYMENT_INTENT_STORE, useClass: PrismaPaymentIntentStore },
-    MtnMomoClient,
     MtnPaymentInitiationService,
     MtnCallbackProcessor,
     MtnReconciliationWorker,
