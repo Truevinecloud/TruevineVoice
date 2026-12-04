@@ -922,6 +922,7 @@ export class PrismaContactStore implements ContactStore {
     updatedAt: Date;
     groupLinks: readonly {
       group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
+      [key: string]: unknown;
     }[];
   }): ContactRecord {
     return {

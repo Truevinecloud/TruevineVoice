@@ -12,7 +12,8 @@ import type { CampaignPricing } from '@truevine/pricing';
 import { summarizeCampaignPricing } from '@truevine/pricing';
 
 import { VoiceTariffService } from './voice-tariff.service.js';
-import { VoiceTariffStore } from '../tokens.js';
+import type { VoiceTariffStore } from './voice-tariff.service.js';
+import { VOICE_TARIFF_STORE } from '../tokens.js';
 
 export interface PricingResolver {
   resolve(
@@ -25,7 +26,7 @@ export interface PricingResolver {
 export class DatabasePricingResolver implements PricingResolver {
   constructor(
     private readonly tariff: VoiceTariffService,
-    @Inject(VoiceTariffStore) private readonly store: VoiceTariffStore,
+    @Inject(VOICE_TARIFF_STORE) private readonly store: VoiceTariffStore,
   ) {}
 
   async resolve(

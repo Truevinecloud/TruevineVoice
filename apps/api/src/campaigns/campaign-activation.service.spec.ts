@@ -116,12 +116,17 @@ function serviceFactory(overrides: {
   const audio = overrides.audio ?? [{ id: 'audio-1' }];
   const queueAdd = overrides.queueAdd ?? vi.fn().mockResolvedValue(undefined);
   const pricing = overrides.pricing ?? { resolve: async () => FULL_PRICING };
-  
-  const mockPrisma: PrismaClient = {
-    campaign: {
-      findUnique: vi.fn().mockResolvedValue(baseCampaign()),
-    },
-    ...overrides.prisma,
+
+  const campaignMock = {
+    findUnique: vi.fn().mockResolvedValue(baseCampaign()),
+    ...(overrides.prisma?.campaign ?? {}),
+  };
+
+  const mockPrisma = {
+    campaign: campaignMock,
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work({})),
+    $queryRaw: vi.fn(),
+    $queryRawUnsafe: vi.fn(),
   } as unknown as PrismaClient;
 
   const service = new CampaignActivationService(

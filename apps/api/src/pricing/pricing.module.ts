@@ -13,20 +13,20 @@ import { DatabasePricingResolver } from './pricing-resolver.service.js';
 import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
 import { VoiceTariffService } from './voice-tariff.service.js';
 import { TariffController } from './tariff.controller.js';
-import { PRICING_RESOLVER, VoiceTariffStore } from '../tokens.js';
+import { PRICING_RESOLVER, VOICE_TARIFF_STORE } from '../tokens.js';
 
 @Module({
   controllers: [TariffController],
   providers: [
     VoiceTariffService,
     { provide: PrismaVoiceTariffStore, useClass: PrismaVoiceTariffStore },
-    { provide: VoiceTariffStore, useExisting: PrismaVoiceTariffStore },
+    { provide: VOICE_TARIFF_STORE, useExisting: PrismaVoiceTariffStore },
     DatabasePricingResolver,
     {
       provide: PRICING_RESOLVER,
       useExisting: DatabasePricingResolver,
     },
   ],
-  exports: [VoiceTariffService, PrismaVoiceTariffStore, VoiceTariffStore, DatabasePricingResolver, PRICING_RESOLVER],
+  exports: [VoiceTariffService, PrismaVoiceTariffStore, DatabasePricingResolver, PRICING_RESOLVER, VOICE_TARIFF_STORE],
 })
 export class PricingModule {}

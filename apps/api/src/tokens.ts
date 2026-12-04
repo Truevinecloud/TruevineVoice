@@ -16,5 +16,5 @@ export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 /** Pricing resolver for campaign activation and preflight. */
 export const PRICING_RESOLVER = Symbol('PRICING_RESOLVER');
 
-/** Voice tariff store interface. */
-export const VoiceTariffStore = Symbol('VoiceTariffStore');
+/** Voice tariff store interface token. */
+export const VOICE_TARIFF_STORE = Symbol('VOICE_TARIFF_STORE');
