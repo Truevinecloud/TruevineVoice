@@ -148,6 +148,11 @@ export const AUDIT_ACTIONS = [
   'platform.payment_provider.configured',
   'platform.payment_provider.activated',
   'platform.payment_provider.deactivated',
+  'platform.voice_provider.configured',
+  'platform.voice_provider.activated',
+  'platform.voice_provider.deactivated',
+  'platform.voice_provider.credentials_rotated',
+  'platform.voice_provider.credentials_reencrypted',
 
   'platform.admin.roles_viewed',
   'platform.admin.role_granted',
@@ -258,4 +263,5 @@ export function isSafeAuditMetadata(metadata: Readonly<Record<string, unknown>>)
   };
   return safe(metadata, 0);
 }
+
 
