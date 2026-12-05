@@ -1,4 +1,4 @@
-import { selectMembership } from '../../lib/organization-context';
+﻿import { selectMembership } from '../../lib/organization-context';
 import { redirect } from 'next/navigation';
 
 import { fetchCampaigns, fetchInvitations, fetchMembers, fetchOrganization } from '../../lib/org-api';
@@ -7,6 +7,10 @@ import { summarizeCampaigns } from '../../lib/campaigns';
 import { formatUgx } from '../../lib/billing';
 import { currentSession, hasPermission } from '../../lib/session';
 import { EmptyState, PageHeader, SectionCard } from './AppUI';
+
+function roleLabel(role: string): string {
+  return role.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 /**
  * Organization dashboard.
@@ -26,10 +30,6 @@ export default async function DashboardPage({
   if (!session.ok) redirect('/sign-in');
 
   const params = await searchParams;
-
-  // Only ever fall back to a membership the caller actually holds. Reading an
-  // organization id from the URL without checking it is the cross-tenant bug
-  // this whole task exists to prevent.
   const membership = selectMembership(session.me.memberships, params.organization);
 
   if (params.organization !== undefined && !membership) {
@@ -48,9 +48,7 @@ export default async function DashboardPage({
       <>
         <PageHeader title="Welcome" description="Your Truevine Voice account is ready." />
         <SectionCard>
-          <EmptyState
-            title={session.me.memberships.length ? 'No available workspace' : 'No organization yet'}
-          >
+          <EmptyState title={session.me.memberships.length ? 'No available workspace' : 'No organization yet'}>
             {session.me.memberships.length
               ? 'Your workspaces are currently unavailable. Contact your organization owner or platform support.'
               : 'Accept an invitation, or ask an organization owner to invite you.'}
@@ -79,8 +77,7 @@ export default async function DashboardPage({
 
   const outstanding = invitations?.filter((invitation) => invitation.outstanding) ?? null;
   const loadedCampaigns = campaigns ?? null;
-  const campaignSummary =
-    loadedCampaigns === null ? null : summarizeCampaigns(loadedCampaigns);
+  const campaignSummary = loadedCampaigns === null ? null : summarizeCampaigns(loadedCampaigns);
   const organizationParam = `organization=${encodeURIComponent(organizationId)}`;
 
   return (
@@ -88,11 +85,38 @@ export default async function DashboardPage({
       <PageHeader
         eyebrow="Organization workspace"
         title={organization?.name ?? membership.organizationName}
-        description={`Signed in as ${membership.role.replace(/_/g, ' ').toLowerCase()} in this organization.`}
+        description={`Signed in as ${roleLabel(membership.role)}. Showing only data this role can access.`}
       />
 
+      <dl className="dashboard-metrics" aria-label="Key workspace metrics">
+        {canReadBilling && (
+          <div>
+            <dt>Confirmed wallet balance</dt>
+            <dd>{billing ? formatUgx(billing.wallet.amountMinor) : 'Unavailable'}</dd>
+          </div>
+        )}
+        {canReadCampaigns && (
+          <div>
+            <dt>Campaign records</dt>
+            <dd>{campaignSummary ? campaignSummary.total : 'Unavailable'}</dd>
+          </div>
+        )}
+        {canReadMembers && (
+          <div>
+            <dt>Team members</dt>
+            <dd>{members ? members.length : 'Unavailable'}</dd>
+          </div>
+        )}
+        {canReadInvitations && (
+          <div>
+            <dt>Pending invitations</dt>
+            <dd>{outstanding ? outstanding.length : 'Unavailable'}</dd>
+          </div>
+        )}
+      </dl>
+
       {(canReadContacts || canReadCampaigns || canReadReports || canReadAudio) && (
-        <SectionCard title="Your workspace" description="Areas this role can open.">
+        <SectionCard title="Your workspace" description="Open areas available to your role.">
           <nav className="dashboard-shortcuts" aria-label="Authorized workspace areas">
             {canReadContacts && (
               <a className="dashboard-shortcut" href={`/app/contacts?${organizationParam}`}>
@@ -109,7 +133,7 @@ export default async function DashboardPage({
             {canReadReports && (
               <a className="dashboard-shortcut" href={`/app/reports?${organizationParam}`}>
                 <strong>Reports</strong>
-                <span>Campaign record status.</span>
+                <span>Review campaign record status.</span>
               </a>
             )}
             {canReadAudio && (
@@ -123,44 +147,23 @@ export default async function DashboardPage({
       )}
 
       {canReadCampaigns && (
-        <SectionCard
-          title="Campaigns"
-          description="Counts derived from this organization’s campaign records."
-        >
+        <SectionCard title="Campaigns" description="Counts derived from this organization’s campaign records.">
           {loadedCampaigns === null || campaignSummary === null ? (
-            <p className="notice notice-error" role="alert">
-              Campaign records could not be loaded.
-            </p>
+            <p className="notice notice-error" role="alert">Campaign records could not be loaded.</p>
           ) : loadedCampaigns.length === 0 ? (
             <EmptyState
               title="No campaign records yet"
-              action={
-                <a className="button-primary" href={`/app/campaigns?${organizationParam}`}>
-                  Open campaigns
-                </a>
-              }
+              action={<a className="button-primary" href={`/app/campaigns?${organizationParam}`}>Open campaigns</a>}
             >
               A Campaign Manager can prepare a draft. Preparing a draft does not place any calls.
             </EmptyState>
           ) : (
             <>
               <dl className="dashboard-metrics">
-                <div>
-                  <dt>Total records</dt>
-                  <dd>{campaignSummary.total}</dd>
-                </div>
-                <div>
-                  <dt>Drafts</dt>
-                  <dd>{campaignSummary.drafts}</dd>
-                </div>
-                <div>
-                  <dt>Drafts with a schedule</dt>
-                  <dd>{campaignSummary.scheduledDrafts}</dd>
-                </div>
-                <div>
-                  <dt>Other statuses</dt>
-                  <dd>{campaignSummary.otherStatuses}</dd>
-                </div>
+                <div><dt>Total records</dt><dd>{campaignSummary.total}</dd></div>
+                <div><dt>Drafts</dt><dd>{campaignSummary.drafts}</dd></div>
+                <div><dt>Drafts with schedule</dt><dd>{campaignSummary.scheduledDrafts}</dd></div>
+                <div><dt>Other statuses</dt><dd>{campaignSummary.otherStatuses}</dd></div>
               </dl>
               <p className="field-hint">
                 Draft schedule values are planning metadata on draft records. Confirm execution status from campaign review/reports after activation or scheduling. <a href={`/app/campaigns?${organizationParam}`}>Open campaigns</a>
@@ -173,38 +176,23 @@ export default async function DashboardPage({
       {canReadMembers && (
         <SectionCard title="Team" description="People who have access to this organization.">
           {members === null ? (
-            <p className="notice notice-error" role="alert">
-              Team members could not be loaded.
-            </p>
+            <p className="notice notice-error" role="alert">Team members could not be loaded.</p>
           ) : members.length === 0 ? (
             <p>No members are listed for this organization.</p>
           ) : (
-            <p>
-              {members.length} {members.length === 1 ? 'member' : 'members'}.{' '}
-              <a href={`/app/team?${organizationParam}`}>View the team</a>
-            </p>
+            <p>{members.length} {members.length === 1 ? 'member' : 'members'}. <a href={`/app/team?${organizationParam}`}>View the team</a></p>
           )}
         </SectionCard>
       )}
 
       {canReadInvitations && (
-        <SectionCard
-          title="Pending invitations"
-          description="Outstanding invitations for this organization."
-        >
+        <SectionCard title="Pending invitations" description="Outstanding invitations for this organization.">
           {outstanding === null ? (
-            <p className="notice notice-error" role="alert">
-              Invitations could not be loaded.
-            </p>
+            <p className="notice notice-error" role="alert">Invitations could not be loaded.</p>
           ) : outstanding.length === 0 ? (
             <p>No invitations are waiting for a response.</p>
           ) : (
-            <p>
-              {outstanding.length}{' '}
-              {outstanding.length === 1 ? 'invitation is' : 'invitations are'} waiting for a
-              response.{' '}
-              <a href={`/app/invitations?${organizationParam}`}>Review them</a>
-            </p>
+            <p>{outstanding.length} {outstanding.length === 1 ? 'invitation is' : 'invitations are'} waiting for a response. <a href={`/app/invitations?${organizationParam}`}>Review them</a></p>
           )}
         </SectionCard>
       )}
@@ -212,33 +200,22 @@ export default async function DashboardPage({
       {canReadBilling && (
         <SectionCard title="Billing" description="Confirmed wallet balance from ledger records.">
           {billing ? (
-            <>
-              <dl className="dashboard-metrics">
-                <div>
-                  <dt>Confirmed wallet balance</dt>
-                  <dd>{formatUgx(billing.wallet.amountMinor)}</dd>
-                </div>
-              </dl>
-              <p className="field-hint">
-                Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
-              </p>
-            </>
+            <p className="field-hint">
+              Confirmed balance: <strong>{formatUgx(billing.wallet.amountMinor)}</strong>. Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
+            </p>
           ) : (
             <p className="notice notice-error" role="alert">Billing information could not be loaded.</p>
           )}
         </SectionCard>
       )}
 
-      <SectionCard
-        title="Product status"
-        description="Availability based on the current implementation."
-      >
+      <SectionCard title="Product status" description="Availability based on the current implementation.">
         <p>
-          Campaign execution, call history and campaign outcomes are not available yet. No activity
-          metrics are fabricated. Areas without an entry in the navigation are not available to your
-          role.
+          Campaign execution, call history and campaign outcomes are not available yet. No activity metrics are fabricated.
         </p>
       </SectionCard>
     </>
   );
 }
+
+
