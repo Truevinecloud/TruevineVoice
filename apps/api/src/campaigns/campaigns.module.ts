@@ -40,7 +40,12 @@ import { VoiceUsageSettlement } from './voice-usage-settlement.js';
     CampaignActivationService,
     { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore },
     { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
+    // W5-01 voice usage settlement: invoked inside the callback receipt
+    // transaction. Exported as CAMPAIGN_SETTLEMENT so Africa's Talking callback
+    // module can wire it without reaching into campaign internals.
+    VoiceUsageSettlement,
+    { provide: CAMPAIGN_SETTLEMENT, useExisting: VoiceUsageSettlement },
   ],
-  exports: [CampaignsService, CampaignActivationService],
+  exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })
 export class CampaignsModule {}
