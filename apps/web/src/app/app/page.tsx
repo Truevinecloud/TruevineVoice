@@ -116,7 +116,7 @@ export default async function DashboardPage({
       </dl>
 
       {(canReadContacts || canReadCampaigns || canReadReports || canReadAudio) && (
-        <SectionCard title="Quick actions" description="Open areas available to your role.">
+        <SectionCard title="Your workspace" description="Open areas available to your role.">
           <nav className="dashboard-shortcuts" aria-label="Authorized workspace areas">
             {canReadContacts && (
               <a className="dashboard-shortcut" href={`/app/contacts?${organizationParam}`}>
@@ -217,4 +217,5 @@ export default async function DashboardPage({
     </>
   );
 }
+
 
