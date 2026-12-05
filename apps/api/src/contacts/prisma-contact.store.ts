@@ -80,13 +80,9 @@ const importView = (row: {
   completedAt: row.completedAt,
 });
 
-type PrismaGroupLinkItem = {
-  group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
-  contactId: string;
-  groupId: string;
-  createdAt: Date;
-  updatedAt: Date;
-};
+type PrismaGroupLinkItem = 
+  { group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date } }
+  & { contactId: string; groupId: string; createdAt: Date; updatedAt: Date };
 
 @Injectable()
 export class PrismaContactStore implements ContactStore {
