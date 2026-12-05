@@ -62,7 +62,7 @@ export default function EditRolePage() {
 
         const actorPermissions = ORGANIZATION_ROLE_PERMISSIONS[mem.role as OrganizationRole] ?? [];
         const allActorPermissions = [...new Set([...actorPermissions, ...(mem.permissions ?? [])])];
-        setDelegablePermissions(allActorPermissions);
+        setDelegablePermissions(allActorPermissions.filter((permission) => isCustomDelegablePermission(permission as Parameters<typeof isCustomDelegablePermission>[0])));
 
         const roleData = await request<Role>(`/organizations/${encodeURIComponent(organizationId)}/roles/${encodeURIComponent(roleId)}`);
         if (!roleData || roleData.type === 'SYSTEM') {
@@ -327,6 +327,7 @@ function PermissionCategory({
     </fieldset>
   );
 }
+
 
 
 
