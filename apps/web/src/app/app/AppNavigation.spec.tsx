@@ -87,6 +87,7 @@ describe('AppNavigation', () => {
       'Organization Settings',
       'Team Members',
       'Invitations',
+      'Roles & Permissions',
       'Billing',
       'My Profile',
     ]);

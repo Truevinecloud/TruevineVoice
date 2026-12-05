@@ -87,6 +87,13 @@ export function organizationNavigationItems(
       permissions: ['invitation:read'],
     },
     {
+      label: 'Roles & Permissions',
+      href: `/app/roles?organization=${organization}`,
+      group: 'Organization',
+      icon: 'shield',
+      permissions: ['organization:update'],
+    },
+    {
       label: 'Billing',
       href: `/app/billing?organization=${organization}`,
       group: 'Organization',
@@ -159,6 +166,12 @@ function NavIcon({ name }: { readonly name: string }): React.JSX.Element {
       <>
         <rect x="3" y="5" width="18" height="14" rx="2" />
         <path d="m3 7 9 6 9-6" />
+      </>
+    ),
+    shield: (
+      <>
+        <path d="M12 3 20 6v5c0 5.25-3.4 8.74-8 10-4.6-1.26-8-4.75-8-10V6l8-3Z" />
+        <path d="m9 12 2 2 4-5" />
       </>
     ),
     wallet: (

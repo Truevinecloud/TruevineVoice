@@ -31,10 +31,10 @@ import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
 const MAX_CALLBACK_URL_LENGTH = 512;
 
 const CONNECTION_TESTING = Object.freeze({
-  available: false,
-  code: 'not_available',
+  available: true,
+  code: 'available',
   reason:
-    'No reviewed MTN or Airtel client is linked in this build. Connection testing is disabled rather than reporting a simulated success.',
+    'Manual connection testing is available for configured MTN MoMo environments. Airtel Money connection testing is not available yet.',
 });
 
 const READ_ACTIONS = {
@@ -126,6 +126,21 @@ function requireOnlyKeys(body: Record<string, unknown>, allowed: readonly string
   }
 }
 
+function isProviderOwnedCallbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === 'momodeveloper.mtn.com' ||
+    host === 'sandbox.momodeveloper.mtn.com' ||
+    host === 'proxy.momoapi.mtn.com' ||
+    host === 'erinome.mtn.com' ||
+    host.endsWith('.momodeveloper.mtn.com') ||
+    host.endsWith('.momoapi.mtn.com') ||
+    host === 'openapiuat.airtel.africa' ||
+    host === 'openapi.airtel.africa' ||
+    host.endsWith('.airtel.africa')
+  );
+}
+
 function requireCallbackUrl(value: unknown): string {
   if (typeof value !== 'string') {
     invalid('invalid_callback_url', 'The callback URL must be an HTTPS URL.');
@@ -160,6 +175,12 @@ function requireCallbackUrl(value: unknown): string {
   }
   if (url.hostname.length === 0) {
     invalid('invalid_callback_url', 'The callback URL must name a host.');
+  }
+  if (isProviderOwnedCallbackHost(url.hostname)) {
+    invalid(
+      'invalid_callback_url',
+      'The callback URL must be a public application callback endpoint, not a provider API or provisioning URL.',
+    );
   }
 
   const normalized = url.toString();
@@ -213,13 +234,23 @@ function viewFor(
       : 'NOT_CONFIGURED';
 
   const callbackUrlConfigured = row?.callbackUrl !== null && row?.callbackUrl !== undefined;
+  const callbackUrlSafe =
+    typeof row?.callbackUrl === 'string'
+      ? (() => {
+          try {
+            return !isProviderOwnedCallbackHost(new URL(row.callbackUrl).hostname);
+          } catch {
+            return false;
+          }
+        })()
+      : false;
   const callbackRouteAvailable = provider === 'MTN_MOMO';
-  const transactionVerificationOperational = configured && callbackRouteAvailable;
+  const transactionVerificationOperational = configured && callbackRouteAvailable && callbackUrlSafe;
   const walletReconciliationOperational = true;
   const sandboxReady =
-    environment === 'SANDBOX' && configured && callbackUrlConfigured && active;
+    environment === 'SANDBOX' && configured && callbackUrlConfigured && callbackUrlSafe && active;
   const productionReady =
-    environment === 'PRODUCTION' && configured && callbackUrlConfigured && active;
+    environment === 'PRODUCTION' && configured && callbackUrlConfigured && callbackUrlSafe && active;
 
   return {
     provider,
@@ -230,7 +261,7 @@ function viewFor(
     configured,
     credentialsPresent: configured,
     credentialsConfigured: configured,
-    credentialsVerified: active && configured && callbackUrlConfigured,
+    credentialsVerified: active && configured && callbackUrlConfigured && callbackUrlSafe,
     callbackUrlConfigured,
     callbackRouteAvailable,
     transactionVerificationOperational,

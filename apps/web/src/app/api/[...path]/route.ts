@@ -63,6 +63,9 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/invitations$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/invitations\/[^/]+$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/ownership\/transfer$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/wallet$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/wallet\/transactions$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/billing$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/billing$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/wallet\/top-ups$/ },
   // Tenant-scoped custom roles and assignments.
@@ -91,6 +94,8 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/preflight$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/activate$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/schedule$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/contacts$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/contacts\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/contacts\/[^/]+$/ },
@@ -110,7 +115,12 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/contact-imports\/[^/]+$/ },
 
   // Tenant-scoped campaign reports. The API enforces reporting:read.
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/reports\/campaign-status$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/summary$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/campaigns$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/campaigns\/[^/]+$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/calls$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/calls\.csv$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/analytics\/campaigns\/[^/]+\/calls$/ },
 
   // Invitation acceptance.

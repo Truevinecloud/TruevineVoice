@@ -24,12 +24,14 @@ function service(storeOverrides: Partial<OperationsStore> = {}) {
   const health = { check: vi.fn(async () => ({ status: 'ok', dependencies: {} })) };
   const observability = { state: { samples: {}, evaluations: [] } };
   const pilotMetrics = { report: vi.fn(async () => ({ status: 'test' })) };
+  const voiceProviders = { diagnostics: vi.fn(async () => []) };
   return {
-    operations: new OperationsService(store, health as never, observability as never, pilotMetrics as never),
+    operations: new OperationsService(store, health as never, observability as never, pilotMetrics as never, voiceProviders as never),
     store,
     health,
     observability,
     pilotMetrics,
+    voiceProviders,
   };
 }
 
@@ -62,9 +64,20 @@ describe('OperationsService', () => {
     });
   });
 
-  it('reports provider integration as unavailable instead of inventing call health', async () => {
+  it('reports voice provider status from stored diagnostics without inventing call health', async () => {
     const state = service();
     const report = await state.operations.healthReport();
-    expect(report.voiceProvider).toEqual({ status: 'not_integrated', activeCalls: null });
+    expect(report.voiceProvider).toMatchObject({ status: 'not_configured', activeCalls: null });
+    expect(report.voiceProvider.detail).toContain('No voice provider configuration');
+  });
+
+  it('reports configured-but-inactive voice provider distinctly', async () => {
+    const state = service();
+    (state.voiceProviders.diagnostics as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      { environment: 'SANDBOX', configured: true, enabled: false, ready: false, reasons: [{ code: 'NOT_ENABLED', message: 'x' }] },
+      { environment: 'PRODUCTION', configured: false, enabled: false, ready: false, reasons: [] },
+    ]);
+    const report = await state.operations.healthReport();
+    expect(report.voiceProvider).toMatchObject({ status: 'configured_inactive', activeCalls: null });
   });
 });

@@ -193,7 +193,7 @@ export function CampaignDetail({
       const result = await request<ActivationView>(`${base}/${kind}`, {
         method: 'POST',
         headers: { 'idempotency-key': idempotencyKey },
-        body: kind === 'schedule' ? { scheduledAt: scheduledIso } : (scheduledIso ? { scheduledAt: scheduledIso } : {}),
+        body: kind === 'schedule' ? { scheduledAt: scheduledIso } : {},
       });
       setActivationResult(result);
       const refreshed = await request<Campaign>(base);
@@ -346,13 +346,16 @@ export function CampaignDetail({
             ) : (
               <>
                 <label>
-                  Schedule time (optional for start now)
+                  Schedule time (required for Schedule campaign)
                   <input
                     type="datetime-local"
                     value={scheduleAt}
                     min={minimumScheduleValue()}
                     max={maximumScheduleValue()}
-                    onChange={(event) => setScheduleAt(event.target.value)}
+                    onChange={(event) => {
+                      setScheduleAt(event.target.value);
+                      setConfirmAction(null);
+                    }}
                     disabled={busy !== null}
                   />
                 </label>

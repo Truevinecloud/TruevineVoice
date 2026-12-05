@@ -25,7 +25,7 @@ type Campaign = {
 
 type Health = {
   application: { status: string; dependencies: Record<string, { status: string }> };
-  voiceProvider: { status: string; activeCalls: number | null };
+  voiceProvider: { status: string; activeCalls: number | null; detail?: string };
 };
 
 type Operator = { platformRole: 'PLATFORM_OWNER' | 'OPERATIONS_ADMIN' | 'AUDITOR' };
@@ -415,7 +415,7 @@ export default function OperationsDashboard() {
             <HealthCard label="API" value={health?.application.status ?? 'unknown'} />
             <HealthCard label="PostgreSQL" value={health?.application.dependencies.postgres?.status ?? 'unknown'} />
             <HealthCard label="Redis" value={health?.application.dependencies.redis?.status ?? 'unknown'} />
-            <HealthCard label="Voice provider" value={health?.voiceProvider.status ?? 'unknown'} detail="No provider integration is configured." />
+            <HealthCard label="Voice provider" value={health?.voiceProvider.status ?? 'unknown'} detail={health?.voiceProvider.detail ?? 'Voice provider status unavailable.'} />
           </section>
 
           {/* Observability Metrics */}
@@ -591,7 +591,7 @@ export default function OperationsDashboard() {
                 <strong>{campaigns.filter((campaign) => campaign.emergencyStoppedAt).length}</strong>
               </div>
             </div>
-            {health && (health.application.status.toLowerCase() !== 'ok' || health.voiceProvider.status.toLowerCase() !== 'up') && (
+            {health && (health.application.status.toLowerCase() !== 'ok' || !['up', 'sandbox_ready', 'production_ready'].includes(health.voiceProvider.status.toLowerCase())) && (
               <p className="notice form-error" role="alert">
                 One or more operational dependencies are degraded. Review provider and service status before taking action.
               </p>

@@ -22,11 +22,17 @@ export function BillingView({
         <p>Only confirmed ledger entries affect this balance.</p>
       </SectionCard>
       <SectionCard
-        title="Top-ups"
-        description="Request wallet funding. MTN Mobile Money payments are initiated immediately."
+        title="Fund wallet"
+        description="Use MTN Mobile Money for a payment request. Manual funding requests record intent only and do not collect payment automatically."
       >
-        {canUpdate && <TopUpForm organizationId={organizationId} />}
         {canUpdate && <MtnTopUpForm organizationId={organizationId} />}
+        {canUpdate && (
+          <details className="billing-manual-request">
+            <summary className="button-secondary billing-manual-request__summary">Request top-up (manual request)</summary>
+            <p className="field-hint">This records a funding request only. It does not add wallet funds and no payment is collected automatically.</p>
+            <TopUpForm organizationId={organizationId} />
+          </details>
+        )}
         <h3 className="subsection-title">Recent requests</h3>
         {billing.topUps.length === 0 ? (
           <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>

@@ -1,4 +1,4 @@
-import { HttpException } from '@nestjs/common';
+﻿import { HttpException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FakeAuditStore } from '../../test/fakes/auth.fakes.js';
@@ -56,7 +56,7 @@ describe('PaymentProvidersService', () => {
         expect(environment.activationBlockedReason).toBe('credentials_required');
       }
     }
-    expect(view.connectionTesting).toMatchObject({ available: false, code: 'not_available' });
+    expect(view.connectionTesting).toMatchObject({ available: true, code: 'available' });
     expect(audit.identityEvents.map((event) => event.action)).toEqual([
       'platform.payment_provider.configurations_viewed',
     ]);
@@ -139,6 +139,21 @@ describe('PaymentProvidersService', () => {
     }
   });
 
+
+  it('rejects provider API/provisioning URLs as callback destinations', async () => {
+    for (const callbackUrl of [
+      'https://sandbox.momodeveloper.mtn.com/v1_0/apiuser',
+      'https://proxy.momoapi.mtn.com/collection/v1_0/requesttopay',
+      'https://openapiuat.airtel.africa/merchant/v1/payments/',
+    ]) {
+      const { service } = setup();
+      await expectHttpError(
+        () => service.save('actor-1', 'MTN_MOMO', 'SANDBOX', { credentials: MTN, callbackUrl }),
+        400,
+        'invalid_callback_url',
+      );
+    }
+  });
   it('encrypts credentials at rest and never returns a secret', async () => {
     const { service, store } = setup();
     const result = await service.save('actor-1', 'MTN_MOMO', 'SANDBOX', {
