@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Audit action vocabulary.
  *
  * The `action` column in `security_audit_events` is a `varchar`, not a Prisma
@@ -93,6 +93,13 @@ export const AUDIT_ACTIONS = [
   'organization.invitation.revoked',
   'organization.invitation.accepted',
   'organization.ownership.transferred',
+
+  // Custom roles (RBAC). Actions are recorded with sanitized metadata only.
+  'custom_role.created',
+  'custom_role.updated',
+  'custom_role.deleted',
+  'custom_role.assigned',
+  'custom_role.unassigned',
 
   // Support lookup and diagnostics (RBAC-009). Read-only, but recorded: an
   // operator reading a customer's data is itself an event an auditor must be
@@ -251,3 +258,4 @@ export function isSafeAuditMetadata(metadata: Readonly<Record<string, unknown>>)
   };
   return safe(metadata, 0);
 }
+
