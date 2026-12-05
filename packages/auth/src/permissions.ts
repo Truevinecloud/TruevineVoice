@@ -58,6 +58,28 @@ export const ORGANIZATION_PERMISSIONS = [
   'campaign:cancel',
 ] as const;
 
+/**
+ * Permissions that may be granted through organization custom roles.
+ * Sensitive permissions (ownership transfer, member management, billing, wallet,
+ * campaign launch/pause/resume/cancel, org settings update) are intentionally excluded.
+ */
+export const CUSTOM_ROLE_DELEGABLE_PERMISSIONS = [
+  'organization:read',
+  'campaign:read',
+  'campaign:create',
+  'campaign:delete',
+  'audio:read',
+  'contact:read',
+  'contact:create',
+  'reporting:read',
+] as const satisfies readonly OrganizationPermission[];
+
+const CUSTOM_ROLE_DELEGABLE_PERMISSION_SET: ReadonlySet<string> = new Set(CUSTOM_ROLE_DELEGABLE_PERMISSIONS);
+
+export function isCustomDelegablePermission(permission: OrganizationPermission): boolean {
+  return CUSTOM_ROLE_DELEGABLE_PERMISSION_SET.has(permission);
+}
+
 export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];
 
 /** Permissions evaluated inside the Truevine platform, outside every tenant. */

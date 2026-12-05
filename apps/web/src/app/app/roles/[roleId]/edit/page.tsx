@@ -7,7 +7,7 @@ import { ApiError, ensureCsrfToken, request } from '../../../../../lib/api';
 import type { Me, MembershipSummary } from '../../../../../lib/session';
 import { selectMembership } from '../../../../../lib/organization-context';
 import { hasPermission } from '../../../../../lib/permissions';
-import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth';
 import { ROLE_CATEGORIES } from '../../role-categories';
 import type { Role } from '../../../../../lib/role-types';
 import { PageHeader, SectionCard, Button, Input, Textarea, ConfirmDialog } from '../../../AppUI';
@@ -62,7 +62,7 @@ export default function EditRolePage() {
 
         const actorPermissions = ORGANIZATION_ROLE_PERMISSIONS[mem.role as OrganizationRole] ?? [];
         const allActorPermissions = [...new Set([...actorPermissions, ...(mem.permissions ?? [])])];
-        setDelegablePermissions(allActorPermissions);
+        setDelegablePermissions(allActorPermissions.filter((permission) => isCustomDelegablePermission(permission as Parameters<typeof isCustomDelegablePermission>[0])));
 
         const roleData = await request<Role>(`/organizations/${encodeURIComponent(organizationId)}/roles/${encodeURIComponent(roleId)}`);
         if (!roleData || roleData.type === 'SYSTEM') {
@@ -327,4 +327,9 @@ function PermissionCategory({
     </fieldset>
   );
 }
+
+
+
+
+
 

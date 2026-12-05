@@ -1,4 +1,4 @@
-import { OrganizationAccessDenied } from '../AppUI';
+﻿import { OrganizationAccessDenied } from '../AppUI';
 import { selectMembership } from '../../../lib/organization-context';
 import { redirect } from 'next/navigation';
 import { fetchRoles, fetchOrganizationMembers } from '../../../lib/org-api';
@@ -86,13 +86,13 @@ export default async function RolesPage({
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table roles-table">
               <thead>
                 <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Permissions</th>
-                  <th scope="col">Assigned</th>
+                  <th scope="col" className="col-name">Name</th>
+                  <th scope="col" className="col-type">Type</th>
+                  <th scope="col" className="col-perms">Permissions</th>
+                  <th scope="col" className="col-assigned">Assigned</th>
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
                   </th>
@@ -117,13 +117,13 @@ export default async function RolesPage({
         description="Built-in roles provided by Truevine Voice. These cannot be modified or deleted."
       >
         <div className="table-wrap">
-          <table className="table">
+          <table className="table roles-table">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Type</th>
-                <th scope="col">Permissions</th>
-                <th scope="col">Assigned</th>
+                <th scope="col" className="col-name">Name</th>
+                <th scope="col" className="col-type">Type</th>
+                <th scope="col" className="col-perms">Permissions</th>
+                <th scope="col" className="col-assigned">Assigned</th>
               </tr>
             </thead>
             <tbody>
@@ -156,3 +156,4 @@ export default async function RolesPage({
     </>
   );
 }
+
