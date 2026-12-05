@@ -1,4 +1,4 @@
-﻿-- Tighten campaign execution updates to an explicit mutable-column allowlist.
+-- Tighten campaign execution updates to an explicit mutable-column allowlist.
 CREATE OR REPLACE FUNCTION guard_campaign_execution_update() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   allowed campaign_executions%ROWTYPE;

@@ -1,4 +1,4 @@
-﻿-- AlterTable
+-- AlterTable
 ALTER TABLE "campaign_executions" ADD COLUMN     "status" TEXT NOT NULL DEFAULT 'ENQUEUED',
 ADD COLUMN     "scheduled_at" TIMESTAMPTZ(3),
 ADD COLUMN     "dispatch_epoch" INTEGER NOT NULL DEFAULT 0,

@@ -1,4 +1,4 @@
-﻿-- Allow lifecycle status updates while keeping execution identity immutable.
+-- Allow lifecycle status updates while keeping execution identity immutable.
 DROP TRIGGER IF EXISTS executions_immutable ON campaign_executions;
 
 CREATE OR REPLACE FUNCTION guard_campaign_execution_update() RETURNS trigger LANGUAGE plpgsql AS $$
