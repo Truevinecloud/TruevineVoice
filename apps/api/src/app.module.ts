@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { BillingModule } from './billing/billing.module.js';
 import { CampaignsModule } from './campaigns/campaigns.module.js';
 import { ContactsModule } from './contacts/contacts.module.js';
+import { CustomRolesModule } from './custom-roles/custom-roles.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InfrastructureModule } from './infrastructure/infrastructure.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
@@ -41,6 +42,7 @@ import { VoiceProvidersModule } from './voice-providers/voice-providers.module.j
     BillingModule,
     BillingAdminModule,
     ContactsModule,
+    CustomRolesModule,
     OperationsModule,
     PaymentProvidersModule,
     PaymentIntentsModule,
