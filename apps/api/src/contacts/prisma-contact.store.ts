@@ -908,6 +908,14 @@ export class PrismaContactStore implements ContactStore {
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
   }
 
+type PrismaGroupLinkItem = {
+  group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
+  contactId: string;
+  groupId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
   private toRecord(row: {
     organizationId: string;
     id: string;
@@ -920,13 +928,7 @@ export class PrismaContactStore implements ContactStore {
     suppressionReason: string | null;
     createdAt: Date;
     updatedAt: Date;
-    groupLinks: readonly {
-      group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
-      contactId: string;
-      groupId: string;
-      createdAt: Date;
-      updatedAt: Date;
-    }[];
+    groupLinks: readonly PrismaGroupLinkItem[];
   }): ContactRecord {
     return {
       organizationId: row.organizationId,
