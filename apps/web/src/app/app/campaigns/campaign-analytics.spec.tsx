@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+﻿// @vitest-environment happy-dom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,7 +159,6 @@ async function mountDetail(canReadReports: boolean): Promise<void> {
         canDelete={false}
         canLaunch={false}
         canReadReports={canReadReports}
-        canLaunch={false}
         onEdit={vi.fn()}
         onUpdated={vi.fn()}
         onDeleted={vi.fn()}
