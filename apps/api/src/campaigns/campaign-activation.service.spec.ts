@@ -13,7 +13,7 @@ import type { CampaignActivationStore } from './campaign-activation.store.js';
 import type { CampaignActivationAttempt } from './campaign-activation.store.js';
 import type { CampaignPricing } from '@truevine/pricing';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
-import type { Prisma, PrismaClient } from '@truevine/database';
+import type { PrismaClient } from '@truevine/database';
 
 const ORG = 'org-123';
 const ACTOR = 'actor-1';

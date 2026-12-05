@@ -971,7 +971,7 @@ export class PrismaContactStore implements ContactStore {
       },
       orderBy: { id: 'asc' },
     });
-    return rows.map(this.toRecord);
+    return rows.map((row) => this.toRecord(row));
   }
 
   countEligibleForGroups(i: { organizationId: string; groupIds: readonly string[] }): Promise<number> {
