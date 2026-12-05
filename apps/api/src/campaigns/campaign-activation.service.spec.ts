@@ -130,19 +130,19 @@ function serviceFactory(overrides: {
     count: vi.fn().mockResolvedValue(1),
     aggregate: vi.fn().mockResolvedValue({}),
     groupBy: vi.fn().mockResolvedValue([]),
-  };
+  } satisfies Prisma.CampaignDelegate<unknown, unknown>;
 
   const campaignMock = {
     ...baseCampaignMock,
     ...(overrides.prisma?.campaign ?? {}),
-  };
+  } satisfies Prisma.CampaignDelegate<unknown, unknown>;
 
   const mockPrisma = {
     campaign: campaignMock,
     $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work({})),
     $queryRaw: vi.fn(),
     $queryRawUnsafe: vi.fn(),
-  } as unknown as PrismaClient;
+  } satisfies PrismaClient;
 
   const service = new CampaignActivationService(
     store,

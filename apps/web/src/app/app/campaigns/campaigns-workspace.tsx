@@ -35,6 +35,7 @@ export function CampaignsWorkspace({
   canCreate,
   canUpdate,
   canDelete,
+  canLaunch,
   canReadReports,
 }: {
   readonly organizationId: string;
@@ -42,6 +43,7 @@ export function CampaignsWorkspace({
   readonly canCreate: boolean;
   readonly canUpdate: boolean;
   readonly canDelete: boolean;
+  readonly canLaunch: boolean;
   readonly canReadReports: boolean;
 }): React.JSX.Element {
   const [campaigns, setCampaigns] = useState<readonly Campaign[]>(initialCampaigns);
@@ -150,6 +152,14 @@ export function CampaignsWorkspace({
     setSuccess('Draft deleted. No campaign history was changed.');
   }
 
+  function onUpdated(campaign: Campaign): void {
+    setCampaigns((items) =>
+      items.map((item) => (item.id === campaign.id ? campaign : item)),
+    );
+    setSelectedId(campaign.id);
+    setMode('detail');
+  }
+
   const executionNotice = (
     <p className="notice notice-info">
       Campaign execution and call outcome data are not available yet. Saving a draft or running
@@ -187,12 +197,14 @@ export function CampaignsWorkspace({
         assets={assets}
         canUpdate={canUpdate}
         canDelete={canDelete}
+        canLaunch={canLaunch}
         canReadReports={canReadReports}
         onEdit={() => {
           setMode('edit');
           setError('');
           setSuccess('');
         }}
+        onUpdated={onUpdated}
         onDeleted={deleted}
         onClose={closePanel}
       />

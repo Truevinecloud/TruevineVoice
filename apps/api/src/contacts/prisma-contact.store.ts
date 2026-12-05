@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient } from '@truevine/database';
+import type { PrismaClient, Prisma } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
 import {
@@ -908,23 +908,25 @@ export class PrismaContactStore implements ContactStore {
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
   }
 
-  private toRecord(row: {
-    organizationId: string;
-    id: string;
-    phoneE164: string | null;
-    destination: string | null;
-    name: string | null;
-    email: string | null;
-    voiceConsentAt: Date | null;
-    suppressedAt: Date | null;
-    suppressionReason: string | null;
-    createdAt: Date;
-    updatedAt: Date;
-    groupLinks: readonly (
-      { group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date } }
-      & { contactId: string; groupId: string; createdAt: Date; updatedAt: Date }
-    )[];
-  }): ContactRecord {
+  private toRecord(
+    row: Prisma.ContactGetPayload<{
+      include: {
+        groupLinks: {
+          include: {
+            group: {
+              select: {
+                organizationId: true;
+                id: true;
+                name: true;
+                normalizedName: true;
+                createdAt: true;
+              };
+            };
+          };
+        };
+      }
+    }>,
+  ): ContactRecord {
     return {
       organizationId: row.organizationId,
       id: row.id,
