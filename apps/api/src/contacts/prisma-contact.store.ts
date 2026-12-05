@@ -909,27 +909,8 @@ export class PrismaContactStore implements ContactStore {
   }
 
   private toRecord(
-    row: {
-      organizationId: string;
-      id: string;
-      phoneE164: string | null;
-      destination: string | null;
-      name: string | null;
-      email: string | null;
-      voiceConsentAt: Date | null;
-      suppressedAt: Date | null;
-      suppressionReason: string | null;
-      createdAt: Date;
-      updatedAt: Date;
-      groupLinks: {
-        group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
-        contactId: string;
-        groupId: string;
-        createdAt: Date;
-        updatedAt: Date;
-      }[];
-    },
-  ): ContactRecord {
+    row: any,
+  ): CampaignRecord {
     return {
       organizationId: row.organizationId,
       id: row.id,
