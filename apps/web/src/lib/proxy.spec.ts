@@ -39,6 +39,11 @@ describe('proxy allowlist', () => {
       'GET /organizations/abc/roles/role-1/assignments',
       'POST /organizations/abc/roles/role-1/assignments',
       'DELETE /organizations/abc/roles/role-1/assignments/user-1',
+      'GET /organizations/abc/wallet',
+      'GET /organizations/abc/wallet/transactions',
+      'GET /organizations/abc/billing',
+      'PATCH /organizations/abc/billing',
+      'POST /organizations/abc/wallet/top-ups',
       'GET /organizations/abc/contacts',
       'GET /organizations/abc/audio-assets',
       'GET /organizations/abc/audio-assets/voices',
@@ -52,7 +57,12 @@ describe('proxy allowlist', () => {
       'PATCH /organizations/abc/campaigns/campaign-id',
       'DELETE /organizations/abc/campaigns/campaign-id',
       'POST /organizations/abc/campaigns/campaign-id/preflight',
+      'GET /organizations/abc/reports/campaign-status',
+      'GET /organizations/abc/analytics/summary',
+      'GET /organizations/abc/analytics/campaigns',
       'GET /organizations/abc/analytics/campaigns/campaign-id',
+      'GET /organizations/abc/analytics/calls',
+      'GET /organizations/abc/analytics/calls.csv',
       'GET /organizations/abc/analytics/campaigns/campaign-id/calls',
       'POST /organizations/abc/contacts',
       'PATCH /organizations/abc/contacts/def',
@@ -118,7 +128,22 @@ describe('proxy allowlist', () => {
       'POST /organizations/abc/analytics/campaigns/campaign-id',
       'DELETE /organizations/abc/analytics/campaigns/campaign-id/calls',
       'GET /organizations/abc/analytics/campaigns/campaign-id/calls/extra',
-      'GET /organizations/abc/analytics/campaigns',
+      // Campaign status report stays read-only and tenant-scoped.
+      'POST /organizations/abc/reports/campaign-status',
+      'DELETE /organizations/abc/reports/campaign-status',
+      'GET /organizations/abc/reports/campaign-status/extra',
+      // Billing/wallet reads are explicit; mutations stay on dedicated routes.
+      'POST /organizations/abc/wallet',
+      'DELETE /organizations/abc/wallet/transactions',
+      'POST /organizations/abc/billing',
+      'DELETE /organizations/abc/billing',
+      'GET /organizations/abc/wallet/top-ups',
+      // Analytics reads stay read-only and exact.
+      'POST /organizations/abc/analytics/summary',
+      'POST /organizations/abc/analytics/campaigns',
+      'DELETE /organizations/abc/analytics/calls',
+      'POST /organizations/abc/analytics/calls.csv',
+      'GET /organizations/abc/analytics/calls.csv/extra',
       // Contact routing stays exact and method-qualified.
       'DELETE /organizations/abc/contacts/def/voice-consent',
       'DELETE /organizations/abc/contacts/def/extra',
@@ -363,7 +388,8 @@ describe('proxy allowlist', () => {
       // A single permissive pattern would void every other assertion above.
       for (const route of allowedRoutes()) {
         expect(route).not.toContain('.*');
-        expect(route).not.toMatch(/\\\./);
+        // An unescaped dot is a wildcard; an escaped dot (\.) is a literal match.
+        expect(route).not.toMatch(/(?<!\\)\./);
       }
     });
 

@@ -76,7 +76,6 @@ describe('billing browser proxy', () => {
   });
 
   it.each([
-    { method: 'GET', path: routes[0]!.path, handler: GET },
     { method: 'POST', path: routes[0]!.path, handler: POST },
     { method: 'PUT', path: routes[0]!.path, handler: PUT },
     { method: 'DELETE', path: routes[0]!.path, handler: DELETE },
