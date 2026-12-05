@@ -14,6 +14,7 @@ import type { CampaignActivationAttempt } from './campaign-activation.store.js';
 import type { CampaignPricing } from '@truevine/pricing';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 import type { PrismaClient } from '@truevine/database';
+import type { PrismaClient } from '@truevine/database';
 
 const ORG = 'org-123';
 const ACTOR = 'actor-1';
@@ -130,7 +131,7 @@ function serviceFactory(overrides: {
     count: vi.fn().mockResolvedValue(1),
     aggregate: vi.fn().mockResolvedValue({}),
     groupBy: vi.fn().mockResolvedValue([]),
-  } satisfies Prisma.CampaignDelegate<unknown, unknown>;
+  };
 
   const campaignMock = {
     ...baseCampaignMock,
