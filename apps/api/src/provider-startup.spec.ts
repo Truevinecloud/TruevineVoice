@@ -1,5 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import { VOICE_CREDENTIAL_KEY } from '@truevine/telephony';
+import { VOICE_CREDENTIAL_KEY, CallbackReceipts } from '@truevine/telephony';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
@@ -112,6 +112,11 @@ describe('API startup with all commercial providers disabled', () => {
         .useValue(tariffStore)
         .overrideProvider(VoiceTariffService)
         .useValue(tariffService)
+        .overrideProvider(CallbackReceipts)
+        .useValue({
+          receive: vi.fn().mockResolvedValue(undefined),
+          receiveSynthetic: vi.fn().mockResolvedValue(undefined),
+        })
         .overrideProvider(CAMPAIGN_SETTLEMENT)
         .useValue({
           recordSettlement: vi.fn().mockResolvedValue(undefined),
