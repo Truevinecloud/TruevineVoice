@@ -4,6 +4,7 @@ import {
   encryptVoiceCredential,
   type VoiceEnvironment,
 } from '@truevine/telephony';
+import { isKnownAuditAction } from '@truevine/auth';
 import { describe, expect, it, vi } from 'vitest';
 
 import { VoiceProvidersService } from './voice-providers.service.js';
@@ -419,5 +420,14 @@ describe('Voice provider readiness and sanitized history', () => {
     const { service } = fixture();
     await expect(service.readiness('STAGING')).rejects.toMatchObject({ status: 400 });
     await expect(service.history('STAGING')).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+
+describe('voice provider audit action registration', () => {
+  it('registers every dynamically emitted voice-provider audit action', () => {
+    for (const action of ['configured', 'activated', 'deactivated', 'credentials_rotated', 'credentials_reencrypted'] as const) {
+      expect(isKnownAuditAction(`platform.voice_provider.${action}`)).toBe(true);
+    }
   });
 });
