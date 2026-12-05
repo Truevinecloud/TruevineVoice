@@ -301,6 +301,11 @@ export class PaymentProvidersService {
   ) {
     this.mtnClient = new MtnMomoClient();
   }
+  async getCollectionReadiness(): Promise<PaymentEnvironmentView | null> {
+    const row = await this.store.find('MTN_MOBILE_MONEY', 'PRODUCTION');
+    return viewFor('MTN_MOBILE_MONEY', 'PRODUCTION', row);
+  }
+
   async list(actorUserId: string): Promise<PaymentProvidersView> {
     const rows = await this.store.list();
     await this.recordRead(actorUserId, READ_ACTIONS.list, {

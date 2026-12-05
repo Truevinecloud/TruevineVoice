@@ -1,4 +1,4 @@
-/** UGX-only amounts cross JSON as integer strings, never JavaScript numbers. */
+﻿/** UGX-only amounts cross JSON as integer strings, never JavaScript numbers. */
 export interface Wallet {
   readonly currency: 'UGX';
   readonly amountMinor: string;
@@ -30,3 +30,4 @@ export interface Billing {
 export function formatUgx(amountMinor: string): string {
   return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
 }
+
