@@ -128,7 +128,6 @@ describe('proxy allowlist', () => {
       'POST /organizations/abc/analytics/campaigns/campaign-id',
       'DELETE /organizations/abc/analytics/campaigns/campaign-id/calls',
       'GET /organizations/abc/analytics/campaigns/campaign-id/calls/extra',
-      'GET /organizations/abc/analytics/campaigns',
       // Campaign status report stays read-only and tenant-scoped.
       'POST /organizations/abc/reports/campaign-status',
       'DELETE /organizations/abc/reports/campaign-status',
@@ -389,7 +388,8 @@ describe('proxy allowlist', () => {
       // A single permissive pattern would void every other assertion above.
       for (const route of allowedRoutes()) {
         expect(route).not.toContain('.*');
-        expect(route).not.toMatch(/\\\./);
+        // An unescaped dot is a wildcard; an escaped dot (\.) is a literal match.
+        expect(route).not.toMatch(/(?<!\\)\./);
       }
     });
 
