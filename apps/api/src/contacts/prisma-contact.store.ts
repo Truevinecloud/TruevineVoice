@@ -80,6 +80,14 @@ const importView = (row: {
   completedAt: row.completedAt,
 });
 
+type PrismaGroupLinkItem = {
+  group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
+  contactId: string;
+  groupId: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
 @Injectable()
 export class PrismaContactStore implements ContactStore {
   constructor(@Inject(DATABASE_CLIENT) private readonly prisma: Client) {}
@@ -907,14 +915,6 @@ export class PrismaContactStore implements ContactStore {
     });
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
   }
-
-type PrismaGroupLinkItem = {
-  group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
-  contactId: string;
-  groupId: string;
-  createdAt: Date;
-  updatedAt: Date;
-};
 
   private toRecord(row: {
     organizationId: string;
