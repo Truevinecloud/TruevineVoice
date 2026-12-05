@@ -88,7 +88,7 @@ export default async function DashboardPage({
         description={`Signed in as ${roleLabel(membership.role)}. Showing only data this role can access.`}
       />
 
-      <div className="dashboard-metrics" aria-label="Key workspace metrics">
+      <dl className="dashboard-metrics" aria-label="Key workspace metrics">
         {canReadBilling && (
           <div>
             <dt>Confirmed wallet balance</dt>
@@ -113,7 +113,7 @@ export default async function DashboardPage({
             <dd>{outstanding ? outstanding.length : 'Unavailable'}</dd>
           </div>
         )}
-      </div>
+      </dl>
 
       {(canReadContacts || canReadCampaigns || canReadReports || canReadAudio) && (
         <SectionCard title="Quick actions" description="Open areas available to your role.">
@@ -217,3 +217,4 @@ export default async function DashboardPage({
     </>
   );
 }
+
