@@ -110,8 +110,8 @@ describe('payment-provider configuration HTTP journey', () => {
     ]);
     expect(response.body.providers[0].environments).toHaveLength(2);
     expect(response.body.connectionTesting).toMatchObject({
-      available: false,
-      code: 'not_available',
+      available: true,
+      code: 'available',
     });
     expect(audit.identityEvents.map((event) => event.action)).toContain(
       'platform.payment_provider.configurations_viewed',
@@ -269,3 +269,4 @@ describe('payment-provider configuration HTTP journey', () => {
     expect(response.status).toBe(404);
   });
 });
+
