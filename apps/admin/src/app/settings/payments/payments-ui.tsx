@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useId, useState } from 'react';
 
@@ -95,7 +95,7 @@ export function statusLabel(status: PaymentProviderStatus): string {
 }
 
 export function formatWhen(value: string | null): string {
-  return value ?? 'â€”';
+  return value ?? '—';
 }
 
 function isProviderOwnedCallbackHost(hostname: string): boolean {
@@ -391,7 +391,7 @@ export function EnvironmentPanel({
         </div>
         <div className="kv">
           <dt>Updated by</dt>
-          <dd>{environment.updatedBy?.email ?? 'â€”'}</dd>
+          <dd>{environment.updatedBy?.email ?? '—'}</dd>
         </div>
         <div className="kv">
           <dt>Callback URL</dt>
