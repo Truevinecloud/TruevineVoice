@@ -130,7 +130,7 @@ function serviceFactory(overrides: {
     count: vi.fn().mockResolvedValue(1),
     aggregate: vi.fn().mockResolvedValue({}),
     groupBy: vi.fn().mockResolvedValue([]),
-  } satisfies Prisma.CampaignDelegate<unknown, unknown>;
+  };
 
   const campaignMock = {
     ...baseCampaignMock,
