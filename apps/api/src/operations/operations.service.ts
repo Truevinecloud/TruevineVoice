@@ -10,6 +10,7 @@ import { auditJustification, type PlatformRole } from '@truevine/auth';
 
 import { HealthService } from '../health/health.service.js';
 import { ObservabilityService } from '../observability/observability.service.js';
+import { VoiceProvidersService } from '../voice-providers/voice-providers.service.js';
 import { PilotMetricsReportService } from './pilot-metrics-report.service.js';
 import { EMERGENCY_STOP_REASON_CODES, type CampaignOperationRecord } from './operations.store.js';
 import { OPERATIONS_STORE } from './tokens.js';
@@ -22,6 +23,7 @@ export class OperationsService {
     @Inject(HealthService) private readonly health: HealthService,
     @Inject(ObservabilityService) private readonly observability: ObservabilityService,
     @Inject(PilotMetricsReportService) private readonly pilotMetrics: PilotMetricsReportService,
+    @Inject(VoiceProvidersService) private readonly voiceProviders: VoiceProvidersService,
   ) {}
 
   async listOrganizations() {
@@ -39,12 +41,53 @@ export class OperationsService {
 
   async healthReport(): Promise<{
     readonly application: HealthReport;
-    readonly voiceProvider: { readonly status: 'not_integrated'; readonly activeCalls: null };
-  }> {
-    return {
-      application: await this.health.check(),
-      voiceProvider: { status: 'not_integrated', activeCalls: null },
+    readonly voiceProvider: {
+      readonly status: string;
+      readonly activeCalls: null;
+      readonly detail: string;
     };
+  }> {
+    const application = await this.health.check();
+    let voiceProvider: { status: string; activeCalls: null; detail: string } = {
+      status: 'unknown',
+      activeCalls: null,
+      detail: 'Voice provider status could not be read.',
+    };
+    try {
+      const diagnostics = await this.voiceProviders.diagnostics();
+      const envs = diagnostics ?? [];
+      const active = envs.find((item) => item.enabled);
+      const ready = envs.find((item) => item.ready);
+      const configured = envs.find((item) => item.configured);
+      if (ready) {
+        voiceProvider = {
+          status: ready.environment === 'PRODUCTION' ? 'production_ready' : 'sandbox_ready',
+          activeCalls: null,
+          detail: `${ready.environment} configuration is verified and enabled. No live call was placed by this check.`,
+        };
+      } else if (active) {
+        voiceProvider = {
+          status: 'configured_not_ready',
+          activeCalls: null,
+          detail: `${active.environment} is enabled but not ready for voice execution. Review provider readiness reasons.`,
+        };
+      } else if (configured) {
+        voiceProvider = {
+          status: 'configured_inactive',
+          activeCalls: null,
+          detail: 'Voice provider credentials are configured but no environment is active.',
+        };
+      } else {
+        voiceProvider = {
+          status: 'not_configured',
+          activeCalls: null,
+          detail: 'No voice provider configuration is stored.',
+        };
+      }
+    } catch {
+      // Keep health report available even when provider diagnostics fail.
+    }
+    return { application, voiceProvider };
   }
 
   /** Returns current observability metrics and alert state. */
