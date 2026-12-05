@@ -1,10 +1,10 @@
-'use client';
+﻿'use client';
 
 import { useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import { campaignStatusLabel, campaignStatusTone, isDraft } from '../../../lib/campaigns';
-import { formatDateTime } from '../../../lib/datetime';
+import { formatDateTime, isoFromLocalDateTime, localDateTimeValue, maximumScheduleValue, minimumScheduleValue } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
 import { StatusBadge } from '../AppUI';
 import type { CampaignAudioAsset, CampaignGroup } from './campaign-builder';
@@ -23,6 +23,17 @@ type Pricing =
       readonly spendingCapMinor: string;
       readonly exceedsSpendingCap: boolean;
     };
+
+type ActivationView = {
+  readonly executionId: string;
+  readonly campaignId: string;
+  readonly status: 'ACTIVE' | 'SCHEDULED';
+  readonly scheduledAt: string | null;
+  readonly recipientCount: number;
+  readonly reservedMinor: string;
+  readonly currency: string;
+  readonly replayed: boolean;
+};
 
 function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined }) {
   if (pricing?.status !== 'estimated') {
@@ -56,7 +67,7 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
         <dd>{format(pricing.spendingCapMinor)}</dd>
       </dl>
       {pricing.exceedsSpendingCap && <p>The estimated cost exceeds the spending cap.</p>}
-      <p>Pricing version {pricing.version} · Valid until {formatDateTime(pricing.expiresAt)}</p>
+      <p>Pricing version {pricing.version} • Valid until {formatDateTime(pricing.expiresAt)}</p>
     </section>
   );
 }
@@ -69,11 +80,11 @@ interface Preflight {
   readonly issues: readonly { readonly code: string; readonly message: string }[];
 }
 
-/**
- * Read-only review of one campaign record with the two draft actions that exist
- * today: preflight and deletion. It deliberately has no launch action, because
- * campaign execution is not implemented.
- */
+function newIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return `act-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
 export function CampaignDetail({
   organizationId,
   campaign,
@@ -81,8 +92,10 @@ export function CampaignDetail({
   assets,
   canUpdate,
   canDelete,
+  canLaunch,
   canReadReports,
   onEdit,
+  onUpdated,
   onDeleted,
   onClose,
 }: {
@@ -92,14 +105,19 @@ export function CampaignDetail({
   readonly assets: readonly CampaignAudioAsset[];
   readonly canUpdate: boolean;
   readonly canDelete: boolean;
+  readonly canLaunch: boolean;
   readonly canReadReports: boolean;
   readonly onEdit: () => void;
+  readonly onUpdated: (campaign: Campaign) => void;
   readonly onDeleted: (campaignId: string) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
   const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState<'preflight' | 'delete' | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<null | { kind: 'activate' | 'schedule'; idempotencyKey: string; scheduledAt: string }>(null);
+  const [activationResult, setActivationResult] = useState<ActivationView | null>(null);
+  const [scheduleAt, setScheduleAt] = useState(localDateTimeValue(campaign.scheduledAt));
+  const [busy, setBusy] = useState<'preflight' | 'delete' | 'activate' | 'schedule' | null>(null);
   const [error, setError] = useState('');
   const draft = isDraft(campaign);
   const base = `/organizations/${encodeURIComponent(organizationId)}/campaigns/${encodeURIComponent(campaign.id)}`;
@@ -135,7 +153,49 @@ export function CampaignDetail({
       onDeleted(campaign.id);
     } catch (cause) {
       setError(messageFor(cause));
-      setConfirming(false);
+      setConfirmingDelete(false);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function beginAction(kind: 'activate' | 'schedule'): void {
+    setError('');
+    setActivationResult(null);
+    const value = kind === 'schedule' ? scheduleAt : '';
+    if (kind === 'schedule') {
+      const iso = isoFromLocalDateTime(value);
+      if (!iso || value < minimumScheduleValue() || value > maximumScheduleValue()) {
+        setError('Choose a schedule 5 minutes to 365 days ahead before scheduling.');
+        return;
+      }
+    }
+    setConfirmAction({ kind, idempotencyKey: newIdempotencyKey(), scheduledAt: value });
+  }
+
+  async function confirmLaunch(): Promise<void> {
+    if (!confirmAction || busy) return;
+    const { kind, idempotencyKey, scheduledAt } = confirmAction;
+    const scheduledIso = isoFromLocalDateTime(scheduledAt);
+    if (kind === 'schedule' && !scheduledIso) {
+      setError('Choose a valid schedule time before scheduling.');
+      return;
+    }
+    setBusy(kind);
+    setError('');
+    try {
+      const result = await request<ActivationView>(`${base}/${kind}`, {
+        method: 'POST',
+        headers: { 'idempotency-key': idempotencyKey },
+        body: kind === 'schedule' ? { scheduledAt: scheduledIso } : {},
+      });
+      setActivationResult(result);
+      const refreshed = await request<Campaign>(base);
+      onUpdated(refreshed);
+      setConfirmAction(null);
+    } catch (cause) {
+      // Keep the same idempotency key so the same action can be retried safely.
+      setError(messageFor(cause));
     } finally {
       setBusy(null);
     }
@@ -162,7 +222,7 @@ export function CampaignDetail({
               className="button-secondary button-danger"
               type="button"
               onClick={() => {
-                setConfirming(true);
+                setConfirmingDelete(true);
                 setError('');
               }}
               disabled={busy !== null}
@@ -179,6 +239,13 @@ export function CampaignDetail({
       {error && (
         <p className="notice notice-error campaign-detail__notice" role="alert">
           {error}
+        </p>
+      )}
+      {activationResult && (
+        <p className="notice notice-success campaign-detail__notice" role="status">
+          {activationResult.replayed ? 'Previous request confirmed. ' : ''}
+          Campaign {activationResult.status === 'SCHEDULED' ? 'scheduled' : 'activated'} for {activationResult.recipientCount} eligible contact(s)
+          {activationResult.scheduledAt ? ` at ${formatDateTime(activationResult.scheduledAt)}` : ''}.
         </p>
       )}
 
@@ -262,15 +329,66 @@ export function CampaignDetail({
               )}
             </div>
           )}
+
+          <div className="campaign-detail__launch">
+            <h3>Schedule or launch</h3>
+            <p>
+              The server validates eligibility, consent, suppression, pricing, wallet balance, spending caps, and provider readiness before any activation is accepted.
+            </p>
+            {!canLaunch ? (
+              <p className="field-hint">Your role cannot launch or schedule campaigns.</p>
+            ) : (
+              <>
+                <label>
+                  Schedule time (required for Schedule campaign)
+                  <input
+                    type="datetime-local"
+                    value={scheduleAt}
+                    min={minimumScheduleValue()}
+                    max={maximumScheduleValue()}
+                    onChange={(event) => setScheduleAt(event.target.value)}
+                    disabled={busy !== null}
+                  />
+                </label>
+                <div className="campaign-detail__confirm-actions">
+                  <button className="button-secondary" type="button" onClick={() => beginAction('schedule')} disabled={busy !== null}>
+                    Schedule campaign
+                  </button>
+                  <button className="button-primary" type="button" onClick={() => beginAction('activate')} disabled={busy !== null}>
+                    Start now
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       ) : (
         <p className="notice notice-info campaign-detail__notice">
-          Only draft records can be edited, deleted or sent to preflight. This record is kept as a
-          campaign record and cannot be changed here.
+          Only draft records can be edited, deleted, or preflighted. This record shows the current campaign state and cannot be changed here.
         </p>
       )}
 
-      {confirming && (
+      {confirmAction && (
+        <div className="campaign-detail__confirm" role="alertdialog" aria-modal="false">
+          <h3>{confirmAction.kind === 'schedule' ? 'Confirm schedule' : 'Confirm campaign start'}</h3>
+          <p>
+            {confirmAction.kind === 'schedule'
+              ? `This sends a schedule request for ${formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)}. The server will only accept it if all safeguards pass.`
+              : 'This sends a start request to the server. The server will only activate the campaign if all safeguards pass.'}
+          </p>
+          <p className="field-hint">If this request fails after submission, retry uses the same idempotency key.</p>
+          <div className="campaign-detail__confirm-actions">
+            <button className="button-primary" type="button" onClick={() => void confirmLaunch()} disabled={busy !== null}>
+              {busy === confirmAction.kind ? 'Submitting…' : 'Confirm and submit'}
+            </button>
+            <button className="button-secondary" type="button" onClick={() => setConfirmAction(null)} disabled={busy !== null}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmingDelete && (
         <div className="campaign-detail__confirm" role="alertdialog" aria-modal="false">
           <h3>Delete “{campaign.name}”?</h3>
           <p>
@@ -289,7 +407,7 @@ export function CampaignDetail({
             <button
               className="button-secondary"
               type="button"
-              onClick={() => setConfirming(false)}
+              onClick={() => setConfirmingDelete(false)}
               disabled={busy !== null}
             >
               Keep draft
@@ -299,9 +417,7 @@ export function CampaignDetail({
       )}
 
       <p className="campaign-detail__safety">
-        Campaign execution, call attempts and delivery outcomes are not available yet. Reviewing or
-        deleting a draft does not contact anyone and does not activate telephony, text to speech or
-        any paid provider.
+        This screen does not place calls directly. Activation and scheduling are server-side operations and may be rejected by safeguards (permissions, terms, pricing, wallet/cap, consent/suppression, provider readiness, or emergency stop).
       </p>
 
       {canReadReports && (
