@@ -25,9 +25,11 @@ export interface TopUp extends Wallet {
 export interface Billing {
   readonly profile: BillingProfile | null;
   readonly topUps: readonly TopUp[];
-  readonly collectionAvailable: false;
+  readonly collectionAvailable: boolean;
+  readonly collectionMessage?: string | null;
 }
 export function formatUgx(amountMinor: string): string {
   return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
 }
+
 

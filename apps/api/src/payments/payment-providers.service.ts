@@ -1,4 +1,4 @@
-import {
+﻿import {
   BadRequestException,
   ConflictException,
   Inject,
@@ -302,8 +302,8 @@ export class PaymentProvidersService {
     this.mtnClient = new MtnMomoClient();
   }
   async getCollectionReadiness(): Promise<PaymentEnvironmentView | null> {
-    const row = await this.store.find('MTN_MOBILE_MONEY', 'PRODUCTION');
-    return viewFor('MTN_MOBILE_MONEY', 'PRODUCTION', row);
+    const row = await this.store.find('MTN_MOMO', 'PRODUCTION');
+    return viewFor('MTN_MOMO', 'PRODUCTION', row);
   }
 
   async list(actorUserId: string): Promise<PaymentProvidersView> {
@@ -677,6 +677,7 @@ export class PaymentProvidersService {
       message: 'Connection testing is not available for this provider.',
     };
   }}
+
 
 
 

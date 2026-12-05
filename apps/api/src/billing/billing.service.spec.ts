@@ -6,28 +6,33 @@ import { BillingService } from './billing.service.js';
 function fakePaymentProviders(overrides: Record<string, unknown> = {}) {
   return {
     getCollectionReadiness: async () => ({
-      provider: 'MTN_MOBILE_MONEY',
+      provider: 'MTN_MOMO',
       environment: 'PRODUCTION',
-      displayEnvironment: 'Production',
+      environmentLabel: 'Production',
       status: 'NOT_CONFIGURED',
       configured: false,
       active: false,
-      secretConfigured: false,
-      secretMasked: null,
-      secretLast4: null,
+      credentialsPresent: false,
+      credentialsConfigured: false,
+      credentialFields: [],
       credentialsVerified: false,
       callbackUrlConfigured: false,
       callbackRouteAvailable: true,
       transactionVerificationOperational: false,
-      sandboxSimulationAvailable: false,
-      productionActivationAuthorized: false,
+      walletReconciliationOperational: true,
+      sandboxReady: false,
+      productionReady: false,
+
+      configuredAt: null,
+      activatedAt: null,
+      deactivatedAt: null,
       updatedAt: null,
       updatedBy: null,
       activationBlockedReason: 'credentials_required',
       callbackUrl: null,
       ...overrides,
     }),
-  } as unknown as import('../src/payments/payment-providers.service.js').PaymentProvidersService;
+  } as unknown as import('../payments/payment-providers.service.js').PaymentProvidersService;
 }
 
 describe('billing money and requests', () => {
@@ -137,6 +142,8 @@ describe('billing money and requests', () => {
     await expect(service.transactions('a', 'invalid')).rejects.toMatchObject({ status: 400 });
   });
 });
+
+
 
 
 
