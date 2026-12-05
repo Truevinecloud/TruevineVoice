@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import type { PrismaClient } from '@truevine/database';
+import type { PrismaClient, Prisma } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
 import {
@@ -906,6 +906,53 @@ export class PrismaContactStore implements ContactStore {
       take: i.limit,
     });
     return rows.map((row) => ({ id: row.id, phoneE164: row.phoneE164 ?? row.destination }));
+  }
+
+  private toRecord(
+    row: any,
+  ): ContactRecord {
+    return {
+      organizationId: row.organizationId,
+      id: row.id,
+      phoneE164: row.phoneE164 ?? row.destination ?? '',
+      name: row.name,
+      email: row.email,
+      voiceConsentAt: row.voiceConsentAt,
+      suppressedAt: row.suppressedAt,
+      suppressionReason: row.suppressionReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      groups: row.groupLinks.map((gl) => ({
+        organizationId: gl.group.organizationId,
+        id: gl.group.id,
+        name: gl.group.name,
+        normalizedName: gl.group.normalizedName,
+        createdAt: gl.group.createdAt,
+      })),
+    };
+  }
+
+  async listEligibleForCampaign(i: {
+    organizationId: string;
+    groupIds: readonly string[];
+  }): Promise<readonly ContactRecord[]> {
+    const rows = await this.prisma.contact.findMany({
+      where: {
+        organizationId: i.organizationId,
+        voiceConsentAt: { not: null },
+        suppressedAt: null,
+        groupLinks: {
+          some: { organizationId: i.organizationId, groupId: { in: [...i.groupIds] } },
+        },
+      },
+      include: {
+        groupLinks: {
+          include: { group: { select: { organizationId: true, id: true, name: true, normalizedName: true, createdAt: true } } },
+        },
+      },
+      orderBy: { id: 'asc' },
+    });
+    return rows.map(this.toRecord);
   }
 
   countEligibleForGroups(i: { organizationId: string; groupIds: readonly string[] }): Promise<number> {

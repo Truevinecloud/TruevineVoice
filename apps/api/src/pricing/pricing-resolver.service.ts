@@ -11,9 +11,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { CampaignPricing } from '@truevine/pricing';
 import { summarizeCampaignPricing } from '@truevine/pricing';
 
-import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
 import { VoiceTariffService } from './voice-tariff.service.js';
 import type { VoiceTariffStore } from './voice-tariff.service.js';
+import { VOICE_TARIFF_STORE } from '../tokens.js';
 
 export interface PricingResolver {
   resolve(
@@ -26,7 +26,7 @@ export interface PricingResolver {
 export class DatabasePricingResolver implements PricingResolver {
   constructor(
     private readonly tariff: VoiceTariffService,
-    @Inject(PrismaVoiceTariffStore) private readonly store: VoiceTariffStore,
+    @Inject(VOICE_TARIFF_STORE) private readonly store: VoiceTariffStore,
   ) {}
 
   async resolve(

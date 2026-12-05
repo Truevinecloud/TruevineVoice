@@ -13,6 +13,8 @@ export const DATABASE_CLIENT = Symbol('DATABASE_CLIENT');
 /** An ioredis client instance, provided by {@link InfrastructureModule}. */
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
-/** Resolves server-side pricing for an activation attempt. Returns null when no
- * approved tariff exists, in which case activation must fail closed. */
+/** Pricing resolver for campaign activation and preflight. */
 export const PRICING_RESOLVER = Symbol('PRICING_RESOLVER');
+
+/** Voice tariff store interface token. */
+export const VOICE_TARIFF_STORE = Symbol('VOICE_TARIFF_STORE');

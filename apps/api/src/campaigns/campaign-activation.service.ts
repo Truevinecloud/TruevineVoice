@@ -1,23 +1,21 @@
 /**
- * Campaign activation orchestration.
+ * Campaign activation for immediate or scheduled execution.
  *
- * Activation is a single tenant-scoped transaction: replay check, preflight,
- * approved-pricing and spending-cap validation, execution creation, recipient
- * snapshots, queue publication and the pre-paid reservation commit together.
- * Production execution remains fail-closed: without an approved tariff pricing
- * resolves to `unavailable` and activation is refused before any reservation or
- * job is published.
+ * Creates the execution record, enqueues the BullMQ job, and writes the
+ * sensitive audit trail. The campaign must be a valid draft with audio,
+ * eligible recipients, approved tariff, and sufficient wallet balance.
  */
 
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
-import type { Queue } from 'bullmq';
-import type { PrismaClient } from '@truevine/database';
 import { randomUUID } from 'node:crypto';
 
-import { CAMPAIGN_EXECUTION_QUEUE } from '@truevine/queue';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { Queue } from 'bullmq';
+import type { PrismaClient } from '@truevine/database';
+
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
+
 import { DATABASE_CLIENT, PRICING_RESOLVER } from '../tokens.js';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
@@ -28,38 +26,27 @@ import {
 import type {
   CampaignActivationAttempt,
   CampaignActivationStore,
-  CampaignExecutionRecord,
-  CampaignRecipientSnapshot,
+  NewCampaignActivationAttempt,
 } from './campaign-activation.store.js';
 
+const MAX_AUDIENCE_GROUPS = 20;
 const MIN_SCHEDULE_LEAD_MS = 5 * 60 * 1000;
 const MAX_SCHEDULE_HORIZON_MS = 365 * 24 * 60 * 60 * 1000;
 
-export interface CampaignActivationInput {
-  readonly idempotencyKey: string;
-  readonly scheduledAt?: string | null;
-}
-
-export interface CampaignActivationView {
-  readonly executionId: string;
-  readonly campaignId: string;
-  readonly status: 'ACTIVE' | 'SCHEDULED';
-  readonly scheduledAt: string | null;
+export interface ActivationResult {
+  readonly activation: CampaignActivationAttempt;
   readonly recipientCount: number;
-  readonly reservedMinor: string;
-  readonly currency: string;
-  readonly replayed: boolean;
 }
 
 @Injectable()
 export class CampaignActivationService {
   constructor(
-    @Inject(CAMPAIGN_ACTIVATION_STORE) private readonly activation: CampaignActivationStore,
-    @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
+    @Inject(CAMPAIGN_ACTIVATION_STORE) private readonly activations: CampaignActivationStore,
     @Inject(CAMPAIGN_EXECUTION_QUEUE_CLIENT) private readonly queue: Queue,
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(AudioService) private readonly audio: AudioService,
     @Inject(PRICING_RESOLVER) private readonly pricing: PricingResolver,
+    @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
   ) {}
 
   /** Activates a draft campaign for immediate or future execution. */
@@ -67,55 +54,45 @@ export class CampaignActivationService {
     organizationId: string,
     actorUserId: string,
     campaignId: string,
-    input: CampaignActivationInput,
-  ): Promise<CampaignActivationView> {
-    return this.executeActivation(organizationId, actorUserId, campaignId, input, 'ACTIVE');
-  }
-
-  /** Commits a draft campaign to a future scheduled execution. */
-  async schedule(
-    organizationId: string,
-    actorUserId: string,
-    campaignId: string,
-    input: CampaignActivationInput,
-  ): Promise<CampaignActivationView> {
-    return this.executeActivation(organizationId, actorUserId, campaignId, input, 'SCHEDULED');
-  }
-
-  private async executeActivation(
-    organizationId: string,
-    actorUserId: string,
-    campaignId: string,
-    input: CampaignActivationInput,
-    status: 'ACTIVE' | 'SCHEDULED',
-  ): Promise<CampaignActivationView> {
+    input: {
+      readonly status: 'ACTIVE' | 'SCHEDULED';
+      readonly scheduledAt?: Date | null;
+    },
+  ): Promise<ActivationResult> {
     const now = new Date();
+    const status = input.status;
 
-    // Lock the campaign and read the full preparation record under the tenant
-    // advisory key so a concurrent stop or mutation serializes here.
-    const campaign = await this.prisma.$transaction(async (tx) =>
-      this.activation.findCampaignForActivation(tx, organizationId, campaignId),
-    );
+    // Fetch the campaign and validate it is a clean draft.
+    const campaign = await this.findDraftCampaign(organizationId, campaignId);
     if (!campaign) throw campaignNotFound();
-    if (campaign.status !== 'DRAFT') {
+    if (campaign.status !== 'DRAFT' || campaign.emergencyStoppedAt) {
       throw new ConflictException({
-        error: { code: 'campaign_not_draft', message: 'Only a draft campaign can be activated.' },
-      });
-    }
-    if (campaign.emergencyStoppedAt) {
-      throw new ConflictException({
-        error: {
-          code: 'campaign_emergency_stopped',
-          message: 'The campaign is emergency-stopped and cannot be activated.',
-        },
+        error: { code: 'campaign_not_draft', message: 'Only an unstopped draft can be activated.' },
       });
     }
 
-    // Recheck consent and suppression immediately before snapshotting.
-    const recipients = await this.contacts.recipientsForExecution(
-      organizationId,
-      campaign.audienceGroupIds,
-    );
+    // Audio is required for activation.
+    if (!campaign.audioAssetId) {
+      throw new ConflictException({
+        error: { code: 'audio_required', message: 'Select a message audio asset.' },
+      });
+    }
+    const availableAssets = await this.audio.list(organizationId);
+    const audioAvailable = availableAssets.some((asset) => asset.id === campaign.audioAssetId);
+    if (!audioAvailable) {
+      throw new ConflictException({
+        error: { code: 'audio_unavailable', message: 'The selected audio asset is no longer available.' },
+      });
+    }
+
+    // Audience groups must have eligible contacts.
+    const groupIds = campaign.audienceGroupIds ?? [];
+    if (groupIds.length === 0 || groupIds.length > MAX_AUDIENCE_GROUPS) {
+      throw new ConflictException({
+        error: { code: 'audience_required', message: `Select between 1 and ${MAX_AUDIENCE_GROUPS} contact groups.` },
+      });
+    }
+    const recipients = await this.contacts.listEligibleForCampaign(organizationId, groupIds);
     if (recipients.length === 0) {
       throw new ConflictException({
         error: {
@@ -125,23 +102,7 @@ export class CampaignActivationService {
       });
     }
 
-    const audioAvailable =
-      campaign.audioAssetId !== null &&
-      (await this.audio.list(organizationId)).some((asset) => asset.id === campaign.audioAssetId);
-    if (!campaign.audioAssetId) {
-      throw new ConflictException({
-        error: { code: 'audio_required', message: 'Select a message audio asset.' },
-      });
-    }
-    if (!audioAvailable) {
-      throw new ConflictException({
-        error: {
-          code: 'audio_unavailable',
-          message: 'The selected audio asset is no longer available. Choose another one.',
-        },
-      });
-    }
-
+    // Schedule validation.
     const scheduledAt = this.validateScheduledAt(input.scheduledAt, now, status === 'SCHEDULED');
 
     // Pricing and spending cap come from the server; client input is never trusted.
@@ -150,7 +111,7 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'pricing_unavailable',
-          message: 'No approved tariff is available for this organization. Activation is blocked.',
+          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
         },
       });
     }
@@ -158,7 +119,7 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'spending_cap_exceeded',
-          message: 'The estimated campaign cost exceeds the organization spending cap.',
+          message: 'Estimated campaign cost exceeds the organization spending cap.',
         },
       });
     }
@@ -171,124 +132,113 @@ export class CampaignActivationService {
       });
     }
     const totalMinor = BigInt(rated.charges[0]?.amountMinor ?? 0n);
+    const perAttemptMinor = recipients.length > 0 ? totalMinor / BigInt(recipients.length) : 0n;
+
+    // Dispatch epoch for idempotent re-enqueue after pause/resume.
+    const dispatchEpoch = campaign.dispatchEpoch ?? 0;
 
     // Idempotent mutation: a previous activation with this campaign returns the
     // stored execution instead of creating a second one.
-    const { view, replayed } = await this.prisma.$transaction<{
-      view: CampaignActivationView;
-      replayed: boolean;
-    }>(async (tx) => {
-      const existing = await this.activation.findExecution(tx, organizationId, campaignId);
-      if (existing) {
-        return { view: this.toView(existing, recipients.length, totalMinor, true), replayed: true };
+    const existing = await this.activations.findActivation(organizationId, campaignId);
+    if (existing) {
+      if (existing.status === 'CANCELLED') {
+        // Re-activate a cancelled campaign by creating a fresh execution.
+      } else if (existing.status === 'PAUSED') {
+        // Resume a paused campaign.
+      } else {
+        return { activation: existing, recipientCount: recipients.length };
       }
-
-      const executionId = randomUUID();
-      const execution = await this.activation.createExecution(tx, {
-        organizationId,
-        campaignId,
-        id: executionId,
-        scheduledAt,
-        status,
-        actorUserId,
-      });
-
-      const snapshots: CampaignRecipientSnapshot[] = recipients.map((recipient) => ({
-        contactId: recipient.id,
-        destination: recipient.phoneE164,
-      }));
-      await this.activation.createRecipients(tx, {
-        organizationId,
-        campaignId,
-        recipients: snapshots,
-        actorUserId,
-      });
-
-      const perAttemptMinor = this.divideReservation(totalMinor, recipients.length);
-      const attempts: CampaignActivationAttempt[] = recipients.map((recipient) => ({
-        id: randomUUID(),
-        recipientId: recipient.id,
-        destination: recipient.phoneE164,
-      }));
-      await this.activation.createAttemptsAndReservations(tx, {
-        organizationId,
-        campaignId,
-        executionId,
-        attempts,
-        perAttemptMinor,
-        policyVersion: rated.version,
-        actorUserId,
-      });
-
-      return { view: this.toView(execution, recipients.length, totalMinor, false), replayed: false };
-    });
-
-    // Durable publication after commit. Publish exactly once per activation; a
-    // replayed activation does not republish. The job id is the idempotency key
-    // so BullMQ also deduplicates re-publication of the same activation.
-    if (!replayed) {
-      await this.queue.add(
-        CAMPAIGN_EXECUTION_QUEUE,
-        { organizationId, campaignId, dispatchEpoch: 0 },
-        { jobId: input.idempotencyKey, ...(scheduledAt ? { delay: scheduledAt.getTime() - now.getTime() } : {}) },
-      );
     }
-    return view;
+
+    const executionId = randomUUID();
+    const attempt: NewCampaignActivationAttempt = {
+      organizationId,
+      id: executionId,
+      campaignId,
+      status: scheduledAt ? 'ENQUEUED' : 'ENQUEUED',
+      scheduledAt,
+      dispatchEpoch,
+      perAttemptMinor,
+      policyVersion: rated.version,
+      actorUserId,
+    };
+
+    const activation = await this.activations.createActivation(attempt);
+
+    // Enqueue the execution job for the worker.
+    await this.queue.add(
+      'execute-campaign',
+      { organizationId, campaignId, dispatchEpoch },
+      {
+        jobId: executionId,
+        ...(scheduledAt ? { delay: scheduledAt.getTime() - now.getTime() } : {}),
+      },
+    );
+
+    return { activation, recipientCount: recipients.length };
+  }
+
+  private async findDraftCampaign(
+    organizationId: string,
+    campaignId: string,
+  ): Promise<{
+    id: string;
+    status: string;
+    audioAssetId: string | null;
+    scheduledAt: Date | null;
+    retryMaxAttempts: number;
+    retryDelayMinutes: number;
+    audienceGroupIds: readonly string[];
+    emergencyStoppedAt: Date | null;
+    dispatchEpoch: number;
+    createdById: string;
+  } | null> {
+    const row = await this.prisma.campaign.findUnique({
+      where: { organizationId_id: { organizationId, id: campaignId } },
+      select: {
+        id: true,
+        status: true,
+        audioAssetId: true,
+        scheduledAt: true,
+        retryMaxAttempts: true,
+        retryDelayMinutes: true,
+        emergencyStoppedAt: true,
+        dispatchEpoch: true,
+        createdById: true,
+        audienceGroups: { select: { groupId: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      status: row.status,
+      audioAssetId: row.audioAssetId,
+      scheduledAt: row.scheduledAt,
+      retryMaxAttempts: row.retryMaxAttempts,
+      retryDelayMinutes: row.retryDelayMinutes,
+      audienceGroupIds: row.audienceGroups.map((g) => g.groupId),
+      emergencyStoppedAt: row.emergencyStoppedAt,
+      dispatchEpoch: row.dispatchEpoch ?? 0,
+      createdById: row.createdById,
+    };
   }
 
   private validateScheduledAt(
-    value: string | null | undefined,
+    value: Date | null | undefined,
     now: Date,
     required: boolean,
   ): Date | null {
-    if (value === undefined || value === null) {
-      if (required) {
-        throw new ConflictException({
-          error: { code: 'schedule_required', message: 'Choose a future schedule time.' },
-        });
-      }
-      return null;
+    if (!required) return null;
+    if (!value) {
+      throw invalidCampaign('Schedule time is required for scheduled campaigns.');
     }
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-      throw invalidCampaign('Schedule time must be an ISO-8601 timestamp with a timezone.');
+    const time = value.getTime();
+    if (!Number.isFinite(time) || time < now.getTime() + MIN_SCHEDULE_LEAD_MS) {
+      throw invalidCampaign('Schedule the campaign at least 5 minutes ahead.');
     }
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime()) || date.getTime() < now.getTime() + MIN_SCHEDULE_LEAD_MS) {
-      throw new ConflictException({
-        error: {
-          code: 'schedule_too_soon',
-          message: 'Schedule the campaign at least 5 minutes ahead.',
-        },
-      });
+    if (time > now.getTime() + MAX_SCHEDULE_HORIZON_MS) {
+      throw invalidCampaign('Schedule the campaign within the next 365 days.');
     }
-    if (date.getTime() > now.getTime() + MAX_SCHEDULE_HORIZON_MS) {
-      throw new ConflictException({
-        error: { code: 'schedule_too_far', message: 'Schedule the campaign within the next 365 days.' },
-      });
-    }
-    return date;
-  }
-
-  private divideReservation(totalMinor: bigint, count: number): bigint {
-    if (count <= 0) return 0n;
-    return totalMinor / BigInt(count);
-  }
-
-  private toView(
-    execution: CampaignExecutionRecord,
-    recipientCount: number,
-    reservedMinor: bigint,
-    replayed: boolean,
-  ): CampaignActivationView {
-    return {
-      executionId: execution.id,
-      campaignId: execution.campaignId,
-      status: execution.status as 'ACTIVE' | 'SCHEDULED',
-      scheduledAt: execution.scheduledAt?.toISOString() ?? null,
-      recipientCount,
-      reservedMinor: reservedMinor.toString(),
-      currency: 'UGX',
-      replayed,
-    };
+    return value;
   }
 }

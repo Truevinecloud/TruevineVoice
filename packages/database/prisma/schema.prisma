@@ -1012,12 +1012,19 @@ model CampaignRecipient {
 
 /// MVP: one business execution per campaign; a different request key cannot create another.
 model CampaignExecution {
-  organizationId String        @map("organization_id") @db.Uuid
-  id             String        @default(uuid()) @db.Uuid
-  campaignId     String        @map("campaign_id") @db.Uuid
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  campaign       Campaign      @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
-  attempts       CallAttempt[]
+  organizationId   String        @map("organization_id") @db.Uuid
+  id               String        @default(uuid()) @db.Uuid
+  campaignId       String        @map("campaign_id") @db.Uuid
+  status           String        @default("ENQUEUED") @map("status")
+  scheduledAt      DateTime?     @map("scheduled_at") @db.Timestamptz(3)
+  dispatchEpoch    Int           @default(0) @map("dispatch_epoch")
+  perAttemptMinor  BigInt        @default(0) @map("per_attempt_minor")
+  policyVersion    String        @map("policy_version")
+  actorUserId      String        @map("actor_user_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  campaign         Campaign      @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+  attempts         CallAttempt[]
 
   @@id([organizationId, id])
   @@unique([organizationId, campaignId])

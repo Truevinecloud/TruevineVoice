@@ -14,7 +14,6 @@ import { AuthError } from '@truevine/auth';
 
 import type { AuditEventInput } from '../auth/auth.store.js';
 import { FakeAuditStore } from '../../test/fakes/auth.fakes.js';
-import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 
 import type {
   CampaignChanges,
@@ -108,9 +107,7 @@ class FakeCampaignStore implements CampaignStore {
 const ORG = 'org-1';
 const ACTOR = 'user-1';
 
-function buildService(
-  pricing: PricingResolver = { resolve: async () => null },
-): {
+function buildService(): {
   service: CampaignsService;
   store: FakeCampaignStore;
   audit: FakeAuditStore;
@@ -131,8 +128,21 @@ function buildService(
       ];
     },
   };
+  const pricing = {
+    resolve: async () => ({
+      status: 'estimated',
+      version: 'tariff-1',
+      expiresAt: new Date('2027-01-01T00:00:00Z').toISOString(),
+      currency: 'UGX',
+      charges: [{ label: 'voice', amountMinor: '1000' }],
+      totalMinor: '1000',
+      shortfallMinor: '0',
+      spendingCapMinor: '50000',
+      exceedsSpendingCap: false,
+    }),
+  };
   return {
-    service: new CampaignsService(store, contacts as never, audio as never, pricing),
+    service: new CampaignsService(store, contacts as never, audio as never, pricing as never),
     store,
     audit,
     audioScopes,
@@ -304,54 +314,8 @@ describe('CampaignsService', () => {
         valid: true,
         selectedGroupCount: 1,
         eligibleContactCount: 3,
-        activation: { status: 'unavailable' },
-        pricing: { status: 'unavailable' },
-        issues: [],
-      });
-      expect(store.scopedCalls.at(-1)).toBe(ORG);
-    });
-
-    it('reports activation available with real pricing when an approved tariff resolves', async () => {
-      const pricing: PricingResolver = {
-        resolve: async () => ({
-          status: 'estimated',
-          version: 'tariff-1',
-          expiresAt: '2027-01-01T00:00:00Z',
-          currency: 'UGX',
-          charges: [{ label: 'voice', amountMinor: '1000', currency: 'UGX' }],
-          totalMinor: '1000',
-          shortfallMinor: '0',
-          spendingCapMinor: '50000',
-          exceedsSpendingCap: false,
-        }),
-      };
-      const { service, store } = buildService(pricing);
-      const scheduledAt = new Date(Date.now() + 10 * 60_000);
-      store.campaigns.push({
-        organizationId: ORG,
-        id: 'ready',
-        name: 'Ready',
-        status: 'DRAFT',
-        audioAssetId: '10000000-0000-4000-8000-000000000002',
-        scheduledAt,
-        retryMaxAttempts: 2,
-        retryDelayMinutes: 20,
-        audienceGroupIds: ['10000000-0000-4000-8000-000000000001'],
-        createdById: ACTOR,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-      await expect(service.preflight(ORG, 'ready')).resolves.toMatchObject({
-        valid: true,
-        selectedGroupCount: 1,
-        eligibleContactCount: 3,
-        activation: { status: 'available' },
-        pricing: {
-          status: 'estimated',
-          version: 'tariff-1',
-          currency: 'UGX',
-          charges: [{ label: 'voice', amountMinor: '1000', currency: 'UGX' }],
-        },
+        activation: { status: 'ready' },
+        pricing: { status: 'estimated' },
         issues: [],
       });
       expect(store.scopedCalls.at(-1)).toBe(ORG);

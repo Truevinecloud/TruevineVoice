@@ -1,5 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import { VOICE_CREDENTIAL_KEY } from '@truevine/telephony';
+import { VOICE_CREDENTIAL_KEY, CallbackReceipts } from '@truevine/telephony';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from './app.module.js';
@@ -10,13 +10,14 @@ import {
   VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
 } from './voice-providers/voice-providers.service.js';
 import { SMS_PORT } from './sms/sms-tokens.js';
-import { DATABASE_CLIENT, REDIS_CLIENT } from './tokens.js';
+import { DATABASE_CLIENT, REDIS_CLIENT, VOICE_TARIFF_STORE } from './tokens.js';
+import { AUTH_STORE } from './auth/tokens.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
 import { PAYMENT_INTENT_STORE } from './payments/payment-intents.tokens.js';
+import { CAMPAIGN_SETTLEMENT } from './campaigns/tokens.js';
 import { FakePaymentProviderStore } from '../test/fakes/payment-providers.fakes.js';
 import { FakePaymentIntentStore } from '../test/fakes/payment-intents.fakes.js';
 import { FakeCipher } from '../test/fakes/cipher.fakes.js';
-import { PrismaVoiceTariffStore } from './pricing/voice-tariff.store.js';
 import { VoiceTariffService } from './pricing/voice-tariff.service.js';
 
 const MANAGED_ENV = [
@@ -108,10 +109,28 @@ describe('API startup with all commercial providers disabled', () => {
         .useValue(fakeProviderStore)
         .overrideProvider(PAYMENT_CREDENTIAL_CIPHER)
         .useValue(new FakeCipher())
-        .overrideProvider(PrismaVoiceTariffStore)
+        .overrideProvider(VOICE_TARIFF_STORE)
         .useValue(tariffStore)
         .overrideProvider(VoiceTariffService)
         .useValue(tariffService)
+        .overrideProvider(CallbackReceipts)
+        .useValue({
+          receive: vi.fn().mockResolvedValue(undefined),
+          receiveSynthetic: vi.fn().mockResolvedValue(undefined),
+        })
+        .overrideProvider(CAMPAIGN_SETTLEMENT)
+        .useValue({
+          recordSettlement: vi.fn().mockResolvedValue(undefined),
+          recordFailure: vi.fn().mockResolvedValue(undefined),
+        })
+        .overrideProvider(AUTH_STORE)
+        .useValue({
+          findUserById: vi.fn().mockResolvedValue(null),
+          findUserByEmail: vi.fn().mockResolvedValue(null),
+          createUser: vi.fn().mockResolvedValue({}),
+          updateUser: vi.fn().mockResolvedValue({}),
+          deleteUser: vi.fn().mockResolvedValue(undefined),
+        })
         .compile();
 
       await moduleRef.init();
