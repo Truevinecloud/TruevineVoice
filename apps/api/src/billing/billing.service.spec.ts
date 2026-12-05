@@ -9,7 +9,7 @@ function fakePaymentProviders(overrides: Record<string, unknown> = {}) {
       provider: 'MTN_MOBILE_MONEY',
       environment: 'PRODUCTION',
       displayEnvironment: 'Production',
-      state: 'NOT_CONFIGURED',
+      status: 'NOT_CONFIGURED',
       configured: false,
       active: false,
       secretConfigured: false,
@@ -27,7 +27,7 @@ function fakePaymentProviders(overrides: Record<string, unknown> = {}) {
       callbackUrl: null,
       ...overrides,
     }),
-  } as any;
+  } as unknown as import('../src/payments/payment-providers.service.js').PaymentProvidersService;
 }
 
 describe('billing money and requests', () => {
@@ -137,4 +137,6 @@ describe('billing money and requests', () => {
     await expect(service.transactions('a', 'invalid')).rejects.toMatchObject({ status: 400 });
   });
 });
+
+
 

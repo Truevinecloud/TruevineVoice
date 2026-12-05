@@ -56,21 +56,23 @@ export class BillingService {
   private async collectionStatus(): Promise<{ collectionAvailable: boolean; collectionMessage: string | null }> {
     try {
       if (!this.paymentProviders) {
+        // Fail closed: never expose collection action when readiness cannot be confirmed.
         return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money collection is not available right now.' };
       }
       const mtn = await this.paymentProviders.getCollectionReadiness();
       if (!mtn) return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money collection is not available right now.' };
       const ready =
-        mtn.state === 'ACTIVE' &&
+        mtn.status === 'ACTIVE' &&
         mtn.environment === 'PRODUCTION' &&
+        mtn.active &&
         mtn.configured &&
         mtn.credentialsVerified &&
         mtn.callbackUrlConfigured &&
         mtn.callbackRouteAvailable &&
         mtn.transactionVerificationOperational &&
-        mtn.productionActivationAuthorized;
+        mtn.productionReady;
       if (ready) return { collectionAvailable: true, collectionMessage: null };
-      if (mtn.state === 'NOT_CONFIGURED') {
+      if (mtn.status === 'NOT_CONFIGURED') {
         return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money is not configured for production. No payment can be submitted.' };
       }
       return {
