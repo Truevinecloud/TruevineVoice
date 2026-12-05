@@ -158,7 +158,9 @@ async function mountDetail(canReadReports: boolean): Promise<void> {
         canUpdate={false}
         canDelete={false}
         canReadReports={canReadReports}
+        canLaunch={false}
         onEdit={vi.fn()}
+        onUpdated={vi.fn()}
         onDeleted={vi.fn()}
         onClose={vi.fn()}
       />,
