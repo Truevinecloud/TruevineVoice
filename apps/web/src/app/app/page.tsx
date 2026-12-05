@@ -2,7 +2,9 @@ import { selectMembership } from '../../lib/organization-context';
 import { redirect } from 'next/navigation';
 
 import { fetchCampaigns, fetchInvitations, fetchMembers, fetchOrganization } from '../../lib/org-api';
+import { fetchBilling } from '../../lib/billing-api';
 import { summarizeCampaigns } from '../../lib/campaigns';
+import { formatUgx } from '../../lib/billing';
 import { currentSession, hasPermission } from '../../lib/session';
 import { EmptyState, PageHeader, SectionCard } from './AppUI';
 
@@ -67,11 +69,12 @@ export default async function DashboardPage({
   const canReadAudio = hasPermission(membership, 'audio:read');
   const canReadBilling = hasPermission(membership, 'billing:read');
 
-  const [organization, members, invitations, campaigns] = await Promise.all([
+  const [organization, members, invitations, campaigns, billing] = await Promise.all([
     fetchOrganization(organizationId),
     canReadMembers ? fetchMembers(organizationId) : Promise.resolve(null),
     canReadInvitations ? fetchInvitations(organizationId) : Promise.resolve(null),
     canReadCampaigns ? fetchCampaigns(organizationId) : Promise.resolve(null),
+    canReadBilling ? fetchBilling(organizationId).catch(() => null) : Promise.resolve(null),
   ]);
 
   const outstanding = invitations?.filter((invitation) => invitation.outstanding) ?? null;
@@ -160,8 +163,7 @@ export default async function DashboardPage({
                 </div>
               </dl>
               <p className="field-hint">
-                Drafts and schedules are prepared records only. Execution and call outcomes are not
-                available yet. <a href={`/app/campaigns?${organizationParam}`}>Open campaigns</a>
+                Draft schedule values are planning metadata on draft records. Confirm execution status from campaign review/reports after activation or scheduling. <a href={`/app/campaigns?${organizationParam}`}>Open campaigns</a>
               </p>
             </>
           )}
@@ -208,11 +210,22 @@ export default async function DashboardPage({
       )}
 
       {canReadBilling && (
-        <SectionCard title="Billing" description="Wallet and plan details for this organization.">
-          <p>
-            <a href={`/app/billing?${organizationParam}`}>Open billing</a> to review the wallet and
-            plan. No usage figures are estimated here.
-          </p>
+        <SectionCard title="Billing" description="Confirmed wallet balance from ledger records.">
+          {billing ? (
+            <>
+              <dl className="dashboard-metrics">
+                <div>
+                  <dt>Confirmed wallet balance</dt>
+                  <dd>{formatUgx(billing.wallet.amountMinor)}</dd>
+                </div>
+              </dl>
+              <p className="field-hint">
+                Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
+              </p>
+            </>
+          ) : (
+            <p className="notice notice-error" role="alert">Billing information could not be loaded.</p>
+          )}
         </SectionCard>
       )}
 
