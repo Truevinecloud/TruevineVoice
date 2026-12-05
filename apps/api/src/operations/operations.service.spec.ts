@@ -73,7 +73,7 @@ describe('OperationsService', () => {
 
   it('reports configured-but-inactive voice provider distinctly', async () => {
     const state = service();
-    (state.voiceProviders.diagnostics as any).mockResolvedValueOnce([
+    (state.voiceProviders.diagnostics as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
       { environment: 'SANDBOX', configured: true, enabled: false, ready: false, reasons: [{ code: 'NOT_ENABLED', message: 'x' }] },
       { environment: 'PRODUCTION', configured: false, enabled: false, ready: false, reasons: [] },
     ]);
