@@ -23,9 +23,19 @@ export function BillingView({
       </SectionCard>
       <SectionCard
         title="Fund wallet"
-        description="Use MTN Mobile Money for a payment request. Manual funding requests record intent only and do not collect payment automatically."
+        description="Wallet funding actions are shown only when the selected payment environment is ready. Manual funding requests record intent only and do not collect payment automatically."
       >
-        {canUpdate && <MtnTopUpForm organizationId={organizationId} />}
+        {canUpdate ? (
+          billing.collectionAvailable ? (
+            <MtnTopUpForm organizationId={organizationId} />
+          ) : (
+            <p className="notice" role="status">
+              MTN Mobile Money collection is not available for this organization right now. No payment was submitted and no wallet balance was changed.
+            </p>
+          )
+        ) : (
+          <p className="field-hint">You do not have permission to request wallet funding.</p>
+        )}
         {canUpdate && (
           <details className="billing-manual-request">
             <summary className="button-secondary billing-manual-request__summary">Request top-up (manual request)</summary>
