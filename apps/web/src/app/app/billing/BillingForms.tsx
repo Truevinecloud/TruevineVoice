@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { messageFor, request } from '../../../lib/api';
@@ -31,26 +31,24 @@ export function TopUpForm({ organizationId }: { readonly organizationId: string 
     }
   }
   return (
-    <form onSubmit={submit}>
-      <p>
-        Payment collection is not available yet. This records a pending request only; it does not
-        add wallet funds.
-      </p>
-      <label htmlFor="top-up-amount">Amount (UGX)</label>
-      <input
-        id="top-up-amount"
-        name="amount"
-        type="text"
-        inputMode="numeric"
-        pattern="[1-9][0-9]*"
-        maxLength={19}
-        required
-        disabled={busy}
-      />
-      <button type="submit" disabled={busy}>
-        {busy ? 'Saving request…' : 'Request top-up'}
+    <form onSubmit={submit} className="form-stack">
+      <div className="field">
+        <label htmlFor="top-up-amount">Amount (UGX)</label>
+        <input
+          id="top-up-amount"
+          name="amount"
+          type="text"
+          inputMode="numeric"
+          pattern="[1-9][0-9]*"
+          maxLength={19}
+          required
+          disabled={busy}
+        />
+      </div>
+      <button type="submit" className="button-primary" disabled={busy}>
+        {busy ? 'Saving request...' : 'Request top-up'}
       </button>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" className="field-hint">{message}</p>}
     </form>
   );
 }
@@ -85,39 +83,23 @@ export function BillingProfileForm({
     }
   }
   return (
-    <form onSubmit={submit}>
-      <label htmlFor="billing-name">Billing name</label>
-      <input
-        id="billing-name"
-        name="name"
-        maxLength={200}
-        required
-        defaultValue={profile?.name ?? ''}
-        disabled={busy}
-      />
-      <label htmlFor="billing-email">Billing email</label>
-      <input
-        id="billing-email"
-        name="email"
-        type="email"
-        maxLength={254}
-        required
-        defaultValue={profile?.email ?? ''}
-        disabled={busy}
-      />
-      <label htmlFor="billing-address">Billing address</label>
-      <textarea
-        id="billing-address"
-        name="address"
-        maxLength={500}
-        required
-        defaultValue={profile?.address ?? ''}
-        disabled={busy}
-      />
-      <button type="submit" disabled={busy}>
-        {busy ? 'Saving…' : 'Save billing details'}
+    <form onSubmit={submit} className="form-stack">
+      <div className="field">
+        <label htmlFor="billing-name">Billing name</label>
+        <input id="billing-name" name="name" type="text" defaultValue={profile?.name ?? ''} maxLength={200} required disabled={busy} />
+      </div>
+      <div className="field">
+        <label htmlFor="billing-email">Billing email</label>
+        <input id="billing-email" name="email" type="email" defaultValue={profile?.email ?? ''} maxLength={320} required disabled={busy} />
+      </div>
+      <div className="field">
+        <label htmlFor="billing-address">Billing address</label>
+        <textarea id="billing-address" name="address" defaultValue={profile?.address ?? ''} maxLength={1000} rows={4} required disabled={busy} />
+      </div>
+      <button type="submit" className="button-primary" disabled={busy}>
+        {busy ? 'Saving...' : 'Save billing details'}
       </button>
-      {message && <p role="status">{message}</p>}
+      {message && <p role="status" className="field-hint">{message}</p>}
     </form>
   );
 }
@@ -159,43 +141,46 @@ export function MtnTopUpForm({ organizationId }: { readonly organizationId: stri
   }
 
   return (
-    <form onSubmit={submit}>
-      <p>
-        Fund your wallet with MTN Mobile Money. You will be prompted to complete the payment on
-        your phone. Sandbox transactions do not move real money.
+    <form onSubmit={submit} className="form-stack">
+      <p className="field-hint">
+        Request an MTN Mobile Money payment to fund this wallet. You will confirm the payment on your phone. Sandbox transactions do not move real money.
       </p>
-      <label htmlFor="mtn-top-up-amount">Amount (UGX)</label>
-      <input
-        id="mtn-top-up-amount"
-        name="amount"
-        type="text"
-        inputMode="numeric"
-        pattern="[1-9][0-9]*"
-        maxLength={19}
-        required
-        disabled={busy}
-      />
-      <label htmlFor="mtn-top-up-phone">MTN phone number</label>
-      <input
-        id="mtn-top-up-phone"
-        name="phoneNumber"
-        type="tel"
-        inputMode="tel"
-        pattern="\+?256[0-9]{9}"
-        maxLength={15}
-        placeholder="+256700000000"
-        required
-        disabled={busy}
-      />
-      <button type="submit" disabled={busy}>
-        {busy ? 'Requesting payment…' : 'Pay with MTN Mobile Money'}
+      <div className="field">
+        <label htmlFor="mtn-top-up-amount">Amount (UGX)</label>
+        <input
+          id="mtn-top-up-amount"
+          name="amount"
+          type="text"
+          inputMode="numeric"
+          pattern="[1-9][0-9]*"
+          maxLength={19}
+          required
+          disabled={busy}
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="mtn-top-up-phone">MTN phone number</label>
+        <input
+          id="mtn-top-up-phone"
+          name="phoneNumber"
+          type="tel"
+          inputMode="tel"
+          pattern="\+?256[0-9]{9}"
+          maxLength={15}
+          placeholder="+256700000000"
+          required
+          disabled={busy}
+        />
+      </div>
+      <button type="submit" className="button-primary" disabled={busy}>
+        {busy ? 'Requesting payment...' : 'Pay with MTN Mobile Money'}
       </button>
-      {message && <p role="alert">{message}</p>}
+      {message && <p role="alert" className="notice notice-error">{message}</p>}
       {result && (
-        <div role="status">
+        <div role="status" className="notice">
           <p>Payment intent {result.intentId} is <strong>{result.status}</strong>.</p>
           <p>Provider reference: <code>{result.referenceId}</code></p>
-          <p>Check your phone to complete the MTN Mobile Money payment.</p>
+          <p>Complete the MTN Mobile Money prompt on your phone. Wallet credit happens only after independent provider confirmation.</p>
         </div>
       )}
     </form>
