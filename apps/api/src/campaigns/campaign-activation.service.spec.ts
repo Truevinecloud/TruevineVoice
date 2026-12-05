@@ -14,7 +14,6 @@ import type { CampaignActivationAttempt } from './campaign-activation.store.js';
 import type { CampaignPricing } from '@truevine/pricing';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 import type { PrismaClient } from '@truevine/database';
-import type { PrismaClient } from '@truevine/database';
 
 const ORG = 'org-123';
 const ACTOR = 'actor-1';
@@ -136,7 +135,7 @@ function serviceFactory(overrides: {
   const campaignMock = {
     ...baseCampaignMock,
     ...(overrides.prisma?.campaign ?? {}),
-  };
+  } as unknown as PrismaClient['campaign'];
 
   const mockPrisma = {
     campaign: campaignMock,
