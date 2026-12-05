@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
 
 import { type INestApplication } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
@@ -269,3 +269,4 @@ describe('payment-provider configuration HTTP journey', () => {
     expect(response.status).toBe(404);
   });
 });
+

@@ -491,6 +491,10 @@ export function EnvironmentPanel({
                 ? 'Save credentials before testing the connection.'
                 : connectionTesting.reason}
           </p>
+          {message && (
+            <p
+              className={message.kind === 'error' ? 'form-error' : 'form-success'}
+              role={message.kind === 'error' ? 'alert' : 'status'}
               aria-live="polite"
             >
               {message.text}
