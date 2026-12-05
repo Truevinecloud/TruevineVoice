@@ -23,9 +23,10 @@ import { QueueModule } from '../queue/queue.module.js';
 import { CampaignsController } from './campaigns.controller.js';
 import { CampaignsService } from './campaigns.service.js';
 import { CampaignActivationService } from './campaign-activation.service.js';
+import { VoiceUsageSettlement } from './voice-usage-settlement.js';
 import { PrismaCampaignStore } from './prisma-campaign.store.js';
 import { PrismaCampaignActivationStore } from './prisma-campaign-activation.store.js';
-import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE } from './tokens.js';
+import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE, CAMPAIGN_SETTLEMENT } from './tokens.js';
 
 @Module({
   // Explicit, even though `InfrastructureModule` is `@Global()`. Relying on a
@@ -37,9 +38,11 @@ import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE } from './tokens.js';
   providers: [
     CampaignsService,
     CampaignActivationService,
+    VoiceUsageSettlement,
     { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore },
     { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
+    { provide: CAMPAIGN_SETTLEMENT, useClass: VoiceUsageSettlement },
   ],
-  exports: [CampaignsService, CampaignActivationService],
+  exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })
 export class CampaignsModule {}

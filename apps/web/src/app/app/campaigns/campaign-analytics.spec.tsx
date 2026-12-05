@@ -157,7 +157,6 @@ async function mountDetail(canReadReports: boolean): Promise<void> {
         assets={[] as readonly CampaignAudioAsset[]}
         canUpdate={false}
         canDelete={false}
-        canLaunch={false}
         canReadReports={canReadReports}
         canLaunch={false}
         onEdit={vi.fn()}
