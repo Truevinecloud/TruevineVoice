@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -121,7 +121,7 @@ export function CreateRoleForm({
               />
             ))}
             {query.trim() && visibleCategories.every((c) => c.filtered.length === 0) && (
-              <p className="field-hint">No permissions match "{query.trim()}".</p>
+              <p className="field-hint">No permissions match &ldquo;{query.trim()}&rdquo;.</p>
             )}
           </SectionCard>
         </div>
@@ -203,3 +203,4 @@ function PermissionCategory({
     </fieldset>
   );
 }
+

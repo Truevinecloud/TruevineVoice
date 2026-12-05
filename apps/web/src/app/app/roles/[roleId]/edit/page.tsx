@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
@@ -227,7 +227,7 @@ export default function EditRolePage() {
               />
             ))}
             {query.trim() && visibleCategories.every((c) => c.filtered.length === 0) && (
-              <p className="field-hint">No permissions match "{query.trim()}".</p>
+              <p className="field-hint">No permissions match &ldquo;{query.trim()}&rdquo;.</p>
             )}
           </SectionCard>
         </div>
@@ -327,3 +327,4 @@ function PermissionCategory({
     </fieldset>
   );
 }
+
