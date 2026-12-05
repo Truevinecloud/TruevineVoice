@@ -12,48 +12,36 @@
  */
 
 import { Module } from '@nestjs/common';
-import { createBullConnection, createCampaignExecutionQueue, type Redis } from '@truevine/queue';
 
-import { PricingModule } from '../pricing/pricing.module.js';
 import { AudioModule } from '../audio/audio.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 import { ContactsModule } from '../contacts/contacts.module.js';
+import { PricingModule } from '../pricing/pricing.module.js';
+import { QueueModule } from '../queue/queue.module.js';
 
 import { CampaignsController } from './campaigns.controller.js';
 import { CampaignsService } from './campaigns.service.js';
 import { CampaignActivationService } from './campaign-activation.service.js';
-import { PrismaCampaignActivationStore } from './campaign-activation.store.js';
-import { PrismaCampaignStore } from './prisma-campaign.store.js';
-import {
-  CAMPAIGN_ACTIVATION_STORE,
-  CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-  CAMPAIGN_SETTLEMENT,
-  CAMPAIGN_STORE,
-} from './tokens.js';
-import { REDIS_CLIENT } from '../tokens.js';
 import { VoiceUsageSettlement } from './voice-usage-settlement.js';
+import { PrismaCampaignStore } from './prisma-campaign.store.js';
+import { PrismaCampaignActivationStore } from './prisma-campaign-activation.store.js';
+import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE, CAMPAIGN_SETTLEMENT } from './tokens.js';
 
 @Module({
-  imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule, PricingModule],
+  // Explicit, even though `InfrastructureModule` is `@Global()`. Relying on a
+  // global provider being registered before this module is initialised is an
+  // ordering assumption, and it fails in a testing module that overrides the
+  // client. Declaring the import states the dependency instead of implying it.
+  imports: [AuthModule, InfrastructureModule, ContactsModule, AudioModule, PricingModule, QueueModule],
   controllers: [CampaignsController],
   providers: [
     CampaignsService,
-    { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore },
     CampaignActivationService,
-    { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
-    // Queue producer: one BullMQ client reusing the API's Redis connection.
-    // Production always creates a real queue; tests override this provider.
-    {
-      provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-      useFactory: (redis: Redis) => createCampaignExecutionQueue(createBullConnection(redis)),
-      inject: [REDIS_CLIENT],
-    },
-    // W5-01 voice usage settlement: invoked inside the callback receipt
-    // transaction. Exported as CAMPAIGN_SETTLEMENT so Africa's Talking callback
-    // module can wire it without reaching into campaign internals.
     VoiceUsageSettlement,
-    { provide: CAMPAIGN_SETTLEMENT, useExisting: VoiceUsageSettlement },
+    { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore },
+    { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
+    { provide: CAMPAIGN_SETTLEMENT, useClass: VoiceUsageSettlement },
   ],
   exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })

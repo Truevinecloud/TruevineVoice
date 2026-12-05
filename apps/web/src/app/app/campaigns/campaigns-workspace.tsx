@@ -152,8 +152,10 @@ export function CampaignsWorkspace({
     setSuccess('Draft deleted. No campaign history was changed.');
   }
 
-  function updated(campaign: Campaign): void {
-    setCampaigns((items) => items.map((item) => (item.id === campaign.id ? campaign : item)));
+  function onUpdated(campaign: Campaign): void {
+    setCampaigns((items) =>
+      items.map((item) => (item.id === campaign.id ? campaign : item)),
+    );
     setSelectedId(campaign.id);
     setMode('detail');
     setError('');
@@ -202,7 +204,7 @@ export function CampaignsWorkspace({
           setError('');
           setSuccess('');
         }}
-        onUpdated={updated}
+        onUpdated={onUpdated}
         onDeleted={deleted}
         onClose={closePanel}
       />

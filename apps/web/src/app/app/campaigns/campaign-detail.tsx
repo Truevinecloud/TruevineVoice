@@ -85,6 +85,12 @@ function newIdempotencyKey(): string {
   return `act-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+/**
+ * Read-only review of one campaign record with draft actions: preflight,
+ * deletion, and guarded activation/scheduling requests. Activation and schedule
+ * requests are sent to the API only after explicit confirmation and always carry
+ * an Idempotency-Key. The backend remains authoritative for all safeguards.
+ */
 export function CampaignDetail({
   organizationId,
   campaign,

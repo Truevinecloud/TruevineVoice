@@ -345,6 +345,13 @@ export class ContactsService {
     }
   }
 
+  async listEligibleForCampaign(
+    organizationId: string,
+    groupIds: readonly string[],
+  ): Promise<readonly ContactRecord[]> {
+    return this.store.listEligibleForCampaign({ organizationId, groupIds });
+  }
+
   async suppressContact(
     organizationId: string,
     actorUserId: string,

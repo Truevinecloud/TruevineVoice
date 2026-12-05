@@ -218,6 +218,13 @@ export interface ContactStore {
     readonly groupIds: readonly string[];
     readonly limit: number;
   }): Promise<readonly { readonly id: string; readonly phoneE164: string }[]>;
+
+  /** Lists eligible contacts for campaign preflight/activation with full contact info. */
+  listEligibleForCampaign(input: {
+    readonly organizationId: string;
+    readonly groupIds: readonly string[];
+  }): Promise<readonly ContactRecord[]>;
+
   countEligibleForGroups(input: {
     readonly organizationId: string;
     readonly groupIds: readonly string[];
