@@ -197,7 +197,7 @@ describe('CampaignActivationService', () => {
             ...baseCampaign(),
             status: 'ACTIVE',
           }),
-        },
+        } as unknown as PrismaClient['campaign'],
       },
     });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
