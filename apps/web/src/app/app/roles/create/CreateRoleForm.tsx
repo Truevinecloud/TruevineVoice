@@ -100,9 +100,9 @@ export function CreateRoleForm({
 
           <SectionCard title="Permissions" description="Select only permissions you can delegate.">
             <div className="role-permissions-toolbar">
-              <label className="field role-permissions-search">
+              <label className="field role-permissions-search" htmlFor="permission-search">
                 <span className="visually-hidden">Search permissions</span>
-                <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search permissions..." disabled={busy} />
+                <Input id="permission-search" type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search permissions..." disabled={busy} />
               </label>
               <p className="field-hint">{permissions.length} selected</p>
             </div>
@@ -186,6 +186,7 @@ function PermissionCategory({
             onChange={(e) => (e.target.checked ? onSelectAll() : onClearAll())}
             disabled={disabled}
             aria-label={`Select all ${label} permissions`}
+            aria-checked={isPartial ? 'mixed' : allSelected ? 'true' : 'false'}
           />
           <span className="permission-category__name">{label}</span>
         </label>
