@@ -1,16 +1,9 @@
-import { can, ORGANIZATION_PERMISSIONS, ORGANIZATION_ROLE_PERMISSIONS, type OrganizationPermission, type OrganizationRole } from '@truevine/auth';
+﻿import { can, ORGANIZATION_PERMISSIONS, ORGANIZATION_ROLE_PERMISSIONS, type OrganizationPermission, type OrganizationRole, isCustomDelegablePermission, CUSTOM_ROLE_DELEGABLE_PERMISSIONS } from '@truevine/auth';
 
-export const CUSTOM_DELEGABLE_PERMISSIONS = [
-  'organization:read', 'campaign:read', 'campaign:create', 'campaign:delete',
-  'audio:read', 'contact:read', 'contact:create', 'reporting:read',
-] as const satisfies readonly OrganizationPermission[];
+export const CUSTOM_DELEGABLE_PERMISSIONS = CUSTOM_ROLE_DELEGABLE_PERMISSIONS;
+export const isCustomDelegable = isCustomDelegablePermission;
 
 const registry: ReadonlySet<string> = new Set(ORGANIZATION_PERMISSIONS);
-const delegable: ReadonlySet<string> = new Set(CUSTOM_DELEGABLE_PERMISSIONS);
-
-export function isCustomDelegable(permission: OrganizationPermission): boolean {
-  return delegable.has(permission);
-}
 
 export function effectiveOrganizationPermissions(
   role: OrganizationRole,
