@@ -80,10 +80,6 @@ const importView = (row: {
   completedAt: row.completedAt,
 });
 
-type PrismaGroupLinkItem = 
-  { group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date } }
-  & { contactId: string; groupId: string; createdAt: Date; updatedAt: Date };
-
 @Injectable()
 export class PrismaContactStore implements ContactStore {
   constructor(@Inject(DATABASE_CLIENT) private readonly prisma: Client) {}
@@ -924,7 +920,10 @@ export class PrismaContactStore implements ContactStore {
     suppressionReason: string | null;
     createdAt: Date;
     updatedAt: Date;
-    groupLinks: readonly PrismaGroupLinkItem[];
+    groupLinks: readonly (
+      { group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date } }
+      & { contactId: string; groupId: string; createdAt: Date; updatedAt: Date }
+    )[];
   }): ContactRecord {
     return {
       organizationId: row.organizationId,
