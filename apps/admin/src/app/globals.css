@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   color-scheme: light dark;
 
   --page-bg: #14161a;
@@ -276,7 +276,13 @@ h1 {
 .audit-confirm dd { margin: 0; overflow-wrap: anywhere; }
 .audit-confirm .button-row { display: flex; gap: .5rem; margin-top: .6rem; }
 .audit-confirm label { display: grid; gap: .3rem; color: var(--muted-fg); font-size: .85rem; margin-top: .6rem; }
-.audit-confirm textarea { border: 1px solid var(--card-border); border-radius: .45rem; background: #111318; color: var(--page-fg); font: inherit; min-height: 4rem; padding: .5rem .7rem; resize: vertical; }
+.audit-confirm textarea,
+.card textarea,
+.operations-shell textarea { border: 1px solid var(--card-border); border-radius: .45rem; background: #111318; color: var(--page-fg); font: inherit; min-height: 4rem; padding: .5rem .7rem; resize: vertical; }
+.card input:not([type='checkbox']):not([type='radio']),
+.card select,
+.operations-shell input:not([type='checkbox']):not([type='radio']),
+.operations-shell select { border: 1px solid var(--card-border); border-radius: .45rem; background: #111318; color: var(--page-fg); font: inherit; padding: .55rem .7rem; }
 .audit-confirm:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 640px) { .auditor-workspace { padding: 1.5rem 1rem; } .audit-evidence-row { grid-template-columns: 1fr; gap: 0; } }
 
@@ -286,3 +292,4 @@ h1 {
 .pilot-org-selected { border-color: #4f8cff; background: #172033; }
 .pilot-report-controls { align-items: end; }
 @media (max-width: 640px) { .pilot-report-controls { grid-template-columns: 1fr; } }
+
