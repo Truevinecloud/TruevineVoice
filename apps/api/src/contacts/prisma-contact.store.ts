@@ -914,7 +914,7 @@ export class PrismaContactStore implements ContactStore {
       id: string;
       phoneE164: string | null;
       destination: string | null;
-      name: string | null;
+      label: string;
       email: string | null;
       voiceConsentAt: Date | null;
       suppressedAt: Date | null;
@@ -930,7 +930,7 @@ export class PrismaContactStore implements ContactStore {
       organizationId: row.organizationId,
       id: row.id,
       phoneE164: row.phoneE164 ?? row.destination ?? '',
-      name: row.name,
+      name: row.label || null,
       email: row.email,
       voiceConsentAt: row.voiceConsentAt,
       suppressedAt: row.suppressedAt,
