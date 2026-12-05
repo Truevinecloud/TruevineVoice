@@ -1,7 +1,39 @@
-import { randomUUID } from 'node:crypto';
+﻿import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { FakeBillingStore } from '../../test/fakes/billing.fakes.js';
 import { BillingService } from './billing.service.js';
+
+function fakePaymentProviders(overrides: Record<string, unknown> = {}) {
+  return {
+    getCollectionReadiness: async () => ({
+      provider: 'MTN_MOMO',
+      environment: 'PRODUCTION',
+      environmentLabel: 'Production',
+      status: 'NOT_CONFIGURED',
+      configured: false,
+      active: false,
+      credentialsPresent: false,
+      credentialsConfigured: false,
+      credentialFields: [],
+      credentialsVerified: false,
+      callbackUrlConfigured: false,
+      callbackRouteAvailable: true,
+      transactionVerificationOperational: false,
+      walletReconciliationOperational: true,
+      sandboxReady: false,
+      productionReady: false,
+
+      configuredAt: null,
+      activatedAt: null,
+      deactivatedAt: null,
+      updatedAt: null,
+      updatedBy: null,
+      activationBlockedReason: 'credentials_required',
+      callbackUrl: null,
+      ...overrides,
+    }),
+  } as unknown as import('../payments/payment-providers.service.js').PaymentProvidersService;
+}
 
 describe('billing money and requests', () => {
   it('sums signed integer ledger entries without losing precision', async () => {
@@ -22,14 +54,14 @@ describe('billing money and requests', () => {
         createdAt: new Date(),
       },
     ]);
-    const service = new BillingService(store);
+    const service = new BillingService(store, fakePaymentProviders());
     expect(await service.wallet('a')).toEqual({ currency: 'UGX', amountMinor: '9007199254740991' });
     expect(await service.wallet('b')).toEqual({ currency: 'UGX', amountMinor: '0' });
     expect(JSON.stringify(await service.transactions('a'))).toContain('9007199254740993');
   });
   it('deduplicates concurrent requests without adding wallet credit', async () => {
     const store = new FakeBillingStore();
-    const service = new BillingService(store);
+    const service = new BillingService(store, fakePaymentProviders());
     const body = { amountMinor: '10000', currency: 'UGX', idempotencyKey: randomUUID() };
     const [first, replay] = await Promise.all([
       service.requestTopUp('a', 'u', body),
@@ -49,7 +81,7 @@ describe('billing money and requests', () => {
     async (amountMinor) => {
       const store = new FakeBillingStore();
       await expect(
-        new BillingService(store).requestTopUp('a', 'u', {
+        new BillingService(store, fakePaymentProviders()).requestTopUp('a', 'u', {
           amountMinor,
           currency: 'UGX',
           idempotencyKey: randomUUID(),
@@ -59,7 +91,7 @@ describe('billing money and requests', () => {
     },
   );
   it('rejects unsupported currency and missing request identifiers', async () => {
-    const service = new BillingService(new FakeBillingStore());
+    const service = new BillingService(new FakeBillingStore(), fakePaymentProviders());
     await expect(
       service.requestTopUp('a', 'u', {
         amountMinor: '1',
@@ -73,7 +105,7 @@ describe('billing money and requests', () => {
   });
   it('validates and scopes billing details, ignoring client tenant claims', async () => {
     const store = new FakeBillingStore();
-    const service = new BillingService(store);
+    const service = new BillingService(store, fakePaymentProviders());
     await service.saveProfile(
       'a',
       {
@@ -103,10 +135,15 @@ describe('billing money and requests', () => {
         createdAt: new Date(),
       })),
     );
-    const service = new BillingService(store);
+    const service = new BillingService(store, fakePaymentProviders());
     const result = await service.transactions('a');
     expect(result.entries).toHaveLength(50);
     expect(result.nextCursor).toBe(result.entries[49]?.id);
     await expect(service.transactions('a', 'invalid')).rejects.toMatchObject({ status: 400 });
   });
 });
+
+
+
+
+

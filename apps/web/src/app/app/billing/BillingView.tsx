@@ -1,4 +1,4 @@
-import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
+﻿import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
 import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 
@@ -30,7 +30,7 @@ export function BillingView({
             <MtnTopUpForm organizationId={organizationId} />
           ) : (
             <p className="notice" role="status">
-              MTN Mobile Money collection is not available for this organization right now. No payment was submitted and no wallet balance was changed.
+              {billing.collectionMessage ?? 'MTN Mobile Money collection is not available right now. No payment was submitted and no wallet balance was changed.'}
             </p>
           )
         ) : (
@@ -50,7 +50,7 @@ export function BillingView({
           <ul>
             {billing.topUps.map((entry) => (
               <li key={entry.id}>
-                {formatUgx(entry.amountMinor)} — <StatusBadge tone="warning">Pending</StatusBadge> —{' '}
+                {formatUgx(entry.amountMinor)} â€” <StatusBadge tone="warning">Pending</StatusBadge> â€”{' '}
                 {entry.createdAt}
               </li>
             ))}
@@ -105,8 +105,9 @@ export function BillingView({
         ) : (
           <p>{billing.profile?.name ?? 'No billing details saved.'}</p>
         )}
-        <p>Invoices, payment collection and usage charges are not available yet.</p>
+        <p className="field-hint">Invoice generation is not available in this workspace yet. Payment collection availability is shown above based on the configured provider status.</p>
       </SectionCard>
     </>
   );
 }
+
