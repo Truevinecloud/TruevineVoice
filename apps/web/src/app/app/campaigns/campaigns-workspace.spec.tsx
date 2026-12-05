@@ -84,6 +84,7 @@ async function mount(
     readonly canCreate?: boolean;
     readonly canUpdate?: boolean;
     readonly canDelete?: boolean;
+    readonly canLaunch?: boolean;
     readonly canReadReports?: boolean;
   } = {},
 ): Promise<void> {
@@ -95,6 +96,7 @@ async function mount(
         canCreate={options.canCreate ?? options.canUpdate ?? true}
         canUpdate={options.canUpdate ?? true}
         canDelete={options.canDelete ?? true}
+        canLaunch={options.canLaunch ?? false}
         canReadReports={options.canReadReports ?? false}
       />,
     );

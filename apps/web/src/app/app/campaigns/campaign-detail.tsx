@@ -346,7 +346,10 @@ export function CampaignDetail({
                     value={scheduleAt}
                     min={minimumScheduleValue()}
                     max={maximumScheduleValue()}
-                    onChange={(event) => setScheduleAt(event.target.value)}
+                    onChange={(event) => {
+                      setScheduleAt(event.target.value);
+                      setConfirmAction(null);
+                    }}
                     disabled={busy !== null}
                   />
                 </label>
