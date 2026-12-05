@@ -58,7 +58,7 @@ beforeEach(() => {
     const hit = respond?.(url, method);
     if (hit) return hit;
     if (url.endsWith('/preflight')) return json({ valid: true, eligibleContactCount: 2, pricing: { status: 'estimated', version: 'v1', expiresAt: '2027-01-01T00:00:00.000Z', currency: 'UGX', charges: [{ label: 'Voice', amountMinor: '100' }], totalMinor: '100', shortfallMinor: '0', spendingCapMinor: '1000', exceedsSpendingCap: false }, issues: [] });
-    if (url.endsWith('/campaigns/camp-1') && method === 'GET') return json(campaign({ status: 'SCHEDULED', scheduledAt: '2026-12-06T09:00:00.000Z' }));
+    if (url.endsWith('/campaigns/camp-1') && method === 'GET') return json(campaign({ status: 'ACTIVE', scheduledAt: '2026-12-06T09:00:00.000Z' }));
     if (url.endsWith('/schedule')) return json({ executionId: 'e1', campaignId: 'camp-1', status: 'SCHEDULED', scheduledAt: '2026-12-06T09:00:00.000Z', recipientCount: 2, reservedMinor: '100', currency: 'UGX', replayed: false });
     if (url.endsWith('/activate')) return json({ executionId: 'e2', campaignId: 'camp-1', status: 'ACTIVE', scheduledAt: null, recipientCount: 2, reservedMinor: '100', currency: 'UGX', replayed: false });
     return json({});
@@ -136,3 +136,4 @@ describe('CampaignDetail activation/scheduling', () => {
     expect(host.textContent).not.toContain('Campaign scheduled');
   });
 });
+
