@@ -45,7 +45,7 @@ export default async function CampaignsPage({
       <PageHeader
         title="Campaigns"
         eyebrow={membership.organizationName}
-        description="Prepare campaign drafts and review their readiness. Outbound calling is not started from this workspace."
+        description="Prepare campaign drafts, review readiness, and schedule or launch only when the backend confirms all safeguards."
       />
       {campaigns === null ? (
         <p className="notice notice-error" role="alert">
@@ -59,6 +59,7 @@ export default async function CampaignsPage({
           canCreate={hasPermission(membership, 'campaign:create')}
           canUpdate={hasPermission(membership, 'campaign:update')}
           canDelete={hasPermission(membership, 'campaign:delete')}
+          canLaunch={hasPermission(membership, 'campaign:launch')}
           canReadReports={hasPermission(membership, 'reporting:read')}
         />
       )}

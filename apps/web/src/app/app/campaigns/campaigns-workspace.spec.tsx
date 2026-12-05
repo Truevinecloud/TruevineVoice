@@ -84,6 +84,7 @@ async function mount(
     readonly canCreate?: boolean;
     readonly canUpdate?: boolean;
     readonly canDelete?: boolean;
+    readonly canLaunch?: boolean;
     readonly canReadReports?: boolean;
   } = {},
 ): Promise<void> {
@@ -95,6 +96,7 @@ async function mount(
         canCreate={options.canCreate ?? options.canUpdate ?? true}
         canUpdate={options.canUpdate ?? true}
         canDelete={options.canDelete ?? true}
+        canLaunch={options.canLaunch ?? false}
         canReadReports={options.canReadReports ?? false}
       />,
     );
@@ -203,13 +205,16 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain('Campaign review');
     expect(maybeButton('Delete draft')).toBeDefined();
     expect(maybeButton('Edit draft')).toBeDefined();
-    expect(host.textContent?.toLowerCase()).not.toContain('launch');
+    expect(maybeButton('Start now')).toBeUndefined();
+    expect(maybeButton('Schedule campaign')).toBeUndefined();
+    expect(host.textContent).toContain('Your role cannot launch or schedule campaigns.');
 
     await click('Run preflight');
     expect(host.textContent).toContain('Ready for review');
     expect(host.textContent).toContain('4 currently eligible contacts');
     expect(host.textContent).toContain('Starting and scheduling are unavailable.');
     expect(maybeButton('Start Campaign')).toBeUndefined();
+    expect(maybeButton('Start now')).toBeUndefined();
     expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
     expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
     expect(

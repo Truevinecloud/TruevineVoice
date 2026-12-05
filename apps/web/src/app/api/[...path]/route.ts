@@ -94,6 +94,8 @@ const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern:
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/preflight$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/activate$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns\/[^/]+\/schedule$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/contacts$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/contacts\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/contacts\/[^/]+$/ },
