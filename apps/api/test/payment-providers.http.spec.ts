@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { type INestApplication } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
@@ -110,8 +110,8 @@ describe('payment-provider configuration HTTP journey', () => {
     ]);
     expect(response.body.providers[0].environments).toHaveLength(2);
     expect(response.body.connectionTesting).toMatchObject({
-      available: false,
-      code: 'not_available',
+      available: true,
+      code: 'available',
     });
     expect(audit.identityEvents.map((event) => event.action)).toContain(
       'platform.payment_provider.configurations_viewed',
