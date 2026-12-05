@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useId, useState } from 'react';
 
@@ -95,7 +95,22 @@ export function statusLabel(status: PaymentProviderStatus): string {
 }
 
 export function formatWhen(value: string | null): string {
-  return value ?? '—';
+  return value ?? 'â€”';
+}
+
+function isProviderOwnedCallbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === 'momodeveloper.mtn.com' ||
+    host === 'sandbox.momodeveloper.mtn.com' ||
+    host === 'proxy.momoapi.mtn.com' ||
+    host === 'erinome.mtn.com' ||
+    host.endsWith('.momodeveloper.mtn.com') ||
+    host.endsWith('.momoapi.mtn.com') ||
+    host === 'openapiuat.airtel.africa' ||
+    host === 'openapi.airtel.africa' ||
+    host.endsWith('.airtel.africa')
+  );
 }
 
 /** The same rules the API applies, checked before a request is sent. */
@@ -120,6 +135,9 @@ export function callbackProblem(value: string): string | null {
   }
   if (url.hostname.length === 0) return 'The callback URL must name a host.';
   if (trimmed.length > 512) return 'The callback URL must be at most 512 characters.';
+  if (isProviderOwnedCallbackHost(url.hostname)) {
+    return 'Use your public application callback URL (for example https://voice.truevinecloud.online/api/payments/mtn/callback), not a provider API or provisioning URL.';
+  }
   return null;
 }
 
@@ -183,7 +201,7 @@ export function describeFailure(status: number): string {
 export function PaymentProvidersLoading() {
   return (
     <p className="notice" role="status">
-      Loading payment integrations…
+      Loading payment integrationsâ€¦
     </p>
   );
 }
@@ -244,7 +262,7 @@ export function ActivationControls({
         </p>
         <div className="button-row">
           <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
-            {busy ? 'Working…' : `Confirm ${verb.toLowerCase()}`}
+            {busy ? 'Workingâ€¦' : `Confirm ${verb.toLowerCase()}`}
           </button>
           <button type="button" className="quiet-button" disabled={busy} onClick={onCancel}>
             Cancel
@@ -310,6 +328,7 @@ export function EnvironmentPanel({
   onChangeCredential,
   onChangeCallback,
   onSave,
+  onTestConnection,
   onRequestActivation,
   onCancelActivation,
   onConfirmActivation,
@@ -324,6 +343,7 @@ export function EnvironmentPanel({
   onChangeCredential: (name: string, value: string) => void;
   onChangeCallback: (value: string) => void;
   onSave: () => void;
+  onTestConnection: () => void;
   onRequestActivation: (action: PendingAction) => void;
   onCancelActivation: () => void;
   onConfirmActivation: () => void;
@@ -371,7 +391,7 @@ export function EnvironmentPanel({
         </div>
         <div className="kv">
           <dt>Updated by</dt>
-          <dd>{environment.updatedBy?.email ?? '—'}</dd>
+          <dd>{environment.updatedBy?.email ?? 'â€”'}</dd>
         </div>
         <div className="kv">
           <dt>Callback URL</dt>
@@ -387,9 +407,14 @@ export function EnvironmentPanel({
             {environment.sandboxReady || environment.productionReady ? 'Yes' : 'No'}
           </span>
         </div>
+        {environment.callbackUrl && isProviderOwnedCallbackHost((() => { try { return new URL(environment.callbackUrl).hostname; } catch { return ''; } })()) && (
+          <p className="notice notice-error" role="alert">
+            The saved callback URL points to a provider API/provisioning endpoint, not this application. Replace it with the public application callback URL (for example <code>https://voice.truevinecloud.online/api/payments/mtn/callback</code>) and save again. No configuration was changed automatically.
+          </p>
+        )}
         {!environment.sandboxReady && !environment.productionReady && (
           <p className="readiness-hint">
-            Complete credential configuration, callback URL, and activation to enable payments.
+            Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.
           </p>
         )}
       </div>
@@ -410,7 +435,7 @@ export function EnvironmentPanel({
             <label key={field.name} htmlFor={`${id}-${field.name}`}>
               <span>
                 {field.label}
-                {field.present && <small className="presence"> · Saved</small>}
+                {field.present && <small className="presence"> Â· Saved</small>}
               </span>
               <input
                 id={`${id}-${field.name}`}
@@ -446,27 +471,26 @@ export function EnvironmentPanel({
 
           <div className="button-row">
             <button type="submit" disabled={busy}>
-              {busy ? 'Saving…' : 'Save credentials'}
+              {busy ? 'Saving...' : 'Save credentials'}
             </button>
             <button
               type="button"
               className="quiet-button"
-              disabled
+              disabled={busy || !connectionTesting.available || provider.provider !== 'MTN_MOMO' || !environment.credentialsConfigured}
               aria-describedby={helpId}
               title={connectionTesting.reason}
+              onClick={onTestConnection}
             >
               Test connection
             </button>
           </div>
           <p className="footnote" id={helpId}>
-            {connectionTesting.available
-              ? 'Connection testing is available.'
-              : connectionTesting.reason}
+            {provider.provider !== 'MTN_MOMO'
+              ? 'Manual connection testing is not available for this provider yet.'
+              : !environment.credentialsConfigured
+                ? 'Save credentials before testing the connection.'
+                : connectionTesting.reason}
           </p>
-          {message && (
-            <p
-              className={message.kind === 'error' ? 'form-error' : 'form-success'}
-              role={message.kind === 'error' ? 'alert' : 'status'}
               aria-live="polite"
             >
               {message.text}
@@ -576,6 +600,29 @@ export function ProviderCard({
     }
   }
 
+
+  async function testConnection(environment: PaymentEnvironmentView) {
+    const key = environmentKey(provider.provider, environment.environment);
+    setBusy(key);
+    setMessages((current) => ({ ...current, [key]: null }));
+    try {
+      const result = await api<{ success: boolean; message: string }>(
+        `/platform/payments/providers/${provider.provider}/environments/${environment.environment}/test-connection`,
+        { method: 'POST' },
+      );
+      setMessages((current) => ({
+        ...current,
+        [key]: { kind: result.success ? 'success' : 'error', text: result.message },
+      }));
+    } catch (error) {
+      setMessages((current) => ({
+        ...current,
+        [key]: { kind: 'error', text: describeFailure((error as { status?: number }).status ?? 500) },
+      }));
+    } finally {
+      setBusy(null);
+    }
+  }
   async function applyActivation(environment: PaymentEnvironmentView) {
     const key = environmentKey(provider.provider, environment.environment);
     const action = pending[key];
@@ -645,6 +692,7 @@ export function ProviderCard({
                 updateDraft(key, (draft) => ({ ...draft, callbackUrl: value }))
               }
               onSave={() => void save(environment)}
+              onTestConnection={() => void testConnection(environment)}
               onRequestActivation={(action) =>
                 setPending((current) => ({ ...current, [key]: action }))
               }
