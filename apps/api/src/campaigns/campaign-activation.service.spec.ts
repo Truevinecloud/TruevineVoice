@@ -191,14 +191,14 @@ describe('CampaignActivationService', () => {
     const store = storeFactory();
     const { service } = serviceFactory({
       store,
-      prisma: {
+    prisma: {
         campaign: {
-          findUnique: vi.fn().mockResolvedValue({
-            ...baseCampaign(),
-            status: 'ACTIVE',
-          }),
-        },
-      },
+            findUnique: vi.fn().mockResolvedValue({
+                ...baseCampaign(),
+                status: 'ACTIVE',
+            }),
+        } as unknown as PrismaClient['campaign'],
+    },
     });
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
     expect(detail(err)).toContain('Only an unstopped draft');
