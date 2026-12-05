@@ -119,6 +119,17 @@ function serviceFactory(overrides: {
 
   const campaignMock = {
     findUnique: vi.fn().mockResolvedValue(baseCampaign()),
+    findUniqueOrThrow: vi.fn().mockResolvedValue(baseCampaign()),
+    findFirst: vi.fn().mockResolvedValue(baseCampaign()),
+    findFirstOrThrow: vi.fn().mockResolvedValue(baseCampaign()),
+    findMany: vi.fn().mockResolvedValue([baseCampaign()]),
+    create: vi.fn().mockResolvedValue(baseCampaign()),
+    update: vi.fn().mockResolvedValue(baseCampaign()),
+    delete: vi.fn().mockResolvedValue(baseCampaign()),
+    upsert: vi.fn().mockResolvedValue(baseCampaign()),
+    count: vi.fn().mockResolvedValue(1),
+    aggregate: vi.fn().mockResolvedValue({}),
+    groupBy: vi.fn().mockResolvedValue([]),
     ...(overrides.prisma?.campaign ?? {}),
   };
 
