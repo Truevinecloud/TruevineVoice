@@ -10,7 +10,8 @@ import {
   VOICE_PRODUCTION_ACTIVATION_AUTHORIZED,
 } from './voice-providers/voice-providers.service.js';
 import { SMS_PORT } from './sms/sms-tokens.js';
-import { DATABASE_CLIENT, REDIS_CLIENT, VOICE_TARIFF_STORE, AUTH_STORE } from './tokens.js';
+import { DATABASE_CLIENT, REDIS_CLIENT, VOICE_TARIFF_STORE } from './tokens.js';
+import { AUTH_STORE } from './auth/tokens.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './payments/tokens.js';
 import { PAYMENT_INTENT_STORE } from './payments/payment-intents.tokens.js';
 import { CAMPAIGN_SETTLEMENT } from './campaigns/tokens.js';

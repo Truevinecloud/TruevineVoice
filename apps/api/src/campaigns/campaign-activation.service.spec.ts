@@ -117,7 +117,7 @@ function serviceFactory(overrides: {
   const queueAdd = overrides.queueAdd ?? vi.fn().mockResolvedValue(undefined);
   const pricing = overrides.pricing ?? { resolve: async () => FULL_PRICING };
 
-  const campaignMock = {
+  const baseCampaignMock = {
     findUnique: vi.fn().mockResolvedValue(baseCampaign()),
     findUniqueOrThrow: vi.fn().mockResolvedValue(baseCampaign()),
     findFirst: vi.fn().mockResolvedValue(baseCampaign()),
@@ -130,6 +130,10 @@ function serviceFactory(overrides: {
     count: vi.fn().mockResolvedValue(1),
     aggregate: vi.fn().mockResolvedValue({}),
     groupBy: vi.fn().mockResolvedValue([]),
+  };
+
+  const campaignMock = {
+    ...baseCampaignMock,
     ...(overrides.prisma?.campaign ?? {}),
   };
 

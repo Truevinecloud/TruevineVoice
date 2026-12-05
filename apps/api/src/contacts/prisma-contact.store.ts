@@ -920,7 +920,13 @@ export class PrismaContactStore implements ContactStore {
     suppressionReason: string | null;
     createdAt: Date;
     updatedAt: Date;
-    groupLinks: readonly Record<string, unknown>[];
+    groupLinks: readonly {
+      group: { organizationId: string; id: string; name: string; normalizedName: string; createdAt: Date };
+      contactId: string;
+      groupId: string;
+      createdAt: Date;
+      updatedAt: Date;
+    }[];
   }): ContactRecord {
     return {
       organizationId: row.organizationId,
