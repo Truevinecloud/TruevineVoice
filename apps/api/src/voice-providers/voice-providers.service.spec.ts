@@ -426,7 +426,7 @@ describe('Voice provider readiness and sanitized history', () => {
 describe('voice provider audit action registration', () => {
   it('registers every dynamically emitted voice-provider audit action', () => {
     for (const action of ['configured', 'activated', 'deactivated', 'credentials_rotated', 'credentials_reencrypted'] as const) {
-      expect(isKnownAuditAction(platform.voice_provider. + action)).toBe(true);
+      expect(isKnownAuditAction(`platform.voice_provider.${action}`)).toBe(true);
     }
   });
 });
