@@ -81,6 +81,9 @@ jobs:
       - name: Run legacy-execution worker safety regression (disposable DB/Redis)
         run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-execution-safety.e2e-spec.ts
 
+      - name: Run legacy-execution API runtime safety regression (disposable DB/Redis)
+        run: npm run -w @truevine/api test:e2e -- --run test/campaign-legacy-runtime-safety.e2e-spec.ts
+
       - name: Upload rehearsal evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
