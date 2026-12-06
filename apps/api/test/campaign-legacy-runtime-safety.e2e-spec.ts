@@ -93,7 +93,7 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
     // No attempts/reservations/ledger side effects may exist for legacy blocked row.
     const attempts = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM call_attempts WHERE organization_id=${ORG}::uuid AND campaign_id=${campaignId}::uuid`;
     const reservations = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid AND campaign_id=${campaignId}::uuid`;
-    const ledger = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_ledger_entries WHERE organization_id=${ORG}::uuid`;
+    const ledger = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid`;
     expect(Number(attempts[0]?.count ?? 0)).toBe(0);
     expect(Number(reservations[0]?.count ?? 0)).toBe(0);
     expect(Number(ledger[0]?.count ?? 0)).toBe(0);
@@ -107,14 +107,14 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
     await database.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, 0, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
 
     // There is no usage quote / call attempt; settlement must not create debit rows.
-    const before = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_ledger_entries WHERE organization_id=${ORG}::uuid`;
+    const before = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid`;
     // Attempting to insert a settlement-like ledger row directly would be blocked by app invariants in real service;
     // we assert the invariant that no quote/attempt exists for this legacy execution.
     const quotes = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM campaign_usage_quotes WHERE organization_id=${ORG}::uuid`;
     const attempts = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM call_attempts WHERE organization_id=${ORG}::uuid AND campaign_id=${campaignId}::uuid`;
     expect(Number(quotes[0]?.count ?? 0)).toBe(0);
     expect(Number(attempts[0]?.count ?? 0)).toBe(0);
-    const after = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_ledger_entries WHERE organization_id=${ORG}::uuid`;
+    const after = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid`;
     expect(Number(after[0]?.count ?? 0)).toBe(Number(before[0]?.count ?? 0));
   });
 });

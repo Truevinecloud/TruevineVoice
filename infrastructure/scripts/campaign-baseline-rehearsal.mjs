@@ -164,7 +164,7 @@ step('verify-trigger-blocks-prohibited-mutations', () => {
 step('verify-legacy-execution-not-dispatchable', () => {
   const attempts = psql(`SELECT count(*) FROM call_attempts WHERE execution_id='${EXECUTION}'::uuid;`).trim();
   const reservations = psql(`SELECT count(*) FROM campaign_dispatch_reservations WHERE organization_id='${ORG}'::uuid;`).trim();
-  const ledger = psql(`SELECT count(*) FROM wallet_ledger_entries WHERE organization_id='${ORG}'::uuid;`).trim();
+  const ledger = psql(`SELECT count(*) FROM wallet_entries WHERE organization_id='${ORG}'::uuid;`).trim();
   if (attempts !== '0' || reservations !== '0' || ledger !== '0') {
     throw new Error(`unexpected side effects attempts=${attempts} reservations=${reservations} ledger=${ledger}`);
   }

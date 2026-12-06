@@ -52,7 +52,7 @@ describe('legacy campaign execution safety (disposable DB)', () => {
 
     const attempts = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM call_attempts WHERE organization_id=${ORG}::uuid`;
     const reservations = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid`;
-    const ledger = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_ledger_entries WHERE organization_id=${ORG}::uuid`;
+    const ledger = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid`;
     expect(Number(attempts[0]?.count ?? 0)).toBe(0);
     expect(Number(reservations[0]?.count ?? 0)).toBe(0);
     expect(Number(ledger[0]?.count ?? 0)).toBe(0);
