@@ -1,0 +1,99 @@
+﻿name: Campaign baseline rehearsal
+
+on:
+  pull_request:
+    paths:
+      - 'packages/database/prisma/**'
+      - 'apps/api/src/campaigns/**'
+      - 'apps/worker/src/campaigns/**'
+      - 'infrastructure/scripts/campaign-baseline-rehearsal.*'
+      - '.github/workflows/campaign-baseline-rehearsal.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campaign-baseline-rehearsal-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  rehearsal:
+    name: Production-baseline campaign migration rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: truevine_voice
+        ports:
+          - 127.0.0.1:55432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U rehearsal -d truevine_voice"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379/tcp
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://rehearsal:disposable_ci_only@localhost:55432/truevine_voice?schema=public
+      BASELINE_SHA: 839541e1b3b46e0f2dbf18609fbd0956407e06f2
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up the pinned npm version
+        run: npm run ci:setup-npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure disposable Redis endpoint
+        env:
+          REDIS_TEST_PORT: ${{ job.services.redis.ports[6379] }}
+        run: printf 'REDIS_URL=redis://localhost:%s\n' "$REDIS_TEST_PORT" >> "$GITHUB_ENV"
+
+      - name: Migration inventory discovery regression
+        run: node --test infrastructure/scripts/campaign-baseline-rehearsal.spec.mjs
+
+      - name: Run campaign baseline rehearsal
+        run: node infrastructure/scripts/campaign-baseline-rehearsal.mjs
+
+      - name: Generate Prisma client
+        run: npm run -w @truevine/database prisma:generate
+
+      - name: Build workspace packages for e2e tests
+        run: npm run build
+
+      - name: Run legacy-execution worker safety regression (disposable DB/Redis)
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-execution-safety.e2e-spec.ts
+
+      - name: Run legacy-execution runtime safety regression (disposable DB/Redis)
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-runtime-safety.e2e-spec.ts
+
+      - name: Run positive campaign financial settlement integration (disposable DB/Redis)
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-financial-settlement.e2e-spec.ts
+
+      - name: Upload rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: campaign-baseline-rehearsal
+          path: .tmp/campaign-baseline-rehearsal/
+          if-no-files-found: warn

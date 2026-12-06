@@ -25,7 +25,8 @@ type CampaignExecutionProcessorResult =
         | 'not_active'
         | 'stale_epoch'
         | 'eligible'
-        | 'no_recipients';
+        | 'no_recipients'
+        | 'legacy_backfill_blocked';
     }
   | {
       readonly status: 'processed' | 'reconciliation_required';
@@ -193,6 +194,21 @@ export class CampaignExecutionProcessor {
     }
     if (execution.status === 'CANCELLED') return { status: 'cancelled' };
     if (execution.status === 'PAUSED') return { status: 'paused' };
+
+    // Legacy backfilled rows (migration default) must never dispatch paid work.
+    // They lack an authorized activation actor/pricing snapshot and may be
+    // referenced by stale/duplicated/recovered queue jobs after upgrade.
+    const policyVersion = (execution as { policyVersion?: unknown }).policyVersion;
+    const actorUserId = (execution as { actorUserId?: unknown }).actorUserId;
+    if (
+      policyVersion === 'legacy-backfill' ||
+      actorUserId === '00000000-0000-0000-0000-000000000000'
+    ) {
+      this.logger.warn(
+        `Blocked legacy-backfill campaign execution ${data.organizationId}/${data.campaignId}`,
+      );
+      return { status: 'legacy_backfill_blocked' };
+    }
 
     if (
       this.executionMode === 'w402-test' ||
