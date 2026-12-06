@@ -43,10 +43,13 @@ beforeAll(async () => {
     return rows[0]?.name;
   }, expected);
   const passwordHash = await hashPassword(PASSWORD);
-  await database.organization.createMany({ data: [{ id: ORG, name: `Exec Guard ${RUN}` }, { id: ORG_B, name: `Exec Guard B ${RUN}` }] });
+  await database.organization.createMany({ data: [
+    { id: ORG, slug: `exec-guard-${RUN}`, name: `Exec Guard ${RUN}` },
+    { id: ORG_B, slug: `exec-guard-b-${RUN}`, name: `Exec Guard B ${RUN}` },
+  ] });
   await database.user.createMany({ data: [
-    { id: USER_OWNER, email: EMAIL_OWNER, passwordHash },
-    { id: USER_ADMIN, email: EMAIL_ADMIN, passwordHash },
+    { id: USER_OWNER, email: `owner+${RUN}@truevine.test`, passwordHash },
+    { id: USER_ADMIN, email: `admin+${RUN}@truevine.test`, passwordHash },
   ]});
   await database.membership.createMany({ data: [
     { organizationId: ORG, userId: USER_OWNER, role: 'OWNER' },
