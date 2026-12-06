@@ -257,6 +257,20 @@ export class UsageSettlement {
     if (!quote) return 'NO_QUOTE';
     if (quote.attempt_id !== attemptId) throw new Error('usage_settlement_conflict');
 
+    // Fail closed: legacy-backfill/sentinel executions must never settle, even
+    // if a quote/binding exists. Legitimate historical settlements are not
+    // marked legacy-backfill/sentinel and remain unaffected.
+    const [legacy] = await tx.$queryRaw<Array<{ blocked: boolean }>>`
+      SELECT (
+        ce.policy_version = 'legacy-backfill'
+        OR ce.actor_user_id = '00000000-0000-0000-0000-000000000000'::uuid
+      ) AS blocked
+      FROM call_attempts ca
+      JOIN campaign_executions ce
+        ON ce.organization_id = ca.organization_id AND ce.id = ca.execution_id
+      WHERE ca.organization_id = ${organizationId}::uuid AND ca.id = ${attemptId}::uuid`;
+    if (legacy?.blocked) throw new Error('usage_settlement_legacy_execution_blocked');
+
     // A different duplicate callback event key must not reuse the same quote.
     const [alreadyCharged] = await tx.$queryRaw<ExistingUsageEvent[]>`
       SELECT organization_id::text, attempt_id::text, source, session_id
