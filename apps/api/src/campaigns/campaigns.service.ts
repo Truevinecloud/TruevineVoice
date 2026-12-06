@@ -37,6 +37,9 @@ export interface CampaignView {
   readonly id: string;
   readonly name: string;
   readonly status: CampaignStatus | 'PAUSED';
+  readonly dispatchState?: 'IDLE' | 'RUNNING' | 'PAUSED' | 'CANCELLED';
+  readonly pausedAt?: string | null;
+  readonly cancelledAt?: string | null;
   readonly emergencyStoppedAt: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -295,6 +298,75 @@ export class CampaignsService {
     };
   }
 
+  /** Pauses an active campaign. Prevents new dispatch; in-flight calls are handled by worker. */
+  async pause(organizationId: string, actorUserId: string, campaignId: string): Promise<CampaignView> {
+    const campaign = await this.campaigns.findCampaign(organizationId, campaignId);
+    if (!campaign) throw campaignNotFound();
+    if (campaign.emergencyStoppedAt) {
+      throw new ConflictException({ error: { code: 'campaign_emergency_stopped', message: 'Emergency-stopped campaigns cannot be resumed or paused.' } });
+    }
+    if (campaign.status !== 'ACTIVE') {
+      throw new ConflictException({ error: { code: 'campaign_not_active', message: 'Only active campaigns can be paused.' } });
+    }
+    if (campaign.dispatchState === 'PAUSED') return this.toView(campaign);
+    if (campaign.dispatchState === 'CANCELLED') {
+      throw new ConflictException({ error: { code: 'campaign_cancelled', message: 'Cancelled campaigns cannot be paused.' } });
+    }
+    const updated = await this.campaigns.setCampaignLifecycle(organizationId, campaignId, {
+      status: campaign.status,
+      action: 'pause',
+      auditAction: 'campaign.updated',
+      reasonCode: 'campaign_paused',
+    } as any, actorUserId);
+    if (!updated) throw campaignNotFound();
+    return this.toView(updated);
+  }
+
+  /** Resumes a paused active campaign. Does not duplicate already-processed recipients (worker is idempotent/epoch-guarded). */
+  async resume(organizationId: string, actorUserId: string, campaignId: string): Promise<CampaignView> {
+    const campaign = await this.campaigns.findCampaign(organizationId, campaignId);
+    if (!campaign) throw campaignNotFound();
+    if (campaign.emergencyStoppedAt) {
+      throw new ConflictException({ error: { code: 'campaign_emergency_stopped', message: 'Emergency-stopped campaigns cannot be resumed.' } });
+    }
+    if (campaign.status !== 'ACTIVE') {
+      throw new ConflictException({ error: { code: 'campaign_not_active', message: 'Only active campaigns can be resumed.' } });
+    }
+    if (campaign.dispatchState === 'RUNNING') return this.toView(campaign);
+    if (campaign.dispatchState === 'CANCELLED') {
+      throw new ConflictException({ error: { code: 'campaign_cancelled', message: 'Cancelled campaigns cannot be resumed.' } });
+    }
+    const updated = await this.campaigns.setCampaignLifecycle(organizationId, campaignId, {
+      status: campaign.status,
+      action: 'resume',
+      auditAction: 'campaign.updated',
+      reasonCode: 'campaign_resumed',
+    } as any, actorUserId);
+    if (!updated) throw campaignNotFound();
+    return this.toView(updated);
+  }
+
+  /** Cancels an active campaign. Prevents subsequent dispatch and increments epoch so stale jobs fail closed. */
+  async cancel(organizationId: string, actorUserId: string, campaignId: string): Promise<CampaignView> {
+    const campaign = await this.campaigns.findCampaign(organizationId, campaignId);
+    if (!campaign) throw campaignNotFound();
+    if (campaign.emergencyStoppedAt) {
+      throw new ConflictException({ error: { code: 'campaign_emergency_stopped', message: 'Emergency-stopped campaigns cannot be cancelled.' } });
+    }
+    if (campaign.status !== 'ACTIVE') {
+      throw new ConflictException({ error: { code: 'campaign_not_active', message: 'Only active campaigns can be cancelled.' } });
+    }
+    if (campaign.dispatchState === 'CANCELLED') return this.toView(campaign);
+    const updated = await this.campaigns.setCampaignLifecycle(organizationId, campaignId, {
+      status: campaign.status,
+      action: 'cancel',
+      auditAction: 'campaign.updated',
+      reasonCode: 'campaign_cancelled',
+    } as any, actorUserId);
+    if (!updated) throw campaignNotFound();
+    return this.toView(updated);
+  }
+
   /** Deletes a campaign. */
   async remove(organizationId: string, actorUserId: string, campaignId: string): Promise<void> {
     let deleted: boolean;
@@ -326,10 +398,14 @@ export class CampaignsService {
   }
 
   private toView(campaign: CampaignRecord): CampaignView {
+    const dispatchState = (campaign as any).dispatchState as CampaignView['dispatchState'];
     return {
       id: campaign.id,
       name: campaign.name,
       status: campaign.emergencyStoppedAt ? 'PAUSED' : campaign.status,
+      dispatchState,
+      pausedAt: ((campaign as any).pausedAt as Date | null | undefined)?.toISOString?.() ?? null,
+      cancelledAt: ((campaign as any).cancelledAt as Date | null | undefined)?.toISOString?.() ?? null,
       emergencyStoppedAt: campaign.emergencyStoppedAt?.toISOString() ?? null,
       createdAt: campaign.createdAt.toISOString(),
       updatedAt: campaign.updatedAt.toISOString(),

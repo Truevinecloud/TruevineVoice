@@ -12,6 +12,7 @@ import { DATABASE_CLIENT } from '../tokens.js';
 import {
   CampaignNotEditableError,
   type CampaignChanges,
+  type CampaignLifecycleChange,
   type CampaignRecord,
   type CampaignStore,
   type NewCampaign,
@@ -37,11 +38,15 @@ type CampaignDatabase = CampaignClient & {
 };
 
 function toRecord(row: CampaignRow): CampaignRecord {
+  const r = row as CampaignRow & { dispatchState?: CampaignRecord['dispatchState']; pausedAt?: Date | null; cancelledAt?: Date | null };
   return {
     organizationId: row.organizationId,
     id: row.id,
     name: row.name,
     status: row.status,
+    dispatchState: r.dispatchState,
+    pausedAt: r.pausedAt ?? null,
+    cancelledAt: r.cancelledAt ?? null,
     audioAssetId: row.audioAssetId,
     scheduledAt: row.scheduledAt,
     retryMaxAttempts: row.retryMaxAttempts,
@@ -336,6 +341,77 @@ export class PrismaCampaignStore implements CampaignStore {
             organizationId,
             actorUserId,
             action: 'campaign.updated',
+            targetType: 'campaign',
+            targetId: campaignId,
+          },
+          error,
+        ),
+      );
+  }
+
+  async setCampaignLifecycle(
+    organizationId: string,
+    campaignId: string,
+    change: CampaignLifecycleChange,
+    actorUserId: string,
+  ): Promise<CampaignRecord | undefined> {
+    return this.prisma
+      .$transaction(async (tx) => {
+        await authorizeTenantWrite(tx, organizationId, actorUserId, 'campaign:update');
+        const beforeRow = await tx.campaign.findUnique({
+          where: { organizationId_id: { organizationId, id: campaignId } },
+          include: audienceInclude,
+        });
+        if (!beforeRow) return undefined;
+        const before = toRecord(beforeRow);
+        const now = new Date();
+        const data: Record<string, unknown> = {};
+        if (change.action === 'pause') {
+          data.dispatchState = 'PAUSED';
+          data.pausedAt = now;
+          data.dispatchStopReason = 'paused';
+        } else if (change.action === 'resume') {
+          data.dispatchState = 'RUNNING';
+          data.pausedAt = null;
+          data.dispatchStopReason = null;
+        } else if (change.action === 'cancel') {
+          data.dispatchState = 'CANCELLED';
+          data.cancelledAt = now;
+          data.dispatchStopReason = 'cancelled';
+          data.dispatchEpoch = { increment: 1 };
+        } else if (change.action === 'emergency_stop') {
+          data.dispatchState = 'CANCELLED';
+          data.emergencyStoppedAt = change.emergencyStoppedAt ?? now;
+          data.dispatchStopReason = 'emergency_stop';
+          data.dispatchEpoch = { increment: 1 };
+        }
+        const updated = await tx.campaign.update({
+          where: { organizationId_id: { organizationId, id: campaignId } },
+          data: data as Prisma.CampaignUpdateInput,
+          include: audienceInclude,
+        });
+        const after = toRecord(updated);
+        await writeMutationAudit(tx, {
+          organizationId,
+          actorUserId,
+          action: (change.auditAction ?? 'campaign.updated') as any,
+          targetType: 'campaign',
+          targetId: campaignId,
+          before: campaignAuditState(before),
+          change: { lifecycle: change.action ?? 'unknown' },
+          after: campaignAuditState(after),
+          reasonCode: change.reasonCode ?? 'campaign_lifecycle',
+          legacy: { organizationId, campaignId },
+        });
+        return after;
+      })
+      .catch((error) =>
+        mutationRefused(
+          this.prisma,
+          {
+            organizationId,
+            actorUserId,
+            action: (change.auditAction ?? 'campaign.updated') as any,
             targetType: 'campaign',
             targetId: campaignId,
           },

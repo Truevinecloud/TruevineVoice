@@ -236,6 +236,48 @@ export class CampaignsController {
     );
   }
 
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/pause` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/pause')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:update')
+  async pause(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+  ): Promise<CampaignView> {
+    return this.campaigns.pause(context.organizationId, principal.userId, campaignId);
+  }
+
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/resume` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/resume')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:update')
+  async resume(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+  ): Promise<CampaignView> {
+    return this.campaigns.resume(context.organizationId, principal.userId, campaignId);
+  }
+
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/cancel` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:update')
+  async cancel(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+  ): Promise<CampaignView> {
+    return this.campaigns.cancel(context.organizationId, principal.userId, campaignId);
+  }
+
   /** `DELETE /organizations/:organizationId/campaigns/:campaignId` */
   @Delete('organizations/:organizationId/campaigns/:campaignId')
   @HttpCode(HttpStatus.NO_CONTENT)

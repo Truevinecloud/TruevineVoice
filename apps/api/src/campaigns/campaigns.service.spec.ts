@@ -88,6 +88,25 @@ class FakeCampaignStore implements CampaignStore {
     return updated;
   }
 
+  async setCampaignLifecycle(
+    organizationId: string,
+    campaignId: string,
+    change: any,
+    actorUserId: string,
+  ): Promise<CampaignRecord | undefined> {
+    this.scopedCalls.push(organizationId);
+    const campaign = this.campaigns.find((c) => c.organizationId === organizationId && c.id === campaignId);
+    if (!campaign) return undefined;
+    const next: any = { ...campaign, status: (change.status ?? campaign.status) as any, emergencyStoppedAt: change.emergencyStoppedAt ?? campaign.emergencyStoppedAt ?? null, updatedAt: new Date('2026-10-19T02:00:00Z') };
+    if (change.action === 'pause') { next.dispatchState = 'PAUSED'; next.pausedAt = new Date('2026-10-19T02:00:00Z'); }
+    if (change.action === 'resume') { next.dispatchState = 'RUNNING'; next.pausedAt = null; }
+    if (change.action === 'cancel') { next.dispatchState = 'CANCELLED'; next.cancelledAt = new Date('2026-10-19T02:00:00Z'); }
+    if (change.action === 'emergency_stop') { next.dispatchState = 'CANCELLED'; next.emergencyStoppedAt = change.emergencyStoppedAt ?? new Date('2026-10-19T02:00:00Z'); }
+    this.campaigns[this.campaigns.indexOf(campaign)] = next;
+    await this.record(organizationId, actorUserId, (change.auditAction ?? 'campaign.updated') as AuditAction, campaignId);
+    return next;
+  }
+
   async deleteCampaign(
     organizationId: string,
     campaignId: string,
@@ -639,5 +658,32 @@ describe('CampaignsService', () => {
       'invalid_campaign',
       400,
     );
+  });
+
+  describe('lifecycle controls', () => {
+    it('pauses and resumes an active campaign idempotently', async () => {
+      const { service, store } = buildService();
+      (store as any).campaigns.push({ organizationId: ORG, id: 'c-active', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
+      const paused = await service.pause(ORG, ACTOR, 'c-active');
+      expect(paused.dispatchState).toBe('PAUSED');
+      const pausedAgain = await service.pause(ORG, ACTOR, 'c-active');
+      expect(pausedAgain.dispatchState).toBe('PAUSED');
+      const resumed = await service.resume(ORG, ACTOR, 'c-active');
+      expect(resumed.dispatchState).toBe('RUNNING');
+    });
+
+    it('cancels an active campaign and blocks resume', async () => {
+      const { service, store } = buildService();
+      (store as any).campaigns.push({ organizationId: ORG, id: 'c-cancel', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
+      const cancelled = await service.cancel(ORG, ACTOR, 'c-cancel');
+      expect(cancelled.dispatchState).toBe('CANCELLED');
+      await expectAuthError(service.resume(ORG, ACTOR, 'c-cancel'), 'campaign_cancelled', 409);
+    });
+
+    it('refuses pause for draft campaigns', async () => {
+      const { service, store } = buildService();
+      store.campaigns.push({ organizationId: ORG, id: 'c-draft', name: 'Draft', status: 'DRAFT', createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z') });
+      await expectAuthError(service.pause(ORG, ACTOR, 'c-draft'), 'campaign_not_active', 409);
+    });
   });
 });
