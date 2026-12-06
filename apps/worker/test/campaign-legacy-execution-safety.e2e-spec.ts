@@ -16,17 +16,21 @@ describe('legacy campaign execution safety (disposable DB)', () => {
   const redis = { on: () => undefined, disconnect: () => undefined };
 
   beforeAll(async () => {
-    await db.$executeRaw`INSERT INTO organizations (id, slug, name, updated_at) VALUES (${ORG}::uuid, ${`leg-${ORG.slice(0, 8)}`}, 'Legacy Org', now()) ON CONFLICT (id) DO NOTHING`;
-    await db.$executeRaw`INSERT INTO users (id, email, password_hash, updated_at) VALUES (${USER}::uuid, ${`leg-${ORG.slice(0, 8)}@example.test`}, 'x', now()) ON CONFLICT (id) DO NOTHING`;
-    await db.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, 'Legacy Campaign', 'DRAFT', 'IDLE', 0, ${USER}::uuid, now())`;
-    await db.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${EXECUTION}::uuid, ${CAMPAIGN}::uuid, 'ENQUEUED', 0, 0, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`INSERT INTO organizations (id, slug, name, updated_at) VALUES (${ORG}::uuid, ${`leg-${ORG.slice(0, 8)}`}, 'Legacy Org', now())`;
+      await tx.$executeRaw`INSERT INTO users (id, email, password_hash, updated_at) VALUES (${USER}::uuid, ${`leg-${ORG.slice(0, 8)}@example.test`}, 'x', now())`;
+      await tx.$executeRaw`INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES (${ORG}::uuid, ${USER}::uuid, 'OWNER', now())`;
+      await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, 'Legacy Campaign', 'DRAFT', 'RUNNING', 0, ${USER}::uuid, now())`;
+      await tx.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${EXECUTION}::uuid, ${CAMPAIGN}::uuid, 'ENQUEUED', 0, 0, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
+    });
   });
 
   afterAll(async () => {
-    await db.$executeRaw`DELETE FROM campaign_executions WHERE organization_id=${ORG}::uuid`;
-    await db.$executeRaw`DELETE FROM campaigns WHERE organization_id=${ORG}::uuid`;
-    await db.$executeRaw`DELETE FROM users WHERE id=${USER}::uuid`;
-    await db.$executeRaw`DELETE FROM organizations WHERE id=${ORG}::uuid`;
+    await db.$executeRaw`DELETE FROM campaign_executions WHERE organization_id=${ORG}::uuid`.catch(() => undefined);
+    await db.$executeRaw`DELETE FROM campaigns WHERE organization_id=${ORG}::uuid`.catch(() => undefined);
+    await db.$executeRaw`DELETE FROM memberships WHERE organization_id=${ORG}::uuid`.catch(() => undefined);
+    await db.$executeRaw`DELETE FROM users WHERE id=${USER}::uuid`.catch(() => undefined);
+    await db.$executeRaw`DELETE FROM organizations WHERE id=${ORG}::uuid`.catch(() => undefined);
     await db.$disconnect().catch(() => undefined);
   });
 
