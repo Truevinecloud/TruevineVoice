@@ -60,6 +60,7 @@ beforeAll(async () => {
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG).useValue({ ...TEST_CONFIG, databaseUrl, redisUrl })
+    .overrideProvider(DATABASE_CLIENT).useValue(database)
     .overrideProvider(RATE_LIMITER).useValue({ check: vi.fn().mockResolvedValue(undefined) })
     .overrideProvider(REDIS_CLIENT).useValue({ ping: async () => 'PONG', set: async () => 'OK', get: async () => null, del: async () => 1, on: () => undefined, disconnect: () => undefined })
     .overrideProvider(CAMPAIGN_EXECUTION_QUEUE_CLIENT).useValue(mockCampaignExecutionQueue)
