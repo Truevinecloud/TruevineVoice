@@ -105,7 +105,6 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     expect(outcome.status).toBe('processed');
     expect(outcome.outcomes?.[0]?.result.status).toBe('initiated');
     const attemptId = outcome.outcomes?.[0]?.result.attemptId as string;
-    const providerCallId = (outcome.outcomes?.[0]?.result as { providerCallId: string }).providerCallId;
     expect(adapter.calls).toHaveLength(1);
 
     // After reservation (created by real DispatchGuard during initiation)
