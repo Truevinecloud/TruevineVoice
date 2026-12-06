@@ -26,7 +26,7 @@ function listMigrations(ref) {
   const out = run('git', ['ls-tree', '--name-only', ref, '--', 'packages/database/prisma/migrations/']).trim();
   return out.split('\n').filter(Boolean)
     .map((p) => p.replace(/^packages\/database\/prisma\/migrations\//, '').replace(/\/$/, ''))
-    .filter((n) => n && n !== 'migration_lock.toml' && !n.endsWith('.toml'))
+    .filter((n) => n && n !== 'migration_lock.toml' && !n.endsWith('.toml') && n !== 'README.md' && /^d{14}_/.test(n))
     .sort();
 }
 const baselineMigrations = listMigrations(BASELINE_SHA);
