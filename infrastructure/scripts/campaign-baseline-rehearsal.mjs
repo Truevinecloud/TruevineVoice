@@ -23,14 +23,15 @@ function psqlFile(file) {
 function sha256(s) { return createHash('sha256').update(s).digest('hex'); }
 
 function ensureRefAvailable(ref) {
-  try {
-    run('git', ['rev-parse', '--verify', `${ref}^{commit}`]);
-    return;
-  } catch {
-    // fall through
+  const attempts = [
+    ['rev-parse', '--verify', `${ref}^{commit}`],
+  ];
+  for (const args of attempts) {
+    try { run('git', args); return; } catch {}
   }
-  try { run('git', ['fetch', '--no-tags', 'origin', ref]); } catch {}
+  try { run('git', ['fetch', '--no-tags', '--depth=1', 'origin', ref]); } catch {}
   try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch {}
+  try { run('git', ['fetch', '--no-tags', '--unshallow', 'origin']); } catch {}
   run('git', ['rev-parse', '--verify', `${ref}^{commit}`]);
 }
 
@@ -38,8 +39,17 @@ function listMigrations(ref) {
   // List migration directory names by presence of migration.sql at the exact ref.
   ensureRefAvailable(ref);
   const out = run('git', ['ls-tree', '-r', '--name-only', ref, '--', 'packages/database/prisma/migrations']).trim();
-  const names = migrationNamesFromTreePaths(out.split('\n'));
-  if (names.length === 0) throw new Error('No migrations found for ' + ref);
+  let names = migrationNamesFromTreePaths(out.split('\n'));
+  if (names.length === 0) {
+    // Fallback for checkouts where tree objects may be incomplete.
+    try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch {}
+    const out2 = run('git', ['ls-tree', '-r', '--name-only', ref, '--', 'packages/database/prisma/migrations/']).trim();
+    names = migrationNamesFromTreePaths(out2.split('\n'));
+  }
+  if (names.length === 0) {
+    const debug = out.split('\n').filter(Boolean).slice(0, 5).join(',');
+    throw new Error(`No migrations found for ${ref} (sample=${debug})`);
+  }
   return names;
 }
 const baselineMigrations = listMigrations(BASELINE_SHA);
