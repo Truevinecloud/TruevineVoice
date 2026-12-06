@@ -54,6 +54,11 @@ export class CampaignExecutionClaimService {
           },
         });
         if (!execution) return { status: 'missing_execution' };
+        const policyVersion = (execution as { policyVersion?: unknown }).policyVersion;
+        const actorUserId = (execution as { actorUserId?: unknown }).actorUserId;
+        if (policyVersion === 'legacy-backfill' || actorUserId === '00000000-0000-0000-0000-000000000000') {
+          return { status: 'cancelled' };
+        }
 
         const campaign = await tx.campaign.findUnique({
           where: {
