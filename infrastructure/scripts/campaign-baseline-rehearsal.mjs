@@ -113,7 +113,7 @@ INSERT INTO users (id, email, password_hash, updated_at) VALUES ('${USER}'::uuid
 INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES ('${ORG}'::uuid,'${USER}'::uuid,'OWNER',now()) ON CONFLICT DO NOTHING;
 INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES ('${ORG_B}'::uuid,'${USER}'::uuid,'OWNER',now()) ON CONFLICT DO NOTHING;
 COMMIT;`);
-  psql(`INSERT INTO campaigns (id, organization_id, name, status, created_by_id, updated_at) VALUES ('${CAMPAIGN}'::uuid,'${ORG}'::uuid,'Baseline Campaign','DRAFT','${USER}'::uuid,now()) ON CONFLICT (organization_id,id) DO NOTHING;`);
+  psql(`INSERT INTO campaigns (id, organization_id, name, status, created_by_user_id, updated_at) VALUES ('${CAMPAIGN}'::uuid,'${ORG}'::uuid,'Baseline Campaign','DRAFT','${USER}'::uuid,now()) ON CONFLICT (organization_id,id) DO NOTHING;`);
   psql(`INSERT INTO campaign_executions (organization_id, id, campaign_id, created_at) VALUES ('${ORG}'::uuid,'${EXECUTION}'::uuid,'${CAMPAIGN}'::uuid,now()) ON CONFLICT (organization_id,id) DO NOTHING;`);
   const count = psql(`SELECT count(*) FROM campaign_executions WHERE organization_id='${ORG}'::uuid;`).trim();
   return { executionCount: count };
