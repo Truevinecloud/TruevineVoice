@@ -27,11 +27,11 @@ function ensureRefAvailable(ref) {
     ['rev-parse', '--verify', `${ref}^{commit}`],
   ];
   for (const args of attempts) {
-    try { run('git', args); return; } catch {}
+    try { run('git', args); return; } catch { /* try next */ }
   }
-  try { run('git', ['fetch', '--no-tags', '--depth=1', 'origin', ref]); } catch {}
-  try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch {}
-  try { run('git', ['fetch', '--no-tags', '--unshallow', 'origin']); } catch {}
+  try { run('git', ['fetch', '--no-tags', '--depth=1', 'origin', ref]); } catch { /* best effort */ }
+  try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch { /* best effort */ }
+  try { run('git', ['fetch', '--no-tags', '--unshallow', 'origin']); } catch { /* best effort */ }
   run('git', ['rev-parse', '--verify', `${ref}^{commit}`]);
 }
 
@@ -42,7 +42,7 @@ function listMigrations(ref) {
   let names = migrationNamesFromTreePaths(out.split('\n'));
   if (names.length === 0) {
     // Fallback for checkouts where tree objects may be incomplete.
-    try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch {}
+    try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch { /* best effort */ }
     const out2 = run('git', ['ls-tree', '-r', '--name-only', ref, '--', 'packages/database/prisma/migrations/']).trim();
     names = migrationNamesFromTreePaths(out2.split('\n'));
   }
@@ -163,7 +163,7 @@ step('verify-trigger-blocks-prohibited-mutations', () => {
 
 step('verify-legacy-execution-not-dispatchable', () => {
   const attempts = psql(`SELECT count(*) FROM call_attempts WHERE execution_id='${EXECUTION}'::uuid;`).trim();
-  const reservations = psql(`SELECT count(*) FROM campaign_dispatch_reservations WHERE campaign_id='${CAMPAIGN}'::uuid;`).trim();
+  const reservations = psql(`SELECT count(*) FROM campaign_dispatch_reservations WHERE organization_id='${ORG}'::uuid;`).trim();
   const ledger = psql(`SELECT count(*) FROM wallet_ledger_entries WHERE organization_id='${ORG}'::uuid;`).trim();
   if (attempts !== '0' || reservations !== '0' || ledger !== '0') {
     throw new Error(`unexpected side effects attempts=${attempts} reservations=${reservations} ledger=${ledger}`);
