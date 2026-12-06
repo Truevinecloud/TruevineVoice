@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { migrationNamesFromTreePaths, pendingMigrations } from './campaign-baseline-rehearsal.lib.mjs';
 
 const BASELINE_SHA = process.env.BASELINE_SHA ?? '839541e1b3b46e0f2dbf18609fbd0956407e06f2';
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -21,29 +22,30 @@ function psqlFile(file) {
 }
 function sha256(s) { return createHash('sha256').update(s).digest('hex'); }
 
-function listMigrations(ref) {
-  // List migration directory names under packages/database/prisma/migrations for a git ref.
-  let out = '';
+function ensureRefAvailable(ref) {
   try {
-    out = run('git', ['ls-tree', '-d', '--name-only', ref, '--', 'packages/database/prisma/migrations']).trim();
+    run('git', ['rev-parse', '--verify', `${ref}^{commit}`]);
+    return;
   } catch {
-    out = '';
+    // fall through
   }
-  if (!out) {
-    out = run('git', ['ls-tree', '--name-only', ref, '--', 'packages/database/prisma/migrations/']).trim();
-  }
-  return out
-    .split('\n')
-    .filter(Boolean)
-    .map((p) => p.replace(/^packages\/database\/prisma\/migrations\//, '').replace(/\/$/, ''))
-    .filter((n) => n && n !== 'migration_lock.toml' && !n.endsWith('.toml') && n !== 'README.md' && /^\d{14}_/.test(n))
-    .sort();
+  try { run('git', ['fetch', '--no-tags', 'origin', ref]); } catch {}
+  try { run('git', ['fetch', '--no-tags', 'origin', 'main']); } catch {}
+  run('git', ['rev-parse', '--verify', `${ref}^{commit}`]);
+}
+
+function listMigrations(ref) {
+  // List migration directory names by presence of migration.sql at the exact ref.
+  ensureRefAvailable(ref);
+  const out = run('git', ['ls-tree', '-r', '--name-only', ref, '--', 'packages/database/prisma/migrations']).trim();
+  const names = migrationNamesFromTreePaths(out.split('\n'));
+  if (names.length === 0) throw new Error('No migrations found for ' + ref);
+  return names;
 }
 const baselineMigrations = listMigrations(BASELINE_SHA);
 const currentMigrations = listMigrations('HEAD');
-if (baselineMigrations.length === 0) throw new Error('No baseline migrations found for ' + BASELINE_SHA);
 
-const pending = currentMigrations.filter((m) => !baselineMigrations.includes(m));
+const pending = pendingMigrations(baselineMigrations, currentMigrations);
 const report = { baselineSha: BASELINE_SHA, baselineMigrationCount: baselineMigrations.length, currentMigrationCount: currentMigrations.length, pendingMigrations: pending, steps: [] };
 
 function step(name, fn) {

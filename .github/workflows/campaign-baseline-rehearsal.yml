@@ -69,6 +69,9 @@ jobs:
           REDIS_TEST_PORT: ${{ job.services.redis.ports[6379] }}
         run: printf 'REDIS_URL=redis://localhost:%s\n' "$REDIS_TEST_PORT" >> "$GITHUB_ENV"
 
+      - name: Migration inventory discovery regression
+        run: node --test infrastructure/scripts/campaign-baseline-rehearsal.spec.mjs
+
       - name: Run campaign baseline rehearsal
         run: node infrastructure/scripts/campaign-baseline-rehearsal.mjs
 
