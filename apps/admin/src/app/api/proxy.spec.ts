@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GET, PUT } from './[...path]/route';
+import { GET, PATCH, PUT } from './[...path]/route';
 
 describe('platform session proxy', () => {
   afterEach(() => {
@@ -39,6 +39,68 @@ describe('platform session proxy', () => {
     expect(response.status).toBe(404);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await response.json()).toEqual({ error: 'not_found' });
+  });
+
+  it('forwards the organization-scoped tariff status PATCH through the proxy', async () => {
+    // Regression: the per-org tariffs screen calls /admin/organizations/:id/tariffs
+    // and PATCH .../tariffs/:tariffId/status. The proxy previously allowed neither
+    // the path nor the PATCH method, so every tariff request 404'd through the proxy.
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(null, { status: 204 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const orgId = '00000000-0000-0000-0000-0000000000aa';
+    const tariffId = '00000000-0000-0000-0000-0000000000bb';
+    const request = new NextRequest(
+      `https://admin.example.test/admin/api/admin/organizations/${orgId}/tariffs/${tariffId}/status`,
+      {
+        method: 'PATCH',
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-token',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ status: 'APPROVED' }),
+      },
+    );
+
+    const response = await PATCH(request, {
+      params: Promise.resolve({ path: ['admin', 'organizations', orgId, 'tariffs', tariffId, 'status'] }),
+    });
+
+    expect(response.status).toBe(204);
+    const [target, init] = fetchMock.mock.calls[0]!;
+    expect(target).toEqual(
+      new URL(`/admin/organizations/${orgId}/tariffs/${tariffId}/status`, 'https://api.example.test'),
+    );
+    expect(init?.method).toBe('PATCH');
+    expect((init?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-token');
+  });
+
+  it('forwards the organization-scoped tariff list GET through the proxy', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify([{ id: 't1', name: 'Plan', status: 'APPROVED' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const orgId = '00000000-0000-0000-0000-0000000000aa';
+    const request = new NextRequest(
+      `https://admin.example.test/admin/api/admin/organizations/${orgId}/tariffs`,
+      { headers: { cookie: 'tv_session=opaque-session' } },
+    );
+
+    const response = await GET(request, {
+      params: Promise.resolve({ path: ['admin', 'organizations', orgId, 'tariffs'] }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([{ id: 't1', name: 'Plan', status: 'APPROVED' }]);
   });
 
   it('forwards a payment-configuration PUT with its body and CSRF header', async () => {

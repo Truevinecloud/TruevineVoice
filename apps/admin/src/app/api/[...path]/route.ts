@@ -22,6 +22,11 @@ const ALLOWED = [
   /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/(activation|test-connection))?$/i,
   /^platform\/voice-providers$/,
   /^platform\/voice-providers\/(SANDBOX|PRODUCTION)(\/(connection|activation|rotation|reencryption|history|readiness))?$/,
+  // Organization-scoped voice tariff management (the Admin console's per-org
+  // tariffs screen). These routes enforce their own OrganizationGuard +
+  // billing:* permissions server-side; the proxy only forwards them.
+  /^admin\/organizations\/[0-9a-f-]+\/tariffs$/i,
+  /^admin\/organizations\/[0-9a-f-]+\/tariffs\/[0-9a-f-]+\/status$/i,
 ];
 
 function noStoreJson(body: unknown, status: number) {
@@ -80,3 +85,4 @@ async function forward(request: NextRequest, context: RouteContext) {
 export const GET = forward;
 export const POST = forward;
 export const PUT = forward;
+export const PATCH = forward;
