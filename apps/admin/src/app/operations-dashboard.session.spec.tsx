@@ -20,7 +20,7 @@ const organizations = [
 const campaigns = [];
 const health = {
   application: { status: 'ok', dependencies: { postgres: { status: 'up' }, redis: { status: 'up' } } },
-  voiceProvider: { status: 'not_integrated', activeCalls: null },
+  voiceProvider: { status: 'not_configured', activeCalls: null, detail: 'No voice provider configuration is stored.' },
 };
 const metrics = {
   timestamp: '2026-11-30T12:00:00.000Z',

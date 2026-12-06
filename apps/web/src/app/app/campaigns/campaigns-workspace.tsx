@@ -152,19 +152,17 @@ export function CampaignsWorkspace({
     setSuccess('Draft deleted. No campaign history was changed.');
   }
 
-  function onUpdated(campaign: Campaign): void {
-    setCampaigns((items) =>
-      items.map((item) => (item.id === campaign.id ? campaign : item)),
-    );
+  function updated(campaign: Campaign): void {
+    setCampaigns((items) => items.map((item) => (item.id === campaign.id ? campaign : item)));
     setSelectedId(campaign.id);
     setMode('detail');
+    setError('');
+    setSuccess('Campaign status refreshed from the server.');
   }
 
   const executionNotice = (
     <p className="notice notice-info">
-      Campaign execution and call outcome data are not available yet. Saving a draft or running
-      preflight does not place calls and does not activate telephony, text to speech or a paid
-      provider.
+      Saving a draft or running preflight does not place calls. Schedule/start actions send a server request and are accepted only when backend safeguards pass.
     </p>
   );
 
@@ -204,7 +202,7 @@ export function CampaignsWorkspace({
           setError('');
           setSuccess('');
         }}
-        onUpdated={onUpdated}
+        onUpdated={updated}
         onDeleted={deleted}
         onClose={closePanel}
       />
@@ -304,7 +302,7 @@ export function CampaignsWorkspace({
       {!mode && (
         <SectionCard
           title="Campaign drafts"
-          description="Search and filter this organization’s campaign records. Only drafts can be edited, reviewed or deleted."
+          description="Search and filter this organization's campaign records. Drafts can be edited, reviewed, scheduled, or deleted when your role allows it."
           actions={
             <div className="campaign-toolbar__actions">
               {canCreate && (

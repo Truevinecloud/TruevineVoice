@@ -10,7 +10,15 @@ export interface RoleRowProps {
 }
 
 function permissionLabel(permission: string): string {
-  return permission.replace(/_/g, ' ').replace(/:/g, ' — ');
+  return permission
+    .replace(/_/g, ' ')
+    .replace(/:/g, ' / ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function roleLabel(name: string): string {
+  return name.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export function RoleRow({ role, organizationId }: RoleRowProps) {
@@ -40,10 +48,10 @@ export function RoleRow({ role, organizationId }: RoleRowProps) {
   return (
     <tr>
       <td className="email-cell">
-        {role.name}
+        <strong>{roleLabel(role.name)}</strong>
         {role.description && <small>{role.description}</small>}
       </td>
-      <td><Tag variant={isSystem ? 'system' : 'custom'}>{role.type}</Tag></td>
+      <td><Tag variant={isSystem ? 'system' : 'custom'}>{isSystem ? 'System' : 'Custom'}</Tag></td>
       <td>
         <div className="permission-tags">
           {role.permissions.slice(0, 4).map((p) => (

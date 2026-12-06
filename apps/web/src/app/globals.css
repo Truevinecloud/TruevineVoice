@@ -3572,3 +3572,44 @@ h1, h2, h3, h4, h5, h6 {
    End W1-11 Professional UI Enhancements
    ========================================================================== */
 
+
+/* Role builder (create/edit custom role) */
+.role-builder { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 1.25rem; align-items: start; }
+.role-builder__main, .role-builder__summary { min-width: 0; }
+.role-builder__summary .card { position: sticky; top: 1rem; }
+.role-permissions-toolbar { display: flex; gap: 1rem; align-items: end; justify-content: space-between; flex-wrap: wrap; margin-bottom: 1rem; }
+.role-permissions-search { flex: 1 1 260px; margin: 0; }
+.permission-category { border: 1px solid var(--border, #dbe7df); border-radius: 12px; padding: 0; margin: 0 0 1rem 0; min-width: 0; background: var(--surface, #fff); }
+.permission-category__legend { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; padding: .85rem 1rem; margin: 0; border-bottom: 1px solid var(--border, #e6eeea); font-weight: 600; }
+.permission-category__select-all { display: inline-flex; align-items: center; gap: .6rem; cursor: pointer; }
+.permission-category__name { font-size: .95rem; }
+.permission-category__count { color: var(--muted, #5f6f67); font-size: .85rem; font-weight: 500; }
+.permission-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .25rem .75rem; padding: .85rem 1rem 1rem; }
+.permission-item { display: flex; align-items: flex-start; gap: .6rem; padding: .45rem .25rem; min-width: 0; }
+.permission-item input[type="checkbox"], .permission-category__select-all input[type="checkbox"] { margin-top: .2rem; flex: 0 0 auto; }
+.permission-name { line-height: 1.35; overflow-wrap: anywhere; }
+.role-summary { margin: 0; display: grid; gap: .75rem; }
+.role-summary > div { display: flex; justify-content: space-between; gap: 1rem; }
+.role-summary dt { color: var(--muted, #5f6f67); }
+.role-summary dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.role-summary__list { list-style: none; padding: 0; margin: .75rem 0 0; display: flex; flex-wrap: wrap; gap: .5rem; }
+@media (max-width: 980px) {
+  .role-builder { grid-template-columns: 1fr; }
+  .role-builder__summary .card { position: static; }
+}
+
+/* Roles UI refinements */
+.tag { white-space: nowrap; display: inline-flex; align-items: center; }
+.permission-tags { display: flex; flex-wrap: wrap; gap: .4rem .5rem; align-items: flex-start; }
+.permission-tag { display: inline-flex; align-items: center; padding: .2rem .55rem; border-radius: 999px; background: #eef5f1; border: 1px solid #dbe7df; font-size: .78rem; line-height: 1.3; white-space: normal; }
+.permission-tag.more { background: #f7faf8; color: #52625a; }
+.table th { white-space: nowrap; }
+.roles-table .col-name { width: 22%; min-width: 180px; }
+.roles-table .col-type { width: 120px; }
+.roles-table .col-perms { width: auto; }
+.roles-table .col-assigned { width: 110px; white-space: nowrap; }
+.roles-table .col-actions { width: 180px; text-align: right; white-space: nowrap; }
+.role-builder__summary { align-self: start; }
+@media (max-width: 980px) {
+  .roles-table .col-actions { width: auto; }
+}

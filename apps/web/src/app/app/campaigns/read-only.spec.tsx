@@ -95,7 +95,7 @@ describe('read-only Viewer campaign and report pages', () => {
     expect(markup).toContain('Autumn calls');
     // A stored record state, worded so it cannot read as a placed call.
     expect(markup).toContain('Completed record');
-    expect(markup).toContain('Campaign execution and call outcome data are not available yet');
+    expect(markup).toContain('Saving a draft or running preflight does not place calls.');
     expect(markup).not.toMatch(/<form|<button|Launch|Edit|Delete/);
     expect(mocks.campaigns).toHaveBeenCalledWith('org-a');
   });

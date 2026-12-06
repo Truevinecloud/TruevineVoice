@@ -18,6 +18,8 @@
 
 import {
   Body,
+  ConflictException,
+  Headers,
   Controller,
   Delete,
   Get,
@@ -186,12 +188,16 @@ export class CampaignsController {
     @CurrentOrganization() context: { organizationId: string },
     @CurrentPrincipal() principal: { userId: string },
     @Param('campaignId') campaignId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body()
     body: {
       readonly status: 'ACTIVE' | 'SCHEDULED';
       readonly scheduledAt?: unknown;
     },
   ): Promise<ActivationResult> {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
+      throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
+    }
     return this.activation.activate(
       context.organizationId,
       principal.userId,
@@ -200,6 +206,33 @@ export class CampaignsController {
         status: body.status,
         scheduledAt: body.scheduledAt ? new Date(body.scheduledAt as string) : undefined,
       },
+    );
+  }
+
+  /** `POST /organizations/:organizationId/campaigns/:campaignId/schedule` */
+  @Post('organizations/:organizationId/campaigns/:campaignId/schedule')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('campaign:update')
+  async schedule(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('campaignId') campaignId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() body: { readonly scheduledAt?: unknown },
+  ): Promise<ActivationResult> {
+    if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
+      throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
+    }
+    if (body.scheduledAt === undefined || body.scheduledAt === null || body.scheduledAt === '') {
+      throw new ConflictException({ error: { code: 'schedule_required', message: 'A scheduledAt value is required.' } });
+    }
+    return this.activation.activate(
+      context.organizationId,
+      principal.userId,
+      campaignId,
+      { status: 'SCHEDULED', scheduledAt: new Date(body.scheduledAt as string) },
     );
   }
 

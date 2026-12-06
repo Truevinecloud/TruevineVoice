@@ -10,6 +10,18 @@ import { hasPermission } from '../../../../lib/permissions';
 import type { Member, Role, RoleAssignment } from '../../../../lib/role-types';
 import { PageHeader, SectionCard, Tag, ConfirmDialog } from '../../AppUI';
 
+function permissionLabel(permission: string): string {
+  return permission
+    .replace(/_/g, ' ')
+    .replace(/:/g, ' / ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function roleLabel(name: string): string {
+  return name.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 export default function RoleDetailPage() {
   const router = useRouter();
   const params = useParams();
@@ -95,7 +107,7 @@ export default function RoleDetailPage() {
     return (
       <>
         <PageHeader title="Role Details" />
-        <p className="notice" role="status">Loading…</p>
+        <p className="notice" role="status">Loading...</p>
       </>
     );
   }
@@ -104,7 +116,7 @@ export default function RoleDetailPage() {
     return (
       <>
         <PageHeader title="Role Details" />
-        <p className="notice notice-error">{error}</p>
+        <p className="notice notice-error" role="alert">{error}</p>
       </>
     );
   }
@@ -119,111 +131,111 @@ export default function RoleDetailPage() {
   return (
     <>
       <PageHeader
-        title={role.name}
+        title={roleLabel(role.name)}
         eyebrow={membership.organizationName}
         description={role.description ?? 'No description provided.'}
         actions={
-          !isSystem && canManage && (
+          !isSystem && canManage ? (
             <a
               className="button-secondary"
               href={`/app/roles/${encodeURIComponent(role.id)}/edit?organization=${encodeURIComponent(organizationId)}`}
             >
               Edit role
             </a>
-          )
+          ) : undefined
         }
       />
 
-      <div style={{ display: 'grid', gap: '1.5rem', gridTemplateColumns: '1fr 1fr', alignItems: 'start' }}>
-        <SectionCard title="Role information" style={{ gridColumn: '1 / -1' }}>
-          <dl className="details-grid">
-            <dt>Name</dt>
-            <dd>{role.name}</dd>
-            <dt>Type</dt>
-            <dd><Tag variant={role.type === 'SYSTEM' ? 'system' : 'custom'}>{role.type}</Tag></dd>
-            <dt>Created</dt>
-            <dd>{new Date(role.createdAt).toLocaleString()}</dd>
-            <dt>Updated</dt>
-            <dd>{new Date(role.updatedAt).toLocaleString()}</dd>
-            <dt>Assigned members</dt>
-            <dd>{role.assignedUserCount}</dd>
-          </dl>
-        </SectionCard>
+      <SectionCard title="Role information">
+        <dl className="details-grid">
+          <dt>Name</dt>
+          <dd>{roleLabel(role.name)}</dd>
+          <dt>Type</dt>
+          <dd><Tag variant={role.type === 'SYSTEM' ? 'system' : 'custom'}>{role.type}</Tag></dd>
+          <dt>Created</dt>
+          <dd>{new Date(role.createdAt).toLocaleString()}</dd>
+          <dt>Updated</dt>
+          <dd>{new Date(role.updatedAt).toLocaleString()}</dd>
+          <dt>Assigned members</dt>
+          <dd>{role.assignedUserCount}</dd>
+        </dl>
+      </SectionCard>
 
-        <SectionCard title="Permissions" style={{ gridColumn: '1 / -1' }}>
-          <div className="permission-tags">
-            {role.permissions.map((p) => (
-              <span key={p} className="permission-tag">{permissionLabel(p)}</span>
-            ))}
-            {role.permissions.length === 0 && <span className="field-hint">No permissions granted</span>}
-          </div>
-        </SectionCard>
+      <SectionCard title="Permissions" description={`${role.permissions.length} permission${role.permissions.length === 1 ? '' : 's'} granted.`}>
+        <div className="permission-tags">
+          {role.permissions.map((p) => (
+            <span key={p} className="permission-tag">{permissionLabel(p)}</span>
+          ))}
+          {role.permissions.length === 0 && <span className="field-hint">No permissions granted.</span>}
+        </div>
+      </SectionCard>
 
-        {!isSystem && canAssign && (
-          <SectionCard title="Assignments" style={{ gridColumn: '1 / -1' }}>
-            {assignments.length === 0 ? (
-              <div className="empty-state">
-                <p>No members assigned to this role.</p>
-                <a
-                  className="button-primary"
-                  href={`/app/roles/${encodeURIComponent(role.id)}/assign?organization=${encodeURIComponent(organizationId)}`}
-                >
-                  Assign member
-                </a>
-              </div>
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Member</th>
-                      <th scope="col">Email</th>
-                      <th scope="col">Assigned</th>
-                      <th scope="col">
-                        <span className="visually-hidden">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {assignedMembers.map((member) => {
-                      const assignment = assignments.find((a) => a.userId === member.userId);
-                      return (
-                        <tr key={member.userId}>
-                          <td className="email-cell">
-                            {member.email}
-                            <small>{member.role.replace(/_/g, ' ')}</small>
-                          </td>
-                          <td>{assignment?.email ?? member.email}</td>
-                          <td>{assignment ? new Date(assignment.assignedAt).toLocaleDateString() : '—'}</td>
-                          <td style={{ textAlign: 'right' }}>
-                            {canAssign && member.userId !== currentUserId && (
-                              <UnassignButton
-                                userId={member.userId}
-                                onConfirm={confirmUnassign}
-                                busy={unassignBusy === member.userId}
-                                open={unassignOpen === member.userId}
-                                onOpen={() => setUnassignOpen(member.userId)}
-                                onClose={() => setUnassignOpen(null)}
-                                error={unassignError}
-                              />
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </SectionCard>
-        )}
-      </div>
+      {!isSystem && canAssign && (
+        <SectionCard
+          title="Assignments"
+          description="Members assigned to this custom role."
+          actions={assignments.length > 0 ? (
+            <a
+              className="button-secondary"
+              href={`/app/roles/${encodeURIComponent(role.id)}/assign?organization=${encodeURIComponent(organizationId)}`}
+            >
+              Assign member
+            </a>
+          ) : undefined}
+        >
+          {assignments.length === 0 ? (
+            <div className="empty-state">
+              <p>No members assigned to this role.</p>
+              <a
+                className="button-primary"
+                href={`/app/roles/${encodeURIComponent(role.id)}/assign?organization=${encodeURIComponent(organizationId)}`}
+              >
+                Assign member
+              </a>
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Member</th>
+                    <th scope="col">Email</th>
+                    <th scope="col">Assigned</th>
+                    <th scope="col"><span className="visually-hidden">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {assignedMembers.map((member) => {
+                    const assignment = assignments.find((a) => a.userId === member.userId);
+                    return (
+                      <tr key={member.userId}>
+                        <td className="email-cell">{member.email}<small>{roleLabel(member.role)}</small></td>
+                        <td>{assignment?.email ?? member.email}</td>
+                        <td>{assignment ? new Date(assignment.assignedAt).toLocaleDateString() : '-'}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          {canAssign && member.userId !== currentUserId && (
+                            <UnassignButton
+                              userId={member.userId}
+                              onConfirm={confirmUnassign}
+                              busy={unassignBusy === member.userId}
+                              open={unassignOpen === member.userId}
+                              onOpen={() => setUnassignOpen(member.userId)}
+                              onClose={() => setUnassignOpen(null)}
+                              error={unassignError}
+                            />
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      )}
     </>
   );
-}
-
-function permissionLabel(permission: string): string {
-  return permission.replace(/_/g, ' ').replace(/:/g, ' — ');
 }
 
 function UnassignButton({

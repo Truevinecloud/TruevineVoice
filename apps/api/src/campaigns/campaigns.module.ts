@@ -25,7 +25,8 @@ import { CampaignsService } from './campaigns.service.js';
 import { CampaignActivationService } from './campaign-activation.service.js';
 import { PrismaCampaignStore } from './prisma-campaign.store.js';
 import { PrismaCampaignActivationStore } from './prisma-campaign-activation.store.js';
-import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE } from './tokens.js';
+import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE, CAMPAIGN_SETTLEMENT } from './tokens.js';
+import { VoiceUsageSettlement } from './voice-usage-settlement.js';
 
 @Module({
   // Explicit, even though `InfrastructureModule` is `@Global()`. Relying on a
@@ -39,7 +40,12 @@ import { CAMPAIGN_STORE, CAMPAIGN_ACTIVATION_STORE } from './tokens.js';
     CampaignActivationService,
     { provide: CAMPAIGN_STORE, useClass: PrismaCampaignStore },
     { provide: CAMPAIGN_ACTIVATION_STORE, useClass: PrismaCampaignActivationStore },
+    // W5-01 voice usage settlement: invoked inside the callback receipt
+    // transaction. Exported as CAMPAIGN_SETTLEMENT so Africa's Talking callback
+    // module can wire it without reaching into campaign internals.
+    VoiceUsageSettlement,
+    { provide: CAMPAIGN_SETTLEMENT, useExisting: VoiceUsageSettlement },
   ],
-  exports: [CampaignsService, CampaignActivationService],
+  exports: [CampaignsService, CampaignActivationService, CAMPAIGN_SETTLEMENT],
 })
 export class CampaignsModule {}

@@ -1,10 +1,22 @@
-import { OrganizationAccessDenied } from '../AppUI';
+﻿import { OrganizationAccessDenied } from '../AppUI';
 import { selectMembership } from '../../../lib/organization-context';
 import { redirect } from 'next/navigation';
 import { fetchRoles, fetchOrganizationMembers } from '../../../lib/org-api';
 import { currentSession, hasPermission } from '../../../lib/session';
 import { PageHeader, SectionCard, Tag } from '../AppUI';
 import { RoleRow } from './RoleRow';
+
+function permissionLabel(permission: string): string {
+  return permission
+    .replace(/_/g, ' ')
+    .replace(/:/g, ' / ')
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function roleLabel(name: string): string {
+  return name.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default async function RolesPage({
   searchParams,
@@ -34,7 +46,8 @@ export default async function RolesPage({
     return (
       <>
         <PageHeader title="Roles & Permissions" eyebrow={membership.organizationName} />
-        <p className="notice notice-error">Roles could not be loaded.</p>
+        <p className="notice notice-error" role="alert">Roles could not be loaded. Check your connection and try again.</p>
+        <p><a className="button-secondary" href={`/app/roles?organization=${encodeURIComponent(membership.organizationId)}`}>Retry</a></p>
       </>
     );
   }
@@ -46,7 +59,7 @@ export default async function RolesPage({
       <PageHeader
         title="Roles & Permissions"
         eyebrow={membership.organizationName}
-        description="Define custom roles and assign them to team members. System roles are defined by Truevine Voice and cannot be modified."
+        description="Manage built-in system roles and custom roles for this organization. Permissions and access are enforced by the server."
         actions={
           canCreate && (
             <a
@@ -73,13 +86,13 @@ export default async function RolesPage({
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table roles-table">
               <thead>
                 <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Permissions</th>
-                  <th scope="col">Assigned</th>
+                  <th scope="col" className="col-name">Name</th>
+                  <th scope="col" className="col-type">Type</th>
+                  <th scope="col" className="col-perms">Permissions</th>
+                  <th scope="col" className="col-assigned">Assigned</th>
                   <th scope="col">
                     <span className="visually-hidden">Actions</span>
                   </th>
@@ -104,20 +117,20 @@ export default async function RolesPage({
         description="Built-in roles provided by Truevine Voice. These cannot be modified or deleted."
       >
         <div className="table-wrap">
-          <table className="table">
+          <table className="table roles-table">
             <thead>
               <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Type</th>
-                <th scope="col">Permissions</th>
-                <th scope="col">Assigned</th>
+                <th scope="col" className="col-name">Name</th>
+                <th scope="col" className="col-type">Type</th>
+                <th scope="col" className="col-perms">Permissions</th>
+                <th scope="col" className="col-assigned">Assigned</th>
               </tr>
             </thead>
             <tbody>
               {roles.system.map((role) => (
                 <tr key={role.id}>
                   <td className="email-cell">
-                    {role.name}
+                    <strong>{roleLabel(role.name)}</strong>
                     {role.description && <small>{role.description}</small>}
                   </td>
                   <td><Tag variant="system">System</Tag></td>
@@ -144,6 +157,3 @@ export default async function RolesPage({
   );
 }
 
-function permissionLabel(permission: string): string {
-  return permission.replace(/_/g, ' ').replace(/:/g, ' — ');
-}

@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE "campaign_executions" ADD COLUMN     "status" TEXT NOT NULL DEFAULT 'ENQUEUED',
+ADD COLUMN     "scheduled_at" TIMESTAMPTZ(3),
+ADD COLUMN     "dispatch_epoch" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "per_attempt_minor" BIGINT NOT NULL DEFAULT 0,
+ADD COLUMN     "policy_version" TEXT NOT NULL DEFAULT 'legacy-backfill',
+ADD COLUMN     "actor_user_id" UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+ADD COLUMN     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;

@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useState } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
@@ -100,7 +100,7 @@ export default function AssignRolePage() {
     return (
       <>
         <PageHeader title="Assign Role" />
-        <p className="notice" role="status">Loading…</p>
+        <p className="notice" role="status">Loadingâ€¦</p>
       </>
     );
   }
@@ -161,7 +161,7 @@ export default function AssignRolePage() {
                 <option value="">Choose a member</option>
                 {availableMembers.map((member) => (
                   <option key={member.userId} value={member.userId}>
-                    {member.email} — {member.role.replace(/_/g, ' ')}
+                    {member.email} â€” {member.role.replace(/_/g, ' ')}
                   </option>
                 ))}
               </select>
@@ -171,7 +171,7 @@ export default function AssignRolePage() {
 
         <div className="button-row" style={{ marginTop: '1.5rem' }}>
           <Button type="submit" variant="primary" disabled={busy || !selectedUserId}>
-            {busy ? 'Assigning…' : 'Assign role'}
+            {busy ? 'Assigningâ€¦' : 'Assign role'}
           </Button>
           <Button type="button" variant="secondary" onClick={() => router.back()} disabled={busy}>
             Cancel
@@ -181,3 +181,4 @@ export default function AssignRolePage() {
     </>
   );
 }
+

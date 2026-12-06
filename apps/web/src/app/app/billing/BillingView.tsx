@@ -1,4 +1,4 @@
-import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
+﻿import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
 import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 
@@ -22,11 +22,27 @@ export function BillingView({
         <p>Only confirmed ledger entries affect this balance.</p>
       </SectionCard>
       <SectionCard
-        title="Top-ups"
-        description="Request wallet funding. MTN Mobile Money payments are initiated immediately."
+        title="Fund wallet"
+        description="Wallet funding actions are shown only when the selected payment environment is ready. Manual funding requests record intent only and do not collect payment automatically."
       >
-        {canUpdate && <TopUpForm organizationId={organizationId} />}
-        {canUpdate && <MtnTopUpForm organizationId={organizationId} />}
+        {canUpdate ? (
+          billing.collectionAvailable ? (
+            <MtnTopUpForm organizationId={organizationId} />
+          ) : (
+            <p className="notice" role="status">
+              {billing.collectionMessage ?? 'MTN Mobile Money collection is not available right now. No payment was submitted and no wallet balance was changed.'}
+            </p>
+          )
+        ) : (
+          <p className="field-hint">You do not have permission to request wallet funding.</p>
+        )}
+        {canUpdate && (
+          <details className="billing-manual-request">
+            <summary className="button-secondary billing-manual-request__summary">Request top-up (manual request)</summary>
+            <p className="field-hint">This records a funding request only. It does not add wallet funds and no payment is collected automatically.</p>
+            <TopUpForm organizationId={organizationId} />
+          </details>
+        )}
         <h3 className="subsection-title">Recent requests</h3>
         {billing.topUps.length === 0 ? (
           <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>
@@ -34,7 +50,7 @@ export function BillingView({
           <ul>
             {billing.topUps.map((entry) => (
               <li key={entry.id}>
-                {formatUgx(entry.amountMinor)} — <StatusBadge tone="warning">Pending</StatusBadge> —{' '}
+                {formatUgx(entry.amountMinor)} â€” <StatusBadge tone="warning">Pending</StatusBadge> â€”{' '}
                 {entry.createdAt}
               </li>
             ))}
@@ -89,8 +105,9 @@ export function BillingView({
         ) : (
           <p>{billing.profile?.name ?? 'No billing details saved.'}</p>
         )}
-        <p>Invoices, payment collection and usage charges are not available yet.</p>
+        <p className="field-hint">Invoice generation is not available in this workspace yet. Payment collection availability is shown above based on the configured provider status.</p>
       </SectionCard>
     </>
   );
 }
+

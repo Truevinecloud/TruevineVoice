@@ -1,7 +1,7 @@
-import { currentSession, hasPermission } from '../../../../lib/session';
+﻿import { currentSession, hasPermission } from '../../../../lib/session';
 import { selectMembership } from '../../../../lib/organization-context';
 import { redirect } from 'next/navigation';
-import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth';
 import { PageHeader } from '../../AppUI';
 import { CreateRoleForm } from './CreateRoleForm';
 
@@ -28,12 +28,16 @@ export default async function CreateRolePage({
 
   const actorPermissions = ORGANIZATION_ROLE_PERMISSIONS[membership.role as OrganizationRole] ?? [];
   const allActorPermissions = [...new Set([...actorPermissions, ...(membership.permissions ?? [])])];
+  const delegablePermissions = allActorPermissions.filter((permission) => isCustomDelegablePermission(permission as Parameters<typeof isCustomDelegablePermission>[0]));
 
   return (
     <CreateRoleForm
       organizationId={membership.organizationId}
       organizationName={membership.organizationName}
-      delegablePermissions={allActorPermissions}
+      delegablePermissions={delegablePermissions}
     />
   );
 }
+
+
+

@@ -13,7 +13,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { ORGANIZATION_PERMISSIONS, type OrganizationPermission } from '@truevine/auth';
+import {
+  ORGANIZATION_PERMISSIONS,
+  ORGANIZATION_ROLE_PERMISSIONS,
+  ORGANIZATION_ROLES,
+  type OrganizationPermission,
+} from '@truevine/auth';
 
 import {
   CurrentOrganization,
@@ -66,13 +71,28 @@ export class CustomRolesController {
   async listRoles(
     @CurrentOrganization() context: OrganizationContext,
     @CurrentPrincipal() principal: Principal,
-  ): Promise<readonly CustomRoleView[]> {
-    return this.customRoles.listRoles(
+  ): Promise<{
+    readonly system: readonly CustomRoleView[];
+    readonly custom: readonly CustomRoleView[];
+  }> {
+    const custom = await this.customRoles.listRoles(
       context.organizationId,
       principal.userId,
       context.role,
       [] as const satisfies readonly OrganizationPermission[],
     );
+    const now = new Date(0).toISOString();
+    const system = ORGANIZATION_ROLES.map((role) => ({
+      id: role,
+      name: role,
+      description: null,
+      type: 'SYSTEM' as const,
+      permissions: ORGANIZATION_ROLE_PERMISSIONS[role] as readonly OrganizationPermission[],
+      assignedUserCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    }));
+    return { system, custom };
   }
 
   @Get('organizations/:organizationId/roles/:roleId')

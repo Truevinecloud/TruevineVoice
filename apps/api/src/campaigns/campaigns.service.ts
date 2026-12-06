@@ -285,7 +285,7 @@ export class CampaignsService {
 
     return {
       campaignId,
-      valid: issues.length === 0 && pricing?.status === 'estimated',
+      valid: issues.length === 0,
       checkedAt: now.toISOString(),
       selectedGroupCount: groupIds.length,
       eligibleContactCount,
