@@ -26,8 +26,10 @@ const ORG = randomUUID(); const ORG_B = randomUUID();
 const USER_OWNER = randomUUID(); const USER_ADMIN = randomUUID();
 
 beforeAll(async () => {
-  loadEnvFiles(); assertDisposableDatabase('DATABASE_URL');
-  const databaseUrl = requireEnv('DATABASE_URL'); const redisUrl = requireEnv('REDIS_URL');
+  loadEnvFiles();
+  const databaseUrl = requireEnv('DATABASE_URL');
+  const redisUrl = requireEnv('REDIS_URL');
+  const expected = assertDisposableDatabase(databaseUrl, process.env['NODE_ENV']);
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(APP_CONFIG).useValue({ ...TEST_CONFIG, databaseUrl, redisUrl })
     .overrideProvider(RATE_LIMITER).useValue({ check: vi.fn().mockResolvedValue(undefined) })
@@ -36,7 +38,7 @@ beforeAll(async () => {
     .compile();
   app = moduleRef.createNestApplication({ logger: false }); await app.init();
   database = app.get<PrismaClient>(DATABASE_CLIENT);
-  await assertConnectedToDisposableDatabase(database, 'DATABASE_URL');
+  await assertConnectedToDisposableDatabase(database, expected);
   const passwordHash = await hashPassword(PASSWORD);
   await database.organization.createMany({ data: [{ id: ORG, name: `Exec Guard ${RUN}` }, { id: ORG_B, name: `Exec Guard B ${RUN}` }] });
   await database.user.createMany({ data: [
