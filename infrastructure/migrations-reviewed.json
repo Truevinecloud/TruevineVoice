@@ -63,6 +63,9 @@
     "20261125120000_w504_sms_fallback_operations",
     "20261126000000_w504_sms_fallback_entitlement",
     "20261129110000_audio_quota_alignment_w3_01",
-    "20261202000000_voice_tariffs_and_spending_cap"
+    "20261202000000_voice_tariffs_and_spending_cap",
+    "20261205180000_campaign_execution_activation_fields",
+    "20261205183000_campaign_execution_lifecycle_update_guard",
+    "20261205190000_campaign_execution_mutation_allowlist"
   ]
 }
