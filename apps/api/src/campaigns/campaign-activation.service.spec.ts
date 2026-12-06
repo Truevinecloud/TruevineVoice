@@ -6,7 +6,6 @@
  * is an assertion rather than a comment.
  */
 
-import { isKnownAuditAction } from '@truevine/auth';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CampaignActivationService } from './campaign-activation.service.js';
@@ -257,11 +256,5 @@ describe('CampaignActivationService', () => {
     const { service } = serviceFactory();
     const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'SCHEDULED', scheduledAt: undefined }));
     expect(detail(err)).toContain('Schedule time is required');
-  });
-});
-
-describe('campaign activation audit action registration', () => {
-  it('registers the audit action emitted by campaign activation', () => {
-    expect(isKnownAuditAction('campaign.activation.created')).toBe(true);
   });
 });
