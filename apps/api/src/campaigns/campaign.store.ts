@@ -27,6 +27,9 @@ export interface CampaignRecord {
   readonly id: string;
   readonly name: string;
   readonly status: CampaignStatus;
+  readonly dispatchState?: 'IDLE' | 'RUNNING' | 'PAUSED' | 'CANCELLED';
+  readonly pausedAt?: Date | null;
+  readonly cancelledAt?: Date | null;
   readonly audioAssetId?: string | null;
   readonly scheduledAt?: Date | null;
   readonly retryMaxAttempts?: number;
@@ -69,6 +72,14 @@ export class CampaignNotEditableError extends Error {
   }
 }
 
+export interface CampaignLifecycleChange {
+  readonly status: CampaignStatus;
+  readonly emergencyStoppedAt?: Date | null;
+  readonly action?: 'pause' | 'resume' | 'cancel' | 'emergency_stop';
+  readonly auditAction?: string;
+  readonly reasonCode?: string;
+}
+
 /** Persistence for tenant-owned campaign rows. */
 export interface CampaignStore {
   createCampaign(campaign: NewCampaign): Promise<CampaignRecord>;
@@ -78,6 +89,12 @@ export interface CampaignStore {
     organizationId: string,
     campaignId: string,
     changes: CampaignChanges,
+    actorUserId: string,
+  ): Promise<CampaignRecord | undefined>;
+  setCampaignLifecycle(
+    organizationId: string,
+    campaignId: string,
+    change: CampaignLifecycleChange,
     actorUserId: string,
   ): Promise<CampaignRecord | undefined>;
   deleteCampaign(organizationId: string, campaignId: string, actorUserId: string): Promise<boolean>;
