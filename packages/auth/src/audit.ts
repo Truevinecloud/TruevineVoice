@@ -60,6 +60,7 @@ export const AUDIT_ACTIONS = [
   // backs them. Activation evidence is atomic with the execution rows it
   // describes.
   'campaign.activated',
+  'campaign.activation.created',
   'campaign.recipients_snapshotted',
   'campaign.reservations_held',
 

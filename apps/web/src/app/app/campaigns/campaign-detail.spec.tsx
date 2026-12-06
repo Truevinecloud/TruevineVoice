@@ -45,7 +45,12 @@ function setSchedule(value: string): void {
   act(() => { setter?.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); });
 }
 
+const FIXED_NOW = new Date('2026-12-06T10:00:00.000Z');
+const VALID_SCHEDULE_LOCAL = '2026-12-06T12:00';
+
 beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(FIXED_NOW);
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   document.cookie = 'tv_csrf=synthetic-csrf; path=/';
   requests = []; respond = undefined;
@@ -64,7 +69,7 @@ beforeEach(() => {
     return json({});
   }));
 });
-afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('CampaignDetail activation/scheduling', () => {
   it('hides launch controls for unauthorized users', async () => {
@@ -75,7 +80,7 @@ describe('CampaignDetail activation/scheduling', () => {
 
   it('cancels confirmation without sending request', async () => {
     await mount(true);
-    setSchedule('2026-12-06T12:00');
+    setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     expect(host.textContent).toContain('Confirm schedule');
     await click('Cancel');
@@ -85,14 +90,14 @@ describe('CampaignDetail activation/scheduling', () => {
   it('sends schedule request with idempotency key and UTC payload, then refreshes state', async () => {
     const onUpdated = vi.fn();
     await mount(true, onUpdated);
-    setSchedule('2026-12-06T12:00');
+    setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     await click('Confirm and submit');
     await settle();
     const req = requests.find((r) => r.url.endsWith('/campaigns/camp-1/schedule') && r.method === 'POST');
     expect(req).toBeTruthy();
     expect(req?.headers['idempotency-key']).toMatch(/.+/);
-    expect(req?.body).toEqual({ scheduledAt: new Date('2026-12-06T12:00').toISOString() });
+    expect(req?.body).toEqual({ scheduledAt: new Date(VALID_SCHEDULE_LOCAL).toISOString() });
     expect(requests.some((r) => r.url.endsWith('/campaigns/camp-1') && r.method === 'GET')).toBe(true);
     expect(onUpdated).toHaveBeenCalled();
     expect(host.textContent).toContain('Campaign scheduled');
@@ -128,7 +133,7 @@ describe('CampaignDetail activation/scheduling', () => {
       ? json({ error: { code: 'campaign_not_ready', message: 'Campaign is not ready.' } }, 409)
       : undefined;
     await mount(true);
-    setSchedule('2026-12-06T12:00');
+    setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     await click('Confirm and submit');
     await settle();

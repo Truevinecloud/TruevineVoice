@@ -22,7 +22,7 @@ describe('isolated RBAC database CI', () => {
   });
 
   it('runs both candidate suites on fresh service databases without suppressing failure', () => {
-    expect(workflow).toContain('suite: [billing, campaigns, payment-intents]');
+    expect(workflow).toContain('suite: [billing, campaigns, campaign-execution-immutability, payment-intents]');
     expect(workflow).toContain('POSTGRES_DB: truevine_voice');
     expect(workflow).toContain('postgres:18-alpine');
     expect(workflow).toContain('redis:8-alpine');

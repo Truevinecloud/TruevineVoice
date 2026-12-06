@@ -2,7 +2,7 @@ import { auditDigest } from '../auth/sensitive-audit.js';
 import { CustomRolesController } from './custom-roles.controller.js';
 import { aUser, FakeAuthStore } from '../../test/fakes/auth.fakes.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { AuthError, type OrganizationRole } from '@truevine/auth';
+import { AuthError, isKnownAuditAction, type OrganizationRole } from '@truevine/auth';
 import { CustomRoleService } from './custom-role.service.js';
 import {
   FakeCustomRoleStore,
@@ -15,6 +15,20 @@ import {
 const ownerRole: OrganizationRole = 'OWNER';
 const adminRole: OrganizationRole = 'ADMIN';
 const viewerRole: OrganizationRole = 'VIEWER';
+
+describe('custom role audit action registration', () => {
+  it('registers every audit action emitted by custom role flows', () => {
+    for (const action of [
+      'custom_role.created',
+      'custom_role.updated',
+      'custom_role.deleted',
+      'custom_role.assigned',
+      'custom_role.unassigned',
+    ] as const) {
+      expect(isKnownAuditAction(action)).toBe(true);
+    }
+  });
+});
 
 describe('CustomRoleService', () => {
   let service: CustomRoleService;
