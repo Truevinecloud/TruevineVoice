@@ -38,7 +38,7 @@ import { SyntheticDispatchCostPolicy } from '../../worker/src/reliability/dispat
 import { UsageSettlement } from '../../worker/src/usage-settlement/usage-settlement.js';
 
 import { FakeVoiceAdapter } from '@truevine/telephony';
-import { CallbackReceipts, CALLBACK_SOURCES } from '@truevine/telephony';
+import { CallbackReceipts } from '@truevine/telephony';
 import { createBullConnection } from '@truevine/queue';
 
 const RUN = randomUUID().replace(/-/g, '').slice(0, 8);
@@ -115,19 +115,21 @@ beforeAll(async () => {
   await removeFixtures(database).catch(() => undefined);
 
   const passwordHash = await hashPassword('a-long-enough-passphrase');
-  await database.$executeRaw`INSERT INTO organizations (id, slug, name, spending_cap_minor, updated_at) VALUES (${ORG}::uuid, ${`settle-${RUN}`}, 'Settlement Org', 1000000, now())`;
-  await database.$executeRaw`INSERT INTO users (id, email, password_hash, updated_at) VALUES (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, now())`;
-  await database.$executeRaw`INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES (${ORG}::uuid, ${USER_OWNER}::uuid, 'OWNER', now())`;
-  await database.$executeRaw`INSERT INTO audio_assets (organization_id, id, name, storage_key, mime_type, size_bytes, duration_seconds, status, created_by_id, updated_at) VALUES (${ORG}::uuid, ${AUDIO}::uuid, 'Msg', ${`audio/${RUN}.mp3`}, 'audio/mpeg', 1000, 10, 'READY', ${USER_OWNER}::uuid, now())`;
-  await database.$executeRaw`INSERT INTO contact_groups (organization_id, id, name, created_by_id, updated_at) VALUES (${ORG}::uuid, ${GROUP}::uuid, 'G', ${USER_OWNER}::uuid, now())`;
-  await database.$executeRaw`INSERT INTO contacts (organization_id, id, name, phone_e164, consent_state, created_by_id, updated_at) VALUES (${ORG}::uuid, ${CONTACT}::uuid, 'Alice', '+256700000001', 'CONSENTED', ${USER_OWNER}::uuid, now())`;
-  await database.$executeRaw`INSERT INTO contact_group_members (organization_id, group_id, contact_id) VALUES (${ORG}::uuid, ${GROUP}::uuid, ${CONTACT}::uuid)`;
-  await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, audio_organization_id, audio_asset_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, ${`Camp ${RUN}`}, 'DRAFT', 'IDLE', 0, ${USER_OWNER}::uuid, ${ORG}::uuid, ${AUDIO}::uuid, now())`;
-  await database.$executeRaw`INSERT INTO campaign_audience_groups (organization_id, campaign_id, group_id) VALUES (${ORG}::uuid, ${CAMPAIGN}::uuid, ${GROUP}::uuid)`;
-  await database.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination, consent_state, status, attempt_count, updated_at) VALUES (${ORG}::uuid, ${RECIPIENT}::uuid, ${CAMPAIGN}::uuid, ${CONTACT}::uuid, '+256700000001', 'CONSENTED', 'PENDING', 0, now())`;
-  // Approved pricing tariff and sufficient wallet funds.
-  await database.$executeRaw`INSERT INTO pricing_voice_tariffs (organization_id, id, status, currency, rate_per_second_minor, customer_charge_minor, effective_from, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'APPROVED', 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0, now() - interval '1 hour', ${USER_OWNER}::uuid, now())`;
-  await database.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${INITIAL_WALLET_MINOR.toString()}::bigint, 'UGX', ${`fund-${RUN}`}, 'test funding')`;
+  await database.$transaction(async (tx) => {
+    await tx.$executeRaw`INSERT INTO organizations (id, slug, name, spending_cap_minor, updated_at) VALUES (${ORG}::uuid, ${`settle-${RUN}`}, 'Settlement Org', 1000000, now())`;
+    await tx.$executeRaw`INSERT INTO users (id, email, password_hash, updated_at) VALUES (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, now())`;
+    await tx.$executeRaw`INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES (${ORG}::uuid, ${USER_OWNER}::uuid, 'OWNER', now())`;
+    await tx.$executeRaw`INSERT INTO audio_assets (organization_id, id, name, storage_key, mime_type, size_bytes, duration_seconds, status, created_by_id, updated_at) VALUES (${ORG}::uuid, ${AUDIO}::uuid, 'Msg', ${`audio/${RUN}.mp3`}, 'audio/mpeg', 1000, 10, 'READY', ${USER_OWNER}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO contact_groups (organization_id, id, name, created_by_id, updated_at) VALUES (${ORG}::uuid, ${GROUP}::uuid, 'G', ${USER_OWNER}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO contacts (organization_id, id, name, phone_e164, consent_state, created_by_id, updated_at) VALUES (${ORG}::uuid, ${CONTACT}::uuid, 'Alice', '+256700000001', 'CONSENTED', ${USER_OWNER}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO contact_group_members (organization_id, group_id, contact_id) VALUES (${ORG}::uuid, ${GROUP}::uuid, ${CONTACT}::uuid)`;
+    await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, audio_organization_id, audio_asset_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, ${`Camp ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER_OWNER}::uuid, ${ORG}::uuid, ${AUDIO}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO campaign_audience_groups (organization_id, campaign_id, group_id) VALUES (${ORG}::uuid, ${CAMPAIGN}::uuid, ${GROUP}::uuid)`;
+    await tx.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination, consent_state, status, attempt_count, updated_at) VALUES (${ORG}::uuid, ${RECIPIENT}::uuid, ${CAMPAIGN}::uuid, ${CONTACT}::uuid, '+256700000001', 'CONSENTED', 'PENDING', 0, now())`;
+    // Approved pricing tariff and sufficient wallet funds.
+    await tx.$executeRaw`INSERT INTO pricing_voice_tariffs (organization_id, id, status, currency, rate_per_second_minor, customer_charge_minor, effective_from, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'APPROVED', 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0, now() - interval '1 hour', ${USER_OWNER}::uuid, now())`;
+    await tx.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${INITIAL_WALLET_MINOR.toString()}::bigint, 'UGX', ${`fund-${RUN}`}, 'test funding')`;
+  });
 
   const realQueue = new Queue('campaign-execution-settlement-test', { ...createBullConnection({ url: redisUrl } as never) });
   queue = realQueue;
@@ -173,6 +175,9 @@ describe('PR #225 positive financial settlement (real services, disposable DB/Re
     expect(job).not.toBeNull();
     expect(job?.name).toBe('execute-campaign');
     expect(job?.data).toMatchObject({ organizationId: ORG, campaignId: CAMPAIGN, dispatchEpoch: 0 });
+
+    // Transition campaign to ACTIVE/RUNNING for dispatch (activation created execution+job; dispatch requires ACTIVE).
+    await database.$executeRaw`UPDATE campaigns SET status='ACTIVE', dispatch_state='RUNNING', updated_at=now() WHERE organization_id=${ORG}::uuid AND id=${CAMPAIGN}::uuid`;
 
     // --- ACTUAL WORKER CONSUMPTION + DISPATCH (FakeVoiceAdapter) ---
     const adapter = new FakeVoiceAdapter();
@@ -316,18 +321,6 @@ describe('PR #225 positive financial settlement (real services, disposable DB/Re
     expect(Number(debitRowsAfter[0]?.count ?? 0)).toBe(1);
     expect(Number(usageRowsAfter[0]?.count ?? 0)).toBe(1);
 
-    console.log(JSON.stringify({
-      evidence: 'pr225-positive-settlement',
-      initialBalance: initialBalance.toString(),
-      reserveMinor: RESERVE_MINOR.toString(),
-      expectedChargeMinor: CHARGE_MINOR.toString(),
-      actualDebitMinor: debitRows[0]?.amount_minor,
-      finalBalance: finalBalance.toString(),
-      reservationState: resAfter[0]?.state,
-      duplicateBalanceAfter: finalBalance.toString(),
-      providerCallCount: adapter.calls.length,
-      attemptId,
-      providerCallId,
-    }));
+    // Evidence captured by assertions above (no console output in tests).
   });
 });

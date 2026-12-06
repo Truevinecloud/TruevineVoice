@@ -78,6 +78,9 @@ jobs:
       - name: Generate Prisma client
         run: npm run -w @truevine/database prisma:generate
 
+      - name: Build workspace packages for e2e tests
+        run: npm run -w @truevine/shared build && npm run -w @truevine/domain build && npm run -w @truevine/auth build && npm run -w @truevine/database build && npm run -w @truevine/pricing build && npm run -w @truevine/queue build && npm run -w @truevine/telephony build
+
       - name: Run legacy-execution worker safety regression (disposable DB/Redis)
         run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-execution-safety.e2e-spec.ts
 

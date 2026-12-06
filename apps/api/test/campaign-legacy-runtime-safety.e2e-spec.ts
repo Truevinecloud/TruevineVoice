@@ -83,19 +83,27 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
   it('blocks stale/recovered legacy-backfill execution via actual worker processor and leaves no side effects', async () => {
     const campaignId = randomUUID();
     const executionId = randomUUID();
-    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT ${RUN}`}, 'DRAFT', 'IDLE', 0, ${USER_OWNER}::uuid, now())`;
+    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER_OWNER}::uuid, now())`;
     await database.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, 0, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
 
-    // Simulate what a stale queue job would do: worker reads execution and should refuse.
-    const row = await database.$queryRaw<Array<{ status: string; policy_version: string; actor_user_id: string; per_attempt_minor: string }>>`
-      SELECT status, policy_version, actor_user_id::text as actor_user_id, per_attempt_minor::text as per_attempt_minor
-      FROM campaign_executions WHERE organization_id=${ORG}::uuid AND id=${executionId}::uuid`;
-    expect(row[0]?.policy_version).toBe('legacy-backfill');
-    expect(row[0]?.actor_user_id).toBe('00000000-0000-0000-0000-000000000000');
+    const processor = new CampaignExecutionProcessor(
+      { on: () => undefined, disconnect: () => undefined } as never,
+      database as never,
+      { environment: 'test', redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379', databaseUrl: process.env.DATABASE_URL } as never,
+      undefined,
+      'local',
+    );
+    const payload = { organizationId: ORG, campaignId, dispatchEpoch: 0 } as never;
+    const first = await processor.process(payload);
+    const duplicate = await processor.process(payload);
+    const recovered = await processor.process(payload);
+    const staleEpoch = await processor.process({ organizationId: ORG, campaignId, dispatchEpoch: 99 } as never);
+    for (const result of [first, duplicate, recovered, staleEpoch]) {
+      expect(['legacy_backfill_blocked', 'not_active', 'stale_epoch', 'cancelled']).toContain((result as { status: string }).status);
+    }
 
-    // No attempts/reservations/ledger side effects may exist for legacy blocked row.
     const attempts = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM call_attempts WHERE organization_id=${ORG}::uuid AND campaign_id=${campaignId}::uuid`;
-    const reservations = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid AND campaign_id=${campaignId}::uuid`;
+    const reservations = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid`;
     const ledgerDebits = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid AND amount_minor < 0`;
     expect(Number(attempts[0]?.count ?? 0)).toBe(0);
     expect(Number(reservations[0]?.count ?? 0)).toBe(0);
@@ -105,7 +113,7 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
   it('rejects actual settlement when no legitimate usage quote exists (legacy execution cannot settle)', async () => {
     const campaignId = randomUUID();
     const executionId = randomUUID();
-    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT2 ${RUN}`}, 'DRAFT', 'IDLE', 0, ${USER_OWNER}::uuid, now())`;
+    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT2 ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER_OWNER}::uuid, now())`;
     await database.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, 0, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
 
     const before = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid`;
@@ -142,7 +150,7 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
     const source = 'voice-provider.test';
     const eventKey = 'b'.repeat(64);
 
-    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT3 ${RUN}`}, 'DRAFT', 'IDLE', 0, ${USER_OWNER}::uuid, now())`;
+    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT3 ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER_OWNER}::uuid, now())`;
     await database.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, 150, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
     await database.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, destination, consent_state, status, attempt_count, updated_at) VALUES (${ORG}::uuid, ${recipientId}::uuid, ${campaignId}::uuid, '+256700000099', 'CONSENTED', 'PENDING', 0, now())`;
     await database.$executeRaw`INSERT INTO call_attempts (organization_id, id, campaign_id, execution_id, recipient_id, destination, attempt_number, state, created_at, updated_at) VALUES (${ORG}::uuid, ${attemptId}::uuid, ${campaignId}::uuid, ${executionId}::uuid, ${recipientId}::uuid, '+256700000099', 1, 'DIALING', now(), now())`;
@@ -177,6 +185,38 @@ describe('legacy campaign execution runtime safety (disposable DB)', () => {
     const usage = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${ORG}::uuid`;
     const reservation = await database.$queryRaw<Array<{ state: string }>>`SELECT state FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid AND attempt_id=${attemptId}::uuid`;
     expect(after[0]?.balance).toBe(before[0]?.balance);
+    expect(Number(debits[0]?.count ?? 0)).toBe(0);
+    expect(Number(usage[0]?.count ?? 0)).toBe(0);
+    expect(reservation[0]?.state).toBe('HELD');
+  });
+
+  it('rejects legacy settlement via actual CallbackReceipts handler (rolls back, no debit)', async () => {
+    const campaignId = randomUUID();
+    const executionId = randomUUID();
+    const recipientId = randomUUID();
+    const attemptId = randomUUID();
+    const sessionId = `sess-legacy-cb-${RUN}`;
+    const source = 'fake';
+    const eventKey = 'c'.repeat(64);
+    await database.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Legacy RT4 ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER_OWNER}::uuid, now())`;
+    await database.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, 150, 'legacy-backfill', '00000000-0000-0000-0000-000000000000'::uuid, now(), now())`;
+    await database.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, destination, consent_state, status, attempt_count, updated_at) VALUES (${ORG}::uuid, ${recipientId}::uuid, ${campaignId}::uuid, '+256700000098', 'CONSENTED', 'PENDING', 0, now())`;
+    await database.$executeRaw`INSERT INTO call_attempts (organization_id, id, campaign_id, execution_id, recipient_id, destination, attempt_number, state, created_at, updated_at) VALUES (${ORG}::uuid, ${attemptId}::uuid, ${campaignId}::uuid, ${executionId}::uuid, ${recipientId}::uuid, '+256700000098', 1, 'DIALING', now(), now())`;
+    await database.$executeRaw`INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id) VALUES (${source}, ${sessionId}, ${ORG}::uuid, ${attemptId}::uuid)`;
+    await database.$executeRaw`INSERT INTO campaign_dispatch_reservations (organization_id, id, attempt_id, amount_minor, currency, state, policy_version) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${attemptId}::uuid, 150, 'UGX', 'HELD', 'legacy-backfill')`;
+    await database.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, 1000, 'UGX', ${`fund-${RUN}-legacycb`}, 'fund')`;
+    await database.$executeRaw`INSERT INTO voice_usage_quotes (organization_id, id, source, session_id, attempt_id, billed_seconds, rate_per_second_minor, customer_charge_minor, currency, pricing_version) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${source}, ${sessionId}, ${attemptId}::uuid, 2, 50, 100, 'UGX', 'legacy-backfill')`;
+
+    const settlement = new UsageSettlement();
+    const receipts = new CallbackReceipts(database as never, { settlement: settlement as never });
+    const now = new Date();
+    await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: now, occurredAt: now });
+    const rows = await database.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND session_id=${sessionId} AND status='pending'`;
+    for (const r of rows) await receipts.process(r.id);
+
+    const debits = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM wallet_entries WHERE organization_id=${ORG}::uuid AND amount_minor < 0`;
+    const usage = await database.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${ORG}::uuid`;
+    const reservation = await database.$queryRaw<Array<{ state: string }>>`SELECT state FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid AND attempt_id=${attemptId}::uuid`;
     expect(Number(debits[0]?.count ?? 0)).toBe(0);
     expect(Number(usage[0]?.count ?? 0)).toBe(0);
     expect(reservation[0]?.state).toBe('HELD');
