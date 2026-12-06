@@ -38,7 +38,10 @@ beforeAll(async () => {
     .compile();
   app = moduleRef.createNestApplication({ logger: false }); await app.init();
   database = app.get<PrismaClient>(DATABASE_CLIENT);
-  await assertConnectedToDisposableDatabase(database, expected);
+  await assertConnectedToDisposableDatabase(async () => {
+    const rows = await database.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    return rows[0]?.name;
+  }, expected);
   const passwordHash = await hashPassword(PASSWORD);
   await database.organization.createMany({ data: [{ id: ORG, name: `Exec Guard ${RUN}` }, { id: ORG_B, name: `Exec Guard B ${RUN}` }] });
   await database.user.createMany({ data: [
