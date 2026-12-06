@@ -6,6 +6,7 @@ import path from 'node:path';
 const BASELINE_SHA = process.env.BASELINE_SHA ?? '839541e1b3b46e0f2dbf18609fbd0956407e06f2';
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) throw new Error('DATABASE_URL required');
+const PSQL_URL = DATABASE_URL.replace(/\?schema=[^&]+(&|$)/, '').replace(/[?&]$/, '');
 const outDir = path.resolve('.tmp/campaign-baseline-rehearsal');
 mkdirSync(outDir, { recursive: true });
 
@@ -13,10 +14,10 @@ function run(cmd, args, opts = {}) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
 }
 function psql(sql) {
-  return run('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-Atqc', sql]);
+  return run('psql', [PSQL_URL, '-v', 'ON_ERROR_STOP=1', '-Atqc', sql]);
 }
 function psqlFile(file) {
-  return run('psql', [DATABASE_URL, '-v', 'ON_ERROR_STOP=1', '-f', file]);
+  return run('psql', [PSQL_URL, '-v', 'ON_ERROR_STOP=1', '-f', file]);
 }
 function sha256(s) { return createHash('sha256').update(s).digest('hex'); }
 
