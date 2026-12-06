@@ -84,11 +84,11 @@ jobs:
       - name: Run legacy-execution worker safety regression (disposable DB/Redis)
         run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-execution-safety.e2e-spec.ts
 
-      - name: Run legacy-execution API runtime safety regression (disposable DB/Redis)
-        run: npm run -w @truevine/api test:e2e -- --run test/campaign-legacy-runtime-safety.e2e-spec.ts
+      - name: Run legacy-execution runtime safety regression (disposable DB/Redis)
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-runtime-safety.e2e-spec.ts
 
       - name: Run positive campaign financial settlement integration (disposable DB/Redis)
-        run: npm run -w @truevine/api test:e2e -- --run test/campaign-financial-settlement.e2e-spec.ts
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-financial-settlement.e2e-spec.ts
 
       - name: Upload rehearsal evidence
         if: always()

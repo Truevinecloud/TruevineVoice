@@ -1,22 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import type { INestApplication } from '@nestjs/common';
-import { Test } from '@nestjs/testing';
-import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CampaignExecutionProcessor } from '../../worker/src/campaigns/campaign-execution.processor.js';
-import { UsageSettlement } from '../../worker/src/usage-settlement/usage-settlement.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CampaignExecutionProcessor } from '../src/campaigns/campaign-execution.processor.js';
+import { UsageSettlement } from '../src/usage-settlement/usage-settlement.js';
 import { CallbackReceipts } from '@truevine/telephony';
-
-import { AppModule } from '../src/app.module.js';
-import { APP_CONFIG } from '../src/config/app-config.module.js';
-import type { ApiConfig } from '../src/config/api.config.js';
-import { RATE_LIMITER } from '../src/auth/tokens.js';
-import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
-import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
-import { assertConnectedToDisposableDatabase, assertDisposableDatabase } from './disposable-database.js';
 
 const TEST_CONFIG: ApiConfig = Object.freeze({
   host: '127.0.0.1',
@@ -37,7 +26,6 @@ let database: PrismaClient;
 const RUN = randomUUID().replace(/-/g, '').slice(0, 8);
 const ORG = randomUUID();
 const USER_OWNER = randomUUID();
-const EMAIL_OWNER = `legacy-rt-${RUN}@example.invalid`;
 
 beforeAll(async () => {
   loadEnvFiles();
@@ -74,7 +62,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await app?.close().catch(() => undefined);
   await database?.$disconnect().catch(() => undefined);
 });
 
