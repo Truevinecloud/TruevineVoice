@@ -22,9 +22,9 @@ function psqlFile(file) {
 function sha256(s) { return createHash('sha256').update(s).digest('hex'); }
 
 const baselineMigrations = run('git', ['ls-tree', '-d', '--name-only', BASELINE_SHA, '--', 'packages/database/prisma/migrations'])
-  .trim().split('\n').filter(Boolean).map((p) => p.replace('packages/database/prisma/migrations/', '')).sort();
+  .trim().split('\n').filter(Boolean).map((p) => p.split('/').pop()).filter((n) => n && n !== 'migrations').sort();
 const currentMigrations = run('git', ['ls-tree', '-d', '--name-only', 'HEAD', '--', 'packages/database/prisma/migrations'])
-  .trim().split('\n').filter(Boolean).map((p) => p.replace('packages/database/prisma/migrations/', '')).sort();
+  .trim().split('\n').filter(Boolean).map((p) => p.split('/').pop()).filter((n) => n && n !== 'migrations').sort();
 
 const pending = currentMigrations.filter((m) => !baselineMigrations.includes(m));
 const report = { baselineSha: BASELINE_SHA, baselineMigrationCount: baselineMigrations.length, currentMigrationCount: currentMigrations.length, pendingMigrations: pending, steps: [] };
