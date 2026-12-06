@@ -21,10 +21,17 @@ function psqlFile(file) {
 }
 function sha256(s) { return createHash('sha256').update(s).digest('hex'); }
 
-const baselineMigrations = run('git', ['ls-tree', '-d', '--name-only', BASELINE_SHA, '--', 'packages/database/prisma/migrations'])
-  .trim().split('\n').filter(Boolean).map((p) => p.split('/').pop()).filter((n) => n && n !== 'migrations').sort();
-const currentMigrations = run('git', ['ls-tree', '-d', '--name-only', 'HEAD', '--', 'packages/database/prisma/migrations'])
-  .trim().split('\n').filter(Boolean).map((p) => p.split('/').pop()).filter((n) => n && n !== 'migrations').sort();
+function listMigrations(ref) {
+  // List migration directory names under packages/database/prisma/migrations for a git ref.
+  const out = run('git', ['ls-tree', '--name-only', ref, '--', 'packages/database/prisma/migrations/']).trim();
+  return out.split('\n').filter(Boolean)
+    .map((p) => p.replace(/^packages\/database\/prisma\/migrations\//, '').replace(/\/$/, ''))
+    .filter((n) => n && n !== 'migration_lock.toml' && !n.endsWith('.toml'))
+    .sort();
+}
+const baselineMigrations = listMigrations(BASELINE_SHA);
+const currentMigrations = listMigrations('HEAD');
+if (baselineMigrations.length === 0) throw new Error('No baseline migrations found for ' + BASELINE_SHA);
 
 const pending = currentMigrations.filter((m) => !baselineMigrations.includes(m));
 const report = { baselineSha: BASELINE_SHA, baselineMigrationCount: baselineMigrations.length, currentMigrationCount: currentMigrations.length, pendingMigrations: pending, steps: [] };
@@ -34,10 +41,10 @@ function step(name, fn) {
   try {
     const detail = fn();
     report.steps.push({ name, status: 'ok', ms: Date.now() - started, detail });
-    console.log(`OK  ${name}`);
+    process.stdout.write(`OK  ${name}\n`);
   } catch (e) {
     report.steps.push({ name, status: 'fail', ms: Date.now() - started, error: String(e?.message ?? e) });
-    console.error(`FAIL ${name}: ${e?.message ?? e}`);
+    process.stderr.write(`FAIL ${name}: ${e?.message ?? e}\n`);
     throw e;
   } finally {
     writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
@@ -141,4 +148,4 @@ step('verify-legacy-execution-not-dispatchable', () => {
 });
 
 writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
-console.log('campaign-baseline-rehearsal complete');
+process.stdout.write('campaign-baseline-rehearsal complete\n');
