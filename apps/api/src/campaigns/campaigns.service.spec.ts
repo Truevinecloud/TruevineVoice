@@ -91,13 +91,13 @@ class FakeCampaignStore implements CampaignStore {
   async setCampaignLifecycle(
     organizationId: string,
     campaignId: string,
-    change: any,
+    change: { status: CampaignStatus; emergencyStoppedAt?: Date | null; action?: 'pause' | 'resume' | 'cancel' | 'emergency_stop'; auditAction?: string; reasonCode?: string },
     actorUserId: string,
   ): Promise<CampaignRecord | undefined> {
     this.scopedCalls.push(organizationId);
     const campaign = this.campaigns.find((c) => c.organizationId === organizationId && c.id === campaignId);
     if (!campaign) return undefined;
-    const next: any = { ...campaign, status: (change.status ?? campaign.status) as any, emergencyStoppedAt: change.emergencyStoppedAt ?? campaign.emergencyStoppedAt ?? null, updatedAt: new Date('2026-10-19T02:00:00Z') };
+    const next: CampaignRecord = { ...campaign, status: (change.status ?? campaign.status), emergencyStoppedAt: change.emergencyStoppedAt ?? campaign.emergencyStoppedAt ?? null, updatedAt: new Date('2026-10-19T02:00:00Z') };
     if (change.action === 'pause') { next.dispatchState = 'PAUSED'; next.pausedAt = new Date('2026-10-19T02:00:00Z'); }
     if (change.action === 'resume') { next.dispatchState = 'RUNNING'; next.pausedAt = null; }
     if (change.action === 'cancel') { next.dispatchState = 'CANCELLED'; next.cancelledAt = new Date('2026-10-19T02:00:00Z'); }
@@ -663,7 +663,7 @@ describe('CampaignsService', () => {
   describe('lifecycle controls', () => {
     it('pauses and resumes an active campaign idempotently', async () => {
       const { service, store } = buildService();
-      (store as any).campaigns.push({ organizationId: ORG, id: 'c-active', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
+      (store as unknown as { campaigns: CampaignRecord[] }).campaigns.push({ organizationId: ORG, id: 'c-active', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
       const paused = await service.pause(ORG, ACTOR, 'c-active');
       expect(paused.dispatchState).toBe('PAUSED');
       const pausedAgain = await service.pause(ORG, ACTOR, 'c-active');
@@ -674,7 +674,7 @@ describe('CampaignsService', () => {
 
     it('cancels an active campaign and blocks resume', async () => {
       const { service, store } = buildService();
-      (store as any).campaigns.push({ organizationId: ORG, id: 'c-cancel', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
+      (store as unknown as { campaigns: CampaignRecord[] }).campaigns.push({ organizationId: ORG, id: 'c-cancel', name: 'Active', status: 'ACTIVE', dispatchState: 'RUNNING', emergencyStoppedAt: null, createdById: ACTOR, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'), audienceGroupIds: [] });
       const cancelled = await service.cancel(ORG, ACTOR, 'c-cancel');
       expect(cancelled.dispatchState).toBe('CANCELLED');
       await expectAuthError(service.resume(ORG, ACTOR, 'c-cancel'), 'campaign_cancelled', 409);

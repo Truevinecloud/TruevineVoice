@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@truevine/database';
+import type { AuditAction } from '@truevine/auth';
 import { invalidCampaign } from '@truevine/auth';
 
 import { authorizeTenantWrite, type TenantWriteSql } from '../auth/tenant-write.js';
@@ -365,7 +366,7 @@ export class PrismaCampaignStore implements CampaignStore {
         if (!beforeRow) return undefined;
         const before = toRecord(beforeRow);
         const now = new Date();
-        const data: Record<string, unknown> = {};
+        const data: Prisma.CampaignUpdateInput = {};
         if (change.action === 'pause') {
           data.dispatchState = 'PAUSED';
           data.pausedAt = now;
@@ -394,7 +395,7 @@ export class PrismaCampaignStore implements CampaignStore {
         await writeMutationAudit(tx, {
           organizationId,
           actorUserId,
-          action: (change.auditAction ?? 'campaign.updated') as any,
+          action: (change.auditAction ?? 'campaign.updated') as AuditAction,
           targetType: 'campaign',
           targetId: campaignId,
           before: campaignAuditState(before),
@@ -411,7 +412,7 @@ export class PrismaCampaignStore implements CampaignStore {
           {
             organizationId,
             actorUserId,
-            action: (change.auditAction ?? 'campaign.updated') as any,
+            action: (change.auditAction ?? 'campaign.updated') as AuditAction,
             targetType: 'campaign',
             targetId: campaignId,
           },

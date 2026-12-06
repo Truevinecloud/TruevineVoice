@@ -317,7 +317,7 @@ export class CampaignsService {
       action: 'pause',
       auditAction: 'campaign.updated',
       reasonCode: 'campaign_paused',
-    } as any, actorUserId);
+    }, actorUserId);
     if (!updated) throw campaignNotFound();
     return this.toView(updated);
   }
@@ -362,7 +362,7 @@ export class CampaignsService {
       action: 'cancel',
       auditAction: 'campaign.updated',
       reasonCode: 'campaign_cancelled',
-    } as any, actorUserId);
+    }, actorUserId);
     if (!updated) throw campaignNotFound();
     return this.toView(updated);
   }
@@ -398,14 +398,13 @@ export class CampaignsService {
   }
 
   private toView(campaign: CampaignRecord): CampaignView {
-    const dispatchState = (campaign as any).dispatchState as CampaignView['dispatchState'];
     return {
       id: campaign.id,
       name: campaign.name,
       status: campaign.emergencyStoppedAt ? 'PAUSED' : campaign.status,
-      dispatchState,
-      pausedAt: ((campaign as any).pausedAt as Date | null | undefined)?.toISOString?.() ?? null,
-      cancelledAt: ((campaign as any).cancelledAt as Date | null | undefined)?.toISOString?.() ?? null,
+      dispatchState: campaign.dispatchState,
+      pausedAt: campaign.pausedAt?.toISOString() ?? null,
+      cancelledAt: campaign.cancelledAt?.toISOString() ?? null,
       emergencyStoppedAt: campaign.emergencyStoppedAt?.toISOString() ?? null,
       createdAt: campaign.createdAt.toISOString(),
       updatedAt: campaign.updatedAt.toISOString(),
