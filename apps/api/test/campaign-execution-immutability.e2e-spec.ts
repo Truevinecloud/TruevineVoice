@@ -7,7 +7,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { hashPassword } from '@truevine/auth/passwords';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
-import { createDatabaseClient, type PrismaClient } from '@truevine/database';
+import type { PrismaClient } from '@truevine/database';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { assertDisposableDatabase, assertConnectedToDisposableDatabase } from './disposable-database.js';
