@@ -106,9 +106,13 @@ const CAMPAIGN = '44444444-4444-4444-8444-444444444444';
 const EXECUTION = '55555555-5555-4555-8555-555555555555';
 
 step('seed-baseline-synthetic-history', () => {
-  psql(`INSERT INTO organizations (id, slug, name, updated_at) VALUES ('${ORG}'::uuid,'baseline-org','Baseline Org',now()), ('${ORG_B}'::uuid,'baseline-org-b','Baseline Org B',now()) ON CONFLICT (id) DO NOTHING;`);
-  psql(`INSERT INTO users (id, email, password_hash, updated_at) VALUES ('${USER}'::uuid,'baseline@example.test','x',now()) ON CONFLICT (id) DO NOTHING;`);
-  psql(`INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES ('${ORG}'::uuid,'${USER}'::uuid,'OWNER',now()) ON CONFLICT DO NOTHING;`);
+  // Organization insert fires a deferrable "exactly one OWNER" trigger, so org+owner membership must commit together.
+  psql(`BEGIN;
+INSERT INTO organizations (id, slug, name, updated_at) VALUES ('${ORG}'::uuid,'baseline-org','Baseline Org',now()), ('${ORG_B}'::uuid,'baseline-org-b','Baseline Org B',now()) ON CONFLICT (id) DO NOTHING;
+INSERT INTO users (id, email, password_hash, updated_at) VALUES ('${USER}'::uuid,'baseline@example.test','x',now()) ON CONFLICT (id) DO NOTHING;
+INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES ('${ORG}'::uuid,'${USER}'::uuid,'OWNER',now()) ON CONFLICT DO NOTHING;
+INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES ('${ORG_B}'::uuid,'${USER}'::uuid,'OWNER',now()) ON CONFLICT DO NOTHING;
+COMMIT;`);
   psql(`INSERT INTO campaigns (id, organization_id, name, status, created_by_id, updated_at) VALUES ('${CAMPAIGN}'::uuid,'${ORG}'::uuid,'Baseline Campaign','DRAFT','${USER}'::uuid,now()) ON CONFLICT (organization_id,id) DO NOTHING;`);
   psql(`INSERT INTO campaign_executions (organization_id, id, campaign_id, created_at) VALUES ('${ORG}'::uuid,'${EXECUTION}'::uuid,'${CAMPAIGN}'::uuid,now()) ON CONFLICT (organization_id,id) DO NOTHING;`);
   const count = psql(`SELECT count(*) FROM campaign_executions WHERE organization_id='${ORG}'::uuid;`).trim();
