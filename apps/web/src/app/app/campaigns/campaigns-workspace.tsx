@@ -13,6 +13,11 @@ import {
   type CampaignStatusFilter,
 } from '../../../lib/campaigns';
 import { formatDateTime } from '../../../lib/datetime';
+
+function isPastScheduledAt(scheduledAt: string | null | undefined): boolean {
+  if (!scheduledAt) return false;
+  return new Date(scheduledAt) < new Date();
+}
 import type { Campaign } from '../../../lib/org-api';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 import { CampaignBuilder, type CampaignAudioAsset, type CampaignGroup } from './campaign-builder';
@@ -246,7 +251,17 @@ export function CampaignsWorkspace({
                     </td>
                     <td>{campaign.audienceGroupIds?.length ?? 0}</td>
                     <td>{campaign.audioAssetId ? 'Selected' : 'Not selected'}</td>
-                    <td>{formatDateTime(campaign.scheduledAt)}</td>
+                    <td>
+                      {campaign.status === 'DRAFT'
+                        ? campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
+                          ? `Proposed schedule: ${formatDateTime(campaign.scheduledAt)}${
+                              isPastScheduledAt(campaign.scheduledAt)
+                                ? ' (past date)'
+                                : ''
+                            }`
+                          : 'Not scheduled'
+                        : formatDateTime(campaign.scheduledAt)}
+                    </td>
                     <td>{formatDateTime(campaign.updatedAt)}</td>
                   </tr>
                 ))}
@@ -407,7 +422,17 @@ export function CampaignsWorkspace({
                           {assets.find((asset) => asset.id === campaign.audioAssetId)?.name ??
                             (campaign.audioAssetId ? 'Unavailable asset' : 'Not selected')}
                         </td>
-                        <td>{formatDateTime(campaign.scheduledAt)}</td>
+                        <td>
+                          {campaign.status === 'DRAFT'
+                            ? campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
+                              ? `Proposed schedule: ${formatDateTime(campaign.scheduledAt)}${
+                                  isPastScheduledAt(campaign.scheduledAt)
+                                    ? ' (past date)'
+                                    : ''
+                                }`
+                              : 'Not scheduled'
+                            : formatDateTime(campaign.scheduledAt)}
+                        </td>
                         <td>{formatDateTime(campaign.updatedAt)}</td>
                         <td>
                           <button

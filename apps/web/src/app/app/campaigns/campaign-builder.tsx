@@ -43,6 +43,13 @@ type WalletInfo = {
 
 const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
 
+function formatAmount(amountMinor: string, currency: string): string {
+  if (currency === 'UGX') {
+    return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
+  }
+  return `${amountMinor} ${currency} minor units`;
+}
+
 /**
  * Draft editor.
  *
@@ -591,16 +598,16 @@ export function CampaignBuilder({
                   <>
                     {priceInfo.charges.map((charge, i) => (
                       <div key={i}>
-                        {charge.label}: {charge.amountMinor} {priceInfo.currency} minor units
+                        {charge.label}: {formatAmount(charge.amountMinor, priceInfo.currency)}
                       </div>
                     ))}
                     <strong>
-                      Total: {priceInfo.totalMinor} {priceInfo.currency} minor units
+                      Total: {formatAmount(priceInfo.totalMinor, priceInfo.currency)}
                     </strong>
                     {priceInfo.shortfallMinor !== '0' && (
                       <span>
                         {' '}
-                        · Shortfall: {priceInfo.shortfallMinor} {priceInfo.currency} minor units
+                        · Shortfall: {formatAmount(priceInfo.shortfallMinor, priceInfo.currency)}
                       </span>
                     )}
                     {priceInfo.exceedsSpendingCap && (
@@ -608,7 +615,7 @@ export function CampaignBuilder({
                         className="campaign-builder__hint"
                         style={{ color: 'var(--danger-color, #c00)' }}
                       >
-                        Exceeds spending cap
+                        Exceeds spending cap ({formatAmount(priceInfo.spendingCapMinor, priceInfo.currency)})
                       </span>
                     )}
                   </>

@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'react';
 
-import { ApiError, api } from '../../../../lib/api';
 import Link from 'next/link';
+
+import { api, ApiError } from '../../../../lib/api';
 
 export type TariffRow = {
   readonly id: string;
@@ -26,15 +27,41 @@ function tariffStatusLabel(status: string): string {
   }
 }
 
+type MembershipSummary = {
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly permissions: readonly string[];
+};
+
+type MeView = {
+  readonly memberships: readonly MembershipSummary[];
+};
+
+type PageState = 'loading' | 'denied' | 'error' | 'empty' | 'populated';
+
+function messageFor(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return 'Your session has expired. Sign in again.';
+    if (error.status === 403)
+      return 'This account does not have billing access for this organization.';
+    if (error.status === 404) return 'Organization or tariffs not found.';
+    if (error.status >= 500) return 'Service is temporarily unavailable. Try again.';
+  }
+  return fallback;
+}
+
 export default function OrganizationTariffsPage({
   params,
 }: {
   params: Promise<{ readonly organizationId: string }>;
 }) {
   const { organizationId } = use(params);
+  const [state, setState] = useState<PageState>('loading');
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [organizationName, setOrganizationName] = useState('');
+  const [canUpdate, setCanUpdate] = useState<boolean | null>(null);
+
   const [createName, setCreateName] = useState('');
   const [createCurrency, setCreateCurrency] = useState('UGX');
   const [createRate, setCreateRate] = useState('');
@@ -52,32 +79,49 @@ export default function OrganizationTariffsPage({
   const load = useCallback(() => {
     const requestId = ++latestRequest.current;
     return api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`)
-      .then((tariffs) => {
-        if (requestId === latestRequest.current) setTariffs(tariffs);
+      .then((rows) => {
+        if (requestId === latestRequest.current) {
+          setTariffs(rows);
+          setState(rows.length === 0 ? 'empty' : 'populated');
+          setError('');
+        }
       })
       .catch((caught) => {
-        if (requestId === latestRequest.current)
+        if (requestId === latestRequest.current) {
           setError(messageFor(caught, 'Failed to load tariffs.'));
-      })
-      .finally(() => {
-        if (requestId === latestRequest.current) setLoading(false);
+          if (caught instanceof ApiError && caught.status === 403) setState('denied');
+          else setState('error');
+        }
       });
+  }, [organizationId]);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const me = await api<MeView>('/me');
+        if (!active) return;
+        const membership = me.memberships.find(
+          (m) => m.organizationId === organizationId,
+        );
+        if (membership) {
+          setOrganizationName(membership.organizationName);
+          setCanUpdate(membership.permissions.includes('billing:update'));
+        } else {
+          setCanUpdate(false);
+        }
+      } catch {
+        if (active) setCanUpdate(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [organizationId]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  function messageFor(error: unknown, fallback: string): string {
-    if (error instanceof ApiError) {
-      if (error.status === 401) return 'Your session has expired. Sign in again.';
-      if (error.status === 403)
-        return 'This account does not have billing access for this organization.';
-      if (error.status === 404) return 'Organization or tariffs not found.';
-      if (error.status >= 500) return 'Service is temporarily unavailable. Try again.';
-    }
-    return fallback;
-  }
 
   async function submitCreateTariff(event: FormEvent) {
     event.preventDefault();
@@ -127,7 +171,7 @@ export default function OrganizationTariffsPage({
       setCreateEffectiveFrom('');
       setCreateEffectiveUntil('');
       setCreateProvider('');
-      setLoading(true);
+      setLoadingState('loading');
       setError('');
       void load();
     } catch (caught) {
@@ -141,6 +185,10 @@ export default function OrganizationTariffsPage({
     }
   }
 
+  function setLoadingState(next: PageState): void {
+    setState(next);
+  }
+
   async function changeTariffStatus(tariffId: string, status: TariffStatus) {
     setActionBusy(tariffId);
     setActionError('');
@@ -149,7 +197,6 @@ export default function OrganizationTariffsPage({
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      setLoading(true);
       setError('');
       void load();
     } catch (caught) {
@@ -162,6 +209,8 @@ export default function OrganizationTariffsPage({
       setActionBusy(null);
     }
   }
+
+  const canWrite = canUpdate === true;
 
   return (
     <main className="operations-shell platform-admin-shell">
@@ -178,18 +227,23 @@ export default function OrganizationTariffsPage({
         </Link>
       </header>
 
-      {loading ? (
+      {state === 'loading' ? (
         <p>Loading tariffs…</p>
+      ) : state === 'denied' ? (
+        <p className="notice form-error" role="alert">
+          {error || 'This account does not have billing access for this organization.'}
+        </p>
+      ) : state === 'error' ? (
+        <p className="notice form-error" role="alert">
+          {error}
+        </p>
       ) : (
         <>
-          {error && (
-            <p className="notice form-error" role="alert">
-              {error}
-            </p>
-          )}
           <section className="card">
             <div className="section-heading">
-              <h2>Organization: {organizationId}</h2>
+              <h2>
+                Organization: {organizationName || organizationId}
+              </h2>
               <span>Voice tariff management</span>
             </div>
             <p className="footnote">
@@ -220,7 +274,7 @@ export default function OrganizationTariffsPage({
                           </span>
                         </td>
                         <td>
-                          {tariff.status === 'DRAFT' && (
+                          {canWrite && tariff.status === 'DRAFT' && (
                             <>
                               <button
                                 type="button"
@@ -231,7 +285,7 @@ export default function OrganizationTariffsPage({
                               </button>
                             </>
                           )}
-                          {tariff.status === 'APPROVED' && (
+                          {canWrite && tariff.status === 'APPROVED' && (
                             <>
                               <button
                                 type="button"
@@ -260,78 +314,82 @@ export default function OrganizationTariffsPage({
                 {createError}
               </p>
             )}
-            <form className="search-bar" onSubmit={submitCreateTariff}>
-              <label>
-                Name
-                <input
-                  value={createName}
-                  onChange={(event) => setCreateName(event.target.value)}
-                  placeholder="e.g. Standard UGX"
-                />
-              </label>
-              <label>
-                Currency
-                <input
-                  value={createCurrency}
-                  onChange={(event) => setCreateCurrency(event.target.value)}
-                  placeholder="UGX"
-                  maxLength={3}
-                />
-              </label>
-              <label>
-                Rate per second (minor units)
-                <input
-                  value={createRate}
-                  onChange={(event) => setCreateRate(event.target.value)}
-                  placeholder="e.g. 100"
-                  type="number"
-                  min="0"
-                />
-              </label>
-              <label>
-                Customer charge (minor units)
-                <input
-                  value={createCustomerCharge}
-                  onChange={(event) => setCreateCustomerCharge(event.target.value)}
-                  placeholder="e.g. 0"
-                  type="number"
-                  min="0"
-                />
-              </label>
-              <label>
-                Effective from
-                <input
-                  value={createEffectiveFrom}
-                  onChange={(event) => setCreateEffectiveFrom(event.target.value)}
-                  type="datetime-local"
-                />
-              </label>
-              <label>
-                Effective until (optional)
-                <input
-                  value={createEffectiveUntil}
-                  onChange={(event) => setCreateEffectiveUntil(event.target.value)}
-                  type="datetime-local"
-                />
-              </label>
-              <label>
-                Provider
-                <input
-                  value={createProvider}
-                  onChange={(event) => setCreateProvider(event.target.value)}
-                  placeholder="e.g. generic"
-                />
-              </label>
-              <button disabled={createBusy} type="submit">
-                {createBusy ? 'Creating…' : 'Create draft tariff'}
-              </button>
-            </form>
+            {canWrite ? (
+              <form className="search-bar" onSubmit={submitCreateTariff}>
+                <label>
+                  Name
+                  <input
+                    value={createName}
+                    onChange={(event) => setCreateName(event.target.value)}
+                    placeholder="e.g. Standard UGX"
+                  />
+                </label>
+                <label>
+                  Currency
+                  <input
+                    value={createCurrency}
+                    onChange={(event) => setCreateCurrency(event.target.value)}
+                    placeholder="UGX"
+                    maxLength={3}
+                  />
+                </label>
+                <label>
+                  Rate per second (minor units)
+                  <input
+                    value={createRate}
+                    onChange={(event) => setCreateRate(event.target.value)}
+                    placeholder="e.g. 100"
+                    type="number"
+                    min="0"
+                  />
+                </label>
+                <label>
+                  Customer charge (minor units)
+                  <input
+                    value={createCustomerCharge}
+                    onChange={(event) => setCreateCustomerCharge(event.target.value)}
+                    placeholder="e.g. 0"
+                    type="number"
+                    min="0"
+                  />
+                </label>
+                <label>
+                  Effective from
+                  <input
+                    value={createEffectiveFrom}
+                    onChange={(event) => setCreateEffectiveFrom(event.target.value)}
+                    type="datetime-local"
+                  />
+                </label>
+                <label>
+                  Effective until (optional)
+                  <input
+                    value={createEffectiveUntil}
+                    onChange={(event) => setCreateEffectiveUntil(event.target.value)}
+                    type="datetime-local"
+                  />
+                </label>
+                <label>
+                  Provider
+                  <input
+                    value={createProvider}
+                    onChange={(event) => setCreateProvider(event.target.value)}
+                    placeholder="e.g. generic"
+                  />
+                </label>
+                <button disabled={createBusy} type="submit">
+                  {createBusy ? 'Creating…' : 'Create draft tariff'}
+                </button>
+              </form>
+            ) : (
+              <p className="field-hint">Your role cannot create or manage tariffs.</p>
+            )}
+            {actionError && (
+              <p className="notice form-error" role="alert">
+                {actionError}
+              </p>
+            )}
           </section>
-          {actionError && !loading && (
-            <p className="notice form-error" role="alert">
-              {actionError}
-            </p>
-          )}
         </>
       )}
     </main>
