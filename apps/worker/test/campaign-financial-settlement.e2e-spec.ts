@@ -12,7 +12,7 @@ import { CampaignExecutionClaimService } from '../src/campaigns/campaign-executi
 import { CampaignCallInitiationService } from '../src/campaigns/campaign-call-initiation.service.js';
 import { CallInitiationReconciliationService } from '../src/campaigns/call-initiation-reconciliation.service.js';
 import { DispatchGuard } from '../src/reliability/dispatch-guard.service.js';
-import { SyntheticDispatchCostPolicy } from '../src/reliability/dispatch-cost-policy.js';
+import { ExecutionSnapshotDispatchCostPolicy } from '../src/reliability/dispatch-cost-policy.js';
 import { UsageSettlement } from '../src/usage-settlement/usage-settlement.js';
 
 const RUN = randomUUID().replace(/-/g, '').slice(0, 8);
@@ -89,7 +89,8 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     const adapter = new FakeVoiceAdapter();
     // Avoid providerCallId collisions with other e2e steps sharing the disposable DB.
     (adapter as unknown as { sequence: number }).sequence = 1000;
-    const dispatchGuard = new DispatchGuard(new SyntheticDispatchCostPolicy(RESERVE_MINOR));
+    // Production pricing policy: reserve from the execution's approved snapshot.
+    const dispatchGuard = new DispatchGuard(new ExecutionSnapshotDispatchCostPolicy());
     const claim = new CampaignExecutionClaimService(db as never);
     const reconciliation = new CallInitiationReconciliationService(db as never);
     const initiation = new CampaignCallInitiationService(claim, adapter as never, db as never, 'fake', reconciliation, dispatchGuard);

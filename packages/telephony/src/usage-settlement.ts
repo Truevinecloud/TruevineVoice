@@ -189,6 +189,19 @@ async function settleDispatchReservation(
       AND state = 'HELD'`;
 }
 
+async function releaseDispatchReservation(
+  tx: CallSql,
+  organizationId: string,
+  attemptId: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE campaign_dispatch_reservations
+    SET state = 'RELEASED', updated_at = now()
+    WHERE organization_id = ${organizationId}::uuid
+      AND attempt_id = ${attemptId}::uuid
+      AND state = 'HELD'`;
+}
+
 /**
  * Writes the trusted rating decision, then debits the customer once per receipt.
  *
@@ -282,7 +295,9 @@ export class UsageSettlement {
     const pricing = pricingRows[0];
     if (!pricing) return null;
     if (pricing.legacy_blocked) return null;
-    if (pricing.tariff_status !== 'APPROVED') return null;
+    // Do not gate on tariff status here. The execution's approved pricing snapshot
+    // (policyVersion + perAttemptMinor) is the authorization proof captured at
+    // activation; a later status change must not retroactively block settlement.
     if (pricing.currency !== 'UGX') return null;
     if (!PRICING_VERSION.test(pricing.policy_version)) return null;
 
@@ -371,7 +386,16 @@ export class UsageSettlement {
     const at = occurredAt(input.occurredAt);
 
     // Callback states without completed connected usage are deliberately unbillable.
-    if (input.state !== 'COMPLETED') return 'UNBILLABLE';
+    // Terminal non-billable states release the pre-paid reservation so funds are
+    // not held forever. Non-terminal states (e.g. ANSWERED) do nothing here; the
+    // final COMPLETED/terminal callback settles or releases.
+    if (input.state !== 'COMPLETED') {
+      const terminalNonBillable = new Set(['FAILED', 'BUSY', 'NO_ANSWER', 'CANCELLED', 'TIMEOUT']);
+      if (terminalNonBillable.has(input.state)) {
+        await releaseDispatchReservation(tx, organizationId, attemptId);
+      }
+      return 'UNBILLABLE';
+    }
 
     const reference = debitReference(organizationId, key);
     await lock(tx, reference);
