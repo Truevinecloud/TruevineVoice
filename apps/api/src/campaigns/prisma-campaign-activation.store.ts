@@ -12,7 +12,7 @@ import {
 
 type ActivationClient = Pick<
   PrismaClient,
-  'campaignExecution' | 'securityAuditEvent'
+  'campaign' | 'campaignExecution' | 'securityAuditEvent'
 > &
   TenantWriteSql;
 type ActivationDatabase = ActivationClient & {
