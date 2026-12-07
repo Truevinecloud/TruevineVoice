@@ -82,7 +82,7 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
 
     const bindings = await db.$queryRaw<Array<{ session_id: string; attempt_id: string }>>`
       SELECT session_id, attempt_id::text as attempt_id FROM voice_callback_bindings
-      WHERE organization_id=${handoff.organizationId}::uuid AND source='fake' ORDER BY created_at DESC LIMIT 1`;
+      WHERE organization_id=${handoff.organizationId}::uuid AND source='fake' LIMIT 1`;
     expect(bindings).toHaveLength(1);
 
     const settlement = new UsageSettlement();
