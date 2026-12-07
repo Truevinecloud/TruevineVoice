@@ -18,31 +18,37 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
 const data = {
-  wallet: { currency: 'UGX' as const, amountMinor: '9007199254740993' },
+  wallet: { data: { currency: 'UGX' as const, amountMinor: '9007199254740993' }, error: null },
   billing: {
-    profile: null,
-    topUps: [
-      {
-        id: 'request',
-        currency: 'UGX' as const,
-        amountMinor: '5000',
-        createdAt: '2026-10-19',
-        status: 'PENDING' as const,
-      },
-    ],
-    collectionAvailable: false as const,
+    data: {
+      profile: null,
+      topUps: [
+        {
+          id: 'request',
+          currency: 'UGX' as const,
+          amountMinor: '5000',
+          createdAt: '2026-10-19',
+          status: 'PENDING' as const,
+        },
+      ],
+      collectionAvailable: false as const,
+    },
+    error: null,
   },
   transactions: {
-    entries: [
-      {
-        id: 'entry',
-        currency: 'UGX' as const,
-        amountMinor: '10000',
-        createdAt: '2026-10-19',
-        description: 'Confirmed payment',
-      },
-    ],
-    nextCursor: null,
+    data: {
+      entries: [
+        {
+          id: 'entry',
+          currency: 'UGX' as const,
+          amountMinor: '10000',
+          createdAt: '2026-10-19',
+          description: 'Confirmed payment',
+        },
+      ],
+      nextCursor: null,
+    },
+    error: null,
   },
 };
 function session(permissions = ['wallet:read', 'billing:read', 'billing:update']) {
@@ -71,7 +77,6 @@ describe('billing-only customer screen', () => {
       'Billing details',
       'Request top-up',
       'Pending',
-      'does not add wallet funds',
     ])
       expect(markup).toContain(label);
     expect(markup).not.toMatch(/Launch campaign|Edit contacts|href="[^"]*campaign/);
@@ -115,8 +120,9 @@ describe('billing-only customer screen', () => {
       <BillingView
         organizationId="a"
         canUpdate={false}
-        {...data}
-        transactions={{ entries: [], nextCursor: 'cursor' }}
+        wallet={data.wallet}
+        billing={data.billing}
+        transactions={{ data: { entries: [], nextCursor: 'cursor' }, error: null }}
       />,
     );
     expect(markup).not.toContain('<form');

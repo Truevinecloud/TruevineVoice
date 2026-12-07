@@ -72,7 +72,7 @@ export default async function DashboardPage({
     canReadMembers ? fetchMembers(organizationId) : Promise.resolve(null),
     canReadInvitations ? fetchInvitations(organizationId) : Promise.resolve(null),
     canReadCampaigns ? fetchCampaigns(organizationId) : Promise.resolve(null),
-    canReadBilling ? fetchBilling(organizationId).catch(() => null) : Promise.resolve(null),
+    canReadBilling ? fetchBilling(organizationId) : Promise.resolve(null),
   ]);
 
   const outstanding = invitations?.filter((invitation) => invitation.outstanding) ?? null;
@@ -92,7 +92,7 @@ export default async function DashboardPage({
         {canReadBilling && (
           <div>
             <dt>Confirmed wallet balance</dt>
-            <dd>{billing ? formatUgx(billing.wallet.amountMinor) : 'Unavailable'}</dd>
+            <dd>{billing?.wallet.data ? formatUgx(billing.wallet.data.amountMinor) : 'Unavailable'}</dd>
           </div>
         )}
         {canReadCampaigns && (
@@ -199,9 +199,9 @@ export default async function DashboardPage({
 
       {canReadBilling && (
         <SectionCard title="Billing" description="Confirmed wallet balance from ledger records.">
-          {billing ? (
+          {billing?.wallet.data ? (
             <p className="field-hint">
-              Confirmed balance: <strong>{formatUgx(billing.wallet.amountMinor)}</strong>. Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
+              Confirmed balance: <strong>{formatUgx(billing.wallet.data.amountMinor)}</strong>. Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
             </p>
           ) : (
             <p className="notice notice-error" role="alert">Billing information could not be loaded.</p>

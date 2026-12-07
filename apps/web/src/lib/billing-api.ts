@@ -13,12 +13,37 @@ async function read<T>(path: string): Promise<T> {
   if (!response.ok) throw new Error('Billing information could not be loaded.');
   return response.json() as Promise<T>;
 }
-export async function fetchBilling(organizationId: string, cursor?: string) {
+
+interface SectionResult<T> {
+  readonly data: T | null;
+  readonly error: string | null;
+}
+
+interface BillingResult {
+  readonly wallet: SectionResult<Wallet>;
+  readonly billing: SectionResult<Billing>;
+  readonly transactions: SectionResult<Transactions>;
+}
+
+async function readSection<T>(path: string): Promise<SectionResult<T>> {
+  try {
+    const data = await read<T>(path);
+    return { data, error: null };
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    return { data: null, error: message };
+  }
+}
+
+export async function fetchBilling(
+  organizationId: string,
+  cursor?: string,
+): Promise<BillingResult> {
   const root = `/organizations/${encodeURIComponent(organizationId)}`;
   const [wallet, billing, transactions] = await Promise.all([
-    read<Wallet>(`${root}/wallet`),
-    read<Billing>(`${root}/billing`),
-    read<Transactions>(
+    readSection<Wallet>(`${root}/wallet`),
+    readSection<Billing>(`${root}/billing`),
+    readSection<Transactions>(
       `${root}/wallet/transactions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
     ),
   ]);

@@ -10,6 +10,11 @@ import { StatusBadge } from '../AppUI';
 import type { CampaignAudioAsset, CampaignGroup } from './campaign-builder';
 import { CampaignAnalytics } from './campaign-analytics';
 
+function isPastScheduledAt(scheduledAt: string | null | undefined): boolean {
+  if (!scheduledAt) return false;
+  return new Date(scheduledAt) < new Date();
+}
+
 type Pricing =
   | { readonly status: 'unavailable' }
   | {
@@ -34,6 +39,29 @@ type ActivationView = {
   readonly currency: string;
   readonly replayed: boolean;
 };
+
+function issueNextStep(issue: { readonly code: string; readonly message: string }): string {
+  switch (issue.code) {
+    case 'audio_required':
+      return 'Select a message audio asset in the builder.';
+    case 'audio_unavailable':
+      return 'Choose a different audio asset; the current one is no longer available.';
+    case 'audience_required':
+      return 'Select between 1 and 20 contact groups as the audience.';
+    case 'no_eligible_contacts':
+      return 'Record consent for contacts in the selected groups, or choose different groups.';
+    case 'pricing_unavailable':
+      return 'An approved voice tariff, wallet balance, and spending cap are required.';
+    case 'spending_cap_exceeded':
+      return 'Reduce the audience size or ask your billing admin to raise the spending cap.';
+    case 'insufficient_funds':
+      return 'Top up the organization wallet to cover the campaign cost.';
+    case 'campaign_not_draft':
+      return 'Only a draft campaign can be activated.';
+    default:
+      return issue.message;
+  }
+}
 
 function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined }) {
   if (pricing?.status !== 'estimated') {
@@ -66,7 +94,11 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
         <dt>Spending cap</dt>
         <dd>{format(pricing.spendingCapMinor)}</dd>
       </dl>
-      {pricing.exceedsSpendingCap && <p>The estimated cost exceeds the spending cap.</p>}
+      <p className="pricing-scope">
+        Quote in {pricing.currency} for this campaign's eligible recipients.{' '}
+        {pricing.exceedsSpendingCap ? 'Exceeds spending cap.' : 'Within spending cap.'}
+      </p>
+      {pricing.exceedsSpendingCap && <p className="notice form-error" role="alert">The estimated cost exceeds the spending cap.</p>}
       <p>Pricing version {pricing.version} • Valid until {formatDateTime(pricing.expiresAt)}</p>
     </section>
   );
@@ -262,8 +294,18 @@ export function CampaignDetail({
           <dd>{audience.length > 0 ? audience.join(', ') : 'No contact groups selected'}</dd>
         </div>
         <div>
-          <dt>Scheduled</dt>
-          <dd>{formatDateTime(campaign.scheduledAt)}</dd>
+          <dt>
+            {draft ? 'Proposed schedule' : 'Scheduled'}
+          </dt>
+          <dd>
+            {campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
+              ? `${formatDateTime(campaign.scheduledAt)}${
+                  draft && isPastScheduledAt(campaign.scheduledAt)
+                    ? '  ·  past date — update before activating'
+                    : ''
+                }`
+              : 'Not scheduled'}
+          </dd>
         </div>
         <div>
           <dt>Retry policy</dt>
@@ -323,7 +365,9 @@ export function CampaignDetail({
               {preflight.issues.length > 0 && (
                 <ul>
                   {preflight.issues.map((issue) => (
-                    <li key={issue.code}>{issue.message}</li>
+                    <li key={issue.code}>
+                      {issue.message} <span className="field-hint">({issueNextStep(issue)})</span>
+                    </li>
                   ))}
                 </ul>
               )}
