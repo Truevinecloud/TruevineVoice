@@ -72,6 +72,7 @@ export class DispatchGuard {
     if (state.emergency_stopped) return { ok: false, reason: 'campaign_emergency_stopped' };
     if (state.dispatch_state === 'CANCELLED') return { ok: false, reason: 'campaign_cancelled' };
     if (state.dispatch_state === 'PAUSED') return { ok: false, reason: 'campaign_paused' };
+    if (state.dispatch_state === 'SCHEDULED') return { ok: false, reason: 'campaign_not_active' };
     if (state.status !== 'ACTIVE') return { ok: false, reason: 'campaign_not_active' };
     if (state.organization_suspended) return { ok: false, reason: 'organization_suspended' };
 

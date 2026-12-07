@@ -87,6 +87,8 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
 
     // Real BullMQ worker consumes the actual job and runs real processor.
     const adapter = new FakeVoiceAdapter();
+    // Avoid providerCallId collisions with other e2e steps sharing the disposable DB.
+    (adapter as unknown as { sequence: number }).sequence = 1000;
     const dispatchGuard = new DispatchGuard(new SyntheticDispatchCostPolicy(RESERVE_MINOR));
     const claim = new CampaignExecutionClaimService(db as never);
     const reconciliation = new CallInitiationReconciliationService(db as never);

@@ -56,6 +56,8 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     });
 
     const adapter = new FakeVoiceAdapter();
+    // Avoid providerCallId collisions with other e2e steps sharing the disposable DB.
+    (adapter as unknown as { sequence: number }).sequence = 2000;
     const dispatchGuard = new DispatchGuard(new SyntheticDispatchCostPolicy(150n));
     const claim = new CampaignExecutionClaimService(db as never);
     const reconciliation = new CallInitiationReconciliationService(db as never);
