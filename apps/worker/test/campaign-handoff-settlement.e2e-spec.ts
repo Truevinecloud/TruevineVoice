@@ -75,7 +75,10 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     });
     await worker.close();
 
-    expect(processed).toMatchObject({ status: 'completed' });
+    expect(processed).toMatchObject({ status: 'processed' });
+    const outcomes = (processed as { outcomes?: Array<{ result: { status: string } }> }).outcomes ?? [];
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]?.result.status).toBe('initiated');
 
     const bindings = await db.$queryRaw<Array<{ session_id: string; attempt_id: string }>>`
       SELECT session_id, attempt_id::text as attempt_id FROM voice_callback_bindings
