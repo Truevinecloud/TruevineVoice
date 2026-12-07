@@ -13,11 +13,13 @@ import { Queue } from 'bullmq';
 import type { PrismaClient } from '@truevine/database';
 
 import { campaignNotFound, invalidCampaign } from '@truevine/auth';
+import { authorizeTenantWrite } from '../auth/tenant-write.js';
 import { AudioService } from '../audio/audio.service.js';
 import { ContactsService } from '../contacts/contacts.service.js';
 
 import { DATABASE_CLIENT, PRICING_RESOLVER } from '../tokens.js';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
+import { VoiceTariffService } from '../pricing/voice-tariff.service.js';
 
 import {
   CAMPAIGN_ACTIVATION_STORE,
@@ -46,6 +48,7 @@ export class CampaignActivationService {
     @Inject(ContactsService) private readonly contacts: ContactsService,
     @Inject(AudioService) private readonly audio: AudioService,
     @Inject(PRICING_RESOLVER) private readonly pricing: PricingResolver,
+    @Inject(VoiceTariffService) private readonly tariffs: VoiceTariffService,
     @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
   ) {}
 
@@ -61,6 +64,8 @@ export class CampaignActivationService {
   ): Promise<ActivationResult> {
     const now = new Date();
     const status = input.status;
+
+    await authorizeTenantWrite(this.prisma, organizationId, actorUserId, 'campaign:launch');
 
     // Fetch the campaign and validate it is a clean draft.
     const campaign = await this.findDraftCampaign(organizationId, campaignId);
@@ -106,6 +111,15 @@ export class CampaignActivationService {
     const scheduledAt = this.validateScheduledAt(input.scheduledAt, now, status === 'SCHEDULED');
 
     // Pricing and spending cap come from the server; client input is never trusted.
+    const approvedTariff = await this.tariffs.findApprovedTariff(organizationId, now);
+    if (!approvedTariff) {
+      throw new ConflictException({
+        error: {
+          code: 'pricing_unavailable',
+          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
+        },
+      });
+    }
     const rated = await this.pricing.resolve(organizationId, recipients.length);
     if (!rated || rated.status !== 'estimated') {
       throw new ConflictException({
@@ -160,6 +174,13 @@ export class CampaignActivationService {
       dispatchEpoch,
       perAttemptMinor,
       policyVersion: rated.version,
+      tariffId: approvedTariff.id,
+      tariffCurrency: approvedTariff.currency,
+      tariffRatePerSecondMinor: approvedTariff.ratePerSecondMinor,
+      tariffFixedChargeMinor: approvedTariff.customerChargeMinor,
+      billingIncrementSeconds: 1,
+      roundingMode: 'CEIL',
+      tariffProvider: approvedTariff.provider ?? 'africas-talking',
       actorUserId,
       recipients: recipients.map((recipient) => ({
         contactId: recipient.id,

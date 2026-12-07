@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { CALLBACK_SOURCES, parseCallbackSource } from './callback-sources.js';
 import type { CallSql } from './call-event-persistence.js';
@@ -7,7 +7,8 @@ export type UsageSettlementOutcome =
   | 'SETTLED'
   | 'UNBILLABLE'
   | 'NO_QUOTE'
-  | 'INSUFFICIENT_FUNDS';
+  | 'INSUFFICIENT_FUNDS'
+  | 'RECONCILIATION_PENDING';
 
 export type UsageReversalOutcome = 'REVERSED' | 'ALREADY_REVERSED' | 'NOT_FOUND';
 
@@ -19,6 +20,8 @@ export interface UsageSettlementInput {
   readonly eventKey: string;
   readonly state: string;
   readonly occurredAt: Date;
+  /** Provider-reported billable duration in whole seconds, when supplied. */
+  readonly providerDurationSeconds?: number | null;
 }
 
 export interface UsageQuoteInput {
@@ -74,11 +77,35 @@ interface ReversalEventRow {
   readonly customer_charge_minor: string;
 }
 
+interface PricingSnapshotRow {
+  readonly policy_version: string;
+  readonly per_attempt_minor: string;
+  readonly tariff_id: string | null;
+  readonly tariff_currency: string | null;
+  readonly tariff_rate_per_second_minor: string | null;
+  readonly tariff_fixed_charge_minor: string | null;
+  readonly billing_increment_seconds: number | null;
+  readonly rounding_mode: string | null;
+  readonly tariff_provider: string | null;
+  readonly legacy_blocked: boolean;
+}
+
+interface ReconciliationRow {
+  readonly organization_id: string;
+  readonly attempt_id: string;
+  readonly source: string;
+  readonly session_id: string;
+  readonly receipt_event_key: string;
+  readonly requested_state: string;
+  readonly provider_duration_seconds: number | null;
+}
+
 const MAX_BIGINT = 9223372036854775807n;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SESSION = /^[A-Za-z0-9_-]{1,160}$/;
 const EVENT_KEY = /^[a-f0-9]{64}$/;
 const PRICING_VERSION = /^[A-Za-z0-9._:-]{1,64}$/;
+const MAX_RECONCILIATION_ATTEMPTS = 8;
 
 function invalid(): never {
   throw new Error('usage_settlement_invalid_request');
@@ -119,12 +146,12 @@ function billableSource(value: string, env: NodeJS.ProcessEnv = process.env): st
 
 function minor(value: string | bigint | null | undefined, allowZero: boolean): bigint {
   if (typeof value === 'bigint') {
-    if (value > MAX_BIGINT || (!allowZero && value <= 0n)) invalid();
+    if (value > MAX_BIGINT || (!allowZero && value <= 0n) || (allowZero && value < 0n)) invalid();
     return value;
   }
   if (typeof value !== 'string' || !/^(0|[1-9][0-9]{0,18})$/.test(value)) invalid();
   const parsed = BigInt(value);
-  if (parsed > MAX_BIGINT || (!allowZero && parsed <= 0n)) invalid();
+  if (parsed > MAX_BIGINT || (!allowZero && parsed <= 0n) || (allowZero && parsed < 0n)) invalid();
   return parsed;
 }
 
@@ -164,6 +191,12 @@ function reason(value: string): string {
   return value.trim();
 }
 
+function providerDurationSeconds(value: number | null | undefined): number | null {
+  if (value === undefined || value === null) return null;
+  if (!Number.isInteger(value) || value < 0 || value > 86_400) return null;
+  return value;
+}
+
 async function lock(tx: CallSql, reference: string): Promise<void> {
   await tx.$queryRaw`SELECT 1::int FROM (SELECT pg_advisory_xact_lock(hashtext(${reference})) AS lock) AS advisory_lock`;
 }
@@ -200,6 +233,18 @@ async function releaseDispatchReservation(
     WHERE organization_id = ${organizationId}::uuid
       AND attempt_id = ${attemptId}::uuid
       AND state = 'HELD'`;
+}
+
+async function markReconciliationSettled(
+  tx: CallSql,
+  organizationId: string,
+  eventKeyValue: string,
+): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE voice_settlement_reconciliations
+    SET status = 'SETTLED', resolved_at = now(), updated_at = now(), last_error = NULL
+    WHERE organization_id = ${organizationId}::uuid
+      AND receipt_event_key = ${eventKeyValue}`;
 }
 
 /**
@@ -252,10 +297,52 @@ export class UsageSettlement {
     return id;
   }
 
+  private async upsertReconciliation(
+    tx: CallSql,
+    input: {
+      readonly organizationId: string;
+      readonly attemptId: string;
+      readonly source: string;
+      readonly sessionId: string;
+      readonly eventKey: string;
+      readonly state: string;
+      readonly reasonCode: string;
+      readonly providerDurationSeconds: number | null;
+    },
+  ): Promise<void> {
+    const id = randomUUID();
+    await tx.$executeRaw`
+      INSERT INTO voice_settlement_reconciliations (
+        organization_id, id, attempt_id, source, session_id, receipt_event_key,
+        requested_state, reason_code, status, attempts, next_run_at, last_error,
+        provider_duration_seconds, created_at, updated_at
+      )
+      VALUES (
+        ${input.organizationId}::uuid, ${id}::uuid, ${input.attemptId}::uuid,
+        ${input.source}, ${input.sessionId}, ${input.eventKey},
+        ${input.state}::"CallAttemptState", ${input.reasonCode}, 'PENDING', 0, now(), NULL,
+        ${input.providerDurationSeconds}, now(), now()
+      )
+      ON CONFLICT (organization_id, receipt_event_key) DO UPDATE
+      SET reason_code = EXCLUDED.reason_code,
+          provider_duration_seconds = COALESCE(EXCLUDED.provider_duration_seconds, voice_settlement_reconciliations.provider_duration_seconds),
+          updated_at = now(),
+          status = CASE
+            WHEN voice_settlement_reconciliations.status = 'SETTLED' THEN 'SETTLED'
+            WHEN voice_settlement_reconciliations.status = 'EXHAUSTED' THEN 'EXHAUSTED'
+            ELSE 'PENDING'
+          END,
+          next_run_at = CASE
+            WHEN voice_settlement_reconciliations.status IN ('SETTLED', 'EXHAUSTED')
+              THEN voice_settlement_reconciliations.next_run_at
+            ELSE now()
+          END`;
+  }
+
   /**
-   * Creates a trusted usage quote from the approved tariff pricing snapshot and
-   * verified call duration. Returns null when pricing or duration evidence is
-   * missing/invalid so the caller fails closed.
+   * Creates a trusted usage quote from the immutable execution pricing snapshot
+   * and verified provider-reported duration. Returns null when pricing or
+   * duration evidence is missing/invalid so the caller fails closed.
    */
   private async autoQuote(
     tx: CallSql,
@@ -264,79 +351,72 @@ export class UsageSettlement {
       readonly attemptId: string;
       readonly source: string;
       readonly sessionId: string;
-      readonly occurredAt: Date;
+      readonly providerDurationSeconds: number | null;
     },
-  ): Promise<UsageQuoteRow | null> {
-    const pricingRows = await tx.$queryRaw<Array<{
-      policy_version: string;
-      per_attempt_minor: string;
-      rate_per_second_minor: string;
-      customer_charge_minor: string;
-      currency: string;
-      tariff_status: string;
-      legacy_blocked: boolean;
-    }>>`
+  ): Promise<UsageQuoteRow | 'RECONCILIATION_PENDING' | null> {
+    const pricingRows = await tx.$queryRaw<PricingSnapshotRow[]>`
       SELECT ce.policy_version,
              ce.per_attempt_minor::text AS per_attempt_minor,
-             t.rate_per_second_minor::text AS rate_per_second_minor,
-             t.customer_charge_minor::text AS customer_charge_minor,
-             t.currency,
-             t.status::text AS tariff_status,
+             ce.tariff_id::text AS tariff_id,
+             ce.tariff_currency,
+             ce.tariff_rate_per_second_minor::text AS tariff_rate_per_second_minor,
+             ce.tariff_fixed_charge_minor::text AS tariff_fixed_charge_minor,
+             ce.billing_increment_seconds,
+             ce.rounding_mode,
+             ce.tariff_provider,
              (ce.policy_version = 'legacy-backfill'
                OR ce.actor_user_id = '00000000-0000-0000-0000-000000000000'::uuid) AS legacy_blocked
       FROM call_attempts ca
       JOIN campaign_executions ce
         ON ce.organization_id = ca.organization_id AND ce.id = ca.execution_id
-      JOIN voice_tariffs t
-        ON t.organization_id = ce.organization_id AND t.id::text = ce.policy_version
       WHERE ca.organization_id = ${input.organizationId}::uuid
         AND ca.id = ${input.attemptId}::uuid`;
 
     const pricing = pricingRows[0];
     if (!pricing) return null;
     if (pricing.legacy_blocked) return null;
-    // Do not gate on tariff status here. The execution's approved pricing snapshot
-    // (policyVersion + perAttemptMinor) is the authorization proof captured at
-    // activation; a later status change must not retroactively block settlement.
-    if (pricing.currency !== 'UGX') return null;
     if (!PRICING_VERSION.test(pricing.policy_version)) return null;
+
+    // Immutable snapshot is required. Historical rows without snapshot fail closed.
+    if (
+      !pricing.tariff_id ||
+      !UUID.test(pricing.tariff_id) ||
+      pricing.tariff_currency !== 'UGX' ||
+      pricing.tariff_rate_per_second_minor === null ||
+      pricing.tariff_fixed_charge_minor === null ||
+      pricing.billing_increment_seconds !== 1 ||
+      pricing.rounding_mode !== 'CEIL' ||
+      typeof pricing.tariff_provider !== 'string' ||
+      pricing.tariff_provider.length === 0
+    ) {
+      return 'RECONCILIATION_PENDING';
+    }
 
     let rate: bigint;
     let fixed: bigint;
     let ceiling: bigint;
     try {
-      rate = BigInt(pricing.rate_per_second_minor);
-      fixed = BigInt(pricing.customer_charge_minor);
+      rate = BigInt(pricing.tariff_rate_per_second_minor);
+      fixed = BigInt(pricing.tariff_fixed_charge_minor);
       ceiling = BigInt(pricing.per_attempt_minor);
     } catch {
-      return null;
+      return 'RECONCILIATION_PENDING';
     }
-    if (rate <= 0n || rate > MAX_BIGINT) return null;
-    if (fixed < 0n || fixed > MAX_BIGINT) return null;
-    if (ceiling <= 0n || ceiling > MAX_BIGINT) return null;
+    if (rate <= 0n || rate > MAX_BIGINT) return 'RECONCILIATION_PENDING';
+    if (fixed < 0n || fixed > MAX_BIGINT) return 'RECONCILIATION_PENDING';
+    if (ceiling <= 0n || ceiling > MAX_BIGINT) return 'RECONCILIATION_PENDING';
 
-    // Verified billable duration: ANSWERED -> COMPLETED from recorded call events.
-    const answeredRows = await tx.$queryRaw<Array<{ occurred_at: Date }>>`
-      SELECT occurred_at
-      FROM call_events
-      WHERE organization_id = ${input.organizationId}::uuid
-        AND attempt_id = ${input.attemptId}::uuid
-        AND requested_state = 'ANSWERED'::"CallAttemptState"
-        AND disposition IN ('APPLIED', 'DUPLICATE')
-      ORDER BY occurred_at ASC
-      LIMIT 1`;
-    const answeredAt = answeredRows[0]?.occurred_at;
-    if (!(answeredAt instanceof Date) || !Number.isFinite(answeredAt.getTime())) return null;
-
-    const durationMs = input.occurredAt.getTime() - answeredAt.getTime();
-    if (!Number.isFinite(durationMs) || durationMs < 0) return null;
-    const seconds = Math.max(1, Math.ceil(durationMs / 1000));
-    if (!Number.isSafeInteger(seconds) || seconds > 2_147_483_647) return null;
+    const duration = providerDurationSeconds(input.providerDurationSeconds);
+    if (duration === null || duration <= 0) return 'RECONCILIATION_PENDING';
+    const seconds = Math.ceil(duration / pricing.billing_increment_seconds);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 2_147_483_647) {
+      return 'RECONCILIATION_PENDING';
+    }
 
     const charge = fixed + rate * BigInt(seconds);
-    if (charge <= 0n || charge > MAX_BIGINT) return null;
+    if (charge <= 0n || charge > MAX_BIGINT) return 'RECONCILIATION_PENDING';
     // The dispatch reservation is the financial ceiling; never exceed it.
-    if (charge > ceiling) return null;
+    if (charge > ceiling) return 'RECONCILIATION_PENDING';
 
     const quoteId = randomUUID();
     const inserted = await tx.$executeRaw`
@@ -346,7 +426,7 @@ export class UsageSettlement {
         provider_cost_minor, provider_cost_currency, pricing_version
       )
       SELECT ${input.organizationId}::uuid, ${quoteId}::uuid, ${input.source}, ${input.sessionId}, ${input.attemptId}::uuid,
-        ${seconds}, ${rate.toString()}::bigint, ${charge.toString()}::bigint, 'UGX',
+        ${seconds}, ${rate.toString()}::bigint, ${charge.toString()}::bigint, ${pricing.tariff_currency},
         NULL::bigint, NULL, ${pricing.policy_version}
       WHERE EXISTS (
         SELECT 1 FROM voice_callback_bindings
@@ -376,7 +456,6 @@ export class UsageSettlement {
       pricing_version: pricing.policy_version,
     };
   }
-
   async settle(tx: CallSql, input: UsageSettlementInput): Promise<UsageSettlementOutcome> {
     const organizationId = uuid(input.organizationId);
     const attemptId = uuid(input.attemptId);
@@ -384,6 +463,7 @@ export class UsageSettlement {
     const session = sessionId(input.sessionId);
     const key = eventKey(input.eventKey);
     const at = occurredAt(input.occurredAt);
+    const duration = providerDurationSeconds(input.providerDurationSeconds);
 
     // Callback states without completed connected usage are deliberately unbillable.
     // Terminal non-billable states release the pre-paid reservation so funds are
@@ -393,6 +473,7 @@ export class UsageSettlement {
       const terminalNonBillable = new Set(['FAILED', 'BUSY', 'NO_ANSWER', 'CANCELLED', 'TIMEOUT']);
       if (terminalNonBillable.has(input.state)) {
         await releaseDispatchReservation(tx, organizationId, attemptId);
+        await markReconciliationSettled(tx, organizationId, key);
       }
       return 'UNBILLABLE';
     }
@@ -409,6 +490,7 @@ export class UsageSettlement {
       WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
     if (existing.length) {
       assertSameUsage(existing[0]!, organizationId, attemptId, namespace, session);
+      await markReconciliationSettled(tx, organizationId, key);
       return 'SETTLED';
     }
 
@@ -426,8 +508,21 @@ export class UsageSettlement {
         attemptId,
         source: namespace,
         sessionId: session,
-        occurredAt: at,
+        providerDurationSeconds: duration,
       });
+      if (created === 'RECONCILIATION_PENDING') {
+        await this.upsertReconciliation(tx, {
+          organizationId,
+          attemptId,
+          source: namespace,
+          sessionId: session,
+          eventKey: key,
+          state: String(input.state),
+          reasonCode: duration === null || duration <= 0 ? 'missing_or_invalid_duration' : 'missing_or_invalid_pricing_snapshot',
+          providerDurationSeconds: duration,
+        });
+        return 'RECONCILIATION_PENDING';
+      }
       if (!created) return 'NO_QUOTE';
       quote = created;
     }
@@ -487,7 +582,124 @@ export class UsageSettlement {
     // Releases the W6-01 pre-paid-work hold in the same transaction as the
     // financial event. Duplicate callbacks return above and cannot re-release.
     await settleDispatchReservation(tx, organizationId, attemptId);
+    await markReconciliationSettled(tx, organizationId, key);
     return 'SETTLED';
+  }
+
+  /** Lists pending reconciliation rows due for an automated retry. */
+  async dueReconciliations(tx: CallSql, limit = 100): Promise<ReconciliationRow[]> {
+    return tx.$queryRaw<ReconciliationRow[]>`
+      SELECT organization_id::text, attempt_id::text, source, session_id, receipt_event_key,
+             requested_state::text, provider_duration_seconds
+      FROM voice_settlement_reconciliations
+      WHERE status IN ('PENDING', 'RETRYING') AND next_run_at <= now()
+      ORDER BY next_run_at, id
+      LIMIT ${limit}`;
+  }
+
+  /** Retries one reconciliation row idempotently. */
+  async reconcile(tx: CallSql, input: ReconciliationRow): Promise<UsageSettlementOutcome | 'EXHAUSTED'> {
+    const organizationId = uuid(input.organization_id);
+    const attemptId = uuid(input.attempt_id);
+    const namespace = source(input.source);
+    const session = sessionId(input.session_id);
+    const key = eventKey(input.receipt_event_key);
+    const reference = `voice-usage-reconcile:${organizationId}:${key}`;
+    await lock(tx, reference);
+
+    const [current] = await tx.$queryRaw<Array<{ status: string; attempts: number }>>`
+      SELECT status, attempts FROM voice_settlement_reconciliations
+      WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}
+      FOR UPDATE`;
+    if (!current || current.status === 'SETTLED') return 'SETTLED';
+    if (current.status === 'EXHAUSTED') return 'EXHAUSTED';
+
+    // If a usage event already exists, mark settled.
+    const [existing] = await tx.$queryRaw<ExistingUsageEvent[]>`
+      SELECT organization_id::text, attempt_id::text, source, session_id
+      FROM voice_usage_events
+      WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+    if (existing) {
+      assertSameUsage(existing, organizationId, attemptId, namespace, session);
+      await markReconciliationSettled(tx, organizationId, key);
+      return 'SETTLED';
+    }
+
+    const outcome = await this.settle(tx, {
+      organizationId,
+      attemptId,
+      source: namespace,
+      sessionId: session,
+      eventKey: key,
+      state: input.requested_state,
+      occurredAt: new Date(),
+      providerDurationSeconds: input.provider_duration_seconds,
+    });
+
+    if (outcome === 'SETTLED' || outcome === 'UNBILLABLE') {
+      await markReconciliationSettled(tx, organizationId, key);
+      return outcome;
+    }
+
+    const attempts = (current.attempts ?? 0) + 1;
+    if (attempts >= MAX_RECONCILIATION_ATTEMPTS) {
+      await tx.$executeRaw`
+        UPDATE voice_settlement_reconciliations
+        SET status = 'EXHAUSTED', attempts = ${attempts}, updated_at = now(),
+            last_error = ${outcome}, next_run_at = now()
+        WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+      return 'EXHAUSTED';
+    }
+
+    await tx.$executeRaw`
+      UPDATE voice_settlement_reconciliations
+      SET status = 'RETRYING', attempts = ${attempts}, updated_at = now(),
+          last_error = ${outcome},
+          next_run_at = now() + make_interval(secs => ${5 * Math.pow(2, Math.min(attempts, 6))})
+      WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+    return outcome;
+  }
+
+  /**
+   * Seeds reconciliation rows for already-processed COMPLETED callback receipts
+   * that have no usage event and no reconciliation row. This supports recovery of
+   * receipts processed before reconciliation existed.
+   */
+  async seedReconciliationsFromReceipts(tx: CallSql, limit = 100): Promise<number> {
+    const rows = await tx.$queryRaw<Array<{
+      organization_id: string; attempt_id: string; source: string; session_id: string;
+      event_key: string; requested_state: string; provider_duration_seconds: number | null;
+    }>>`
+      SELECT b.organization_id::text, b.attempt_id::text, r.source, r.session_id, r.event_key,
+             r.requested_state::text, r.provider_duration_seconds
+      FROM voice_callback_receipts r
+      JOIN voice_callback_bindings b
+        ON b.source = r.source AND b.session_id = r.session_id
+      LEFT JOIN voice_usage_events e
+        ON e.organization_id = b.organization_id AND e.receipt_event_key = r.event_key
+      LEFT JOIN voice_settlement_reconciliations sr
+        ON sr.organization_id = b.organization_id AND sr.receipt_event_key = r.event_key
+      WHERE r.status = 'completed'
+        AND r.requested_state = 'COMPLETED'::"CallAttemptState"
+        AND e.id IS NULL
+        AND sr.id IS NULL
+      ORDER BY r.received_at ASC
+      LIMIT ${limit}`;
+    let count = 0;
+    for (const row of rows) {
+      await this.upsertReconciliation(tx, {
+        organizationId: uuid(row.organization_id),
+        attemptId: uuid(row.attempt_id),
+        source: source(row.source),
+        sessionId: sessionId(row.session_id),
+        eventKey: eventKey(row.event_key),
+        state: row.requested_state,
+        reasonCode: row.provider_duration_seconds == null ? 'missing_or_invalid_duration' : 'missing_or_invalid_pricing_snapshot',
+        providerDurationSeconds: providerDurationSeconds(row.provider_duration_seconds),
+      });
+      count++;
+    }
+    return count;
   }
 
   /** Compensating ledger entry plus immutable reversal evidence. */

@@ -9,6 +9,7 @@ export const CALLBACK_JOB_RUNNER = Symbol('CALLBACK_JOB_RUNNER');
 export interface CallbackReceiptSource {
   due(): Promise<string[]>;
   process(receiptId: string): Promise<void>;
+  processReconciliations?(): Promise<number>;
 }
 
 /** The only BullMQ operations the worker lifecycle needs. */

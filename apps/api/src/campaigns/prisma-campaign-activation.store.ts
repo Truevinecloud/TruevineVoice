@@ -28,6 +28,13 @@ type CampaignExecutionRow = {
   dispatchEpoch: number;
   perAttemptMinor: bigint;
   policyVersion: string;
+  tariffId: string | null;
+  tariffCurrency: string | null;
+  tariffRatePerSecondMinor: bigint | null;
+  tariffFixedChargeMinor: bigint | null;
+  billingIncrementSeconds: number | null;
+  roundingMode: string | null;
+  tariffProvider: string | null;
   actorUserId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -43,11 +50,39 @@ function toRecord(row: CampaignExecutionRow): CampaignActivationAttempt {
     dispatchEpoch: row.dispatchEpoch,
     perAttemptMinor: row.perAttemptMinor,
     policyVersion: row.policyVersion,
+    tariffId: row.tariffId ?? null,
+    tariffCurrency: row.tariffCurrency ?? null,
+    tariffRatePerSecondMinor: row.tariffRatePerSecondMinor ?? null,
+    tariffFixedChargeMinor: row.tariffFixedChargeMinor ?? null,
+    billingIncrementSeconds: row.billingIncrementSeconds ?? null,
+    roundingMode: row.roundingMode ?? null,
+    tariffProvider: row.tariffProvider ?? null,
     actorUserId: row.actorUserId,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
 }
+
+const EXECUTION_SELECT = {
+  organizationId: true,
+  id: true,
+  campaignId: true,
+  status: true,
+  scheduledAt: true,
+  dispatchEpoch: true,
+  perAttemptMinor: true,
+  policyVersion: true,
+  tariffId: true,
+  tariffCurrency: true,
+  tariffRatePerSecondMinor: true,
+  tariffFixedChargeMinor: true,
+  billingIncrementSeconds: true,
+  roundingMode: true,
+  tariffProvider: true,
+  actorUserId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
 
 @Injectable()
 export class PrismaCampaignActivationStore implements CampaignActivationStore {
@@ -60,7 +95,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
           tx,
           attempt.organizationId,
           attempt.actorUserId,
-          'campaign:update',
+          'campaign:launch',
         );
         const row = await tx.campaignExecution.create({
           data: {
@@ -72,21 +107,16 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             dispatchEpoch: attempt.dispatchEpoch,
             perAttemptMinor: attempt.perAttemptMinor,
             policyVersion: attempt.policyVersion,
+            tariffId: attempt.tariffId,
+            tariffCurrency: attempt.tariffCurrency,
+            tariffRatePerSecondMinor: attempt.tariffRatePerSecondMinor,
+            tariffFixedChargeMinor: attempt.tariffFixedChargeMinor,
+            billingIncrementSeconds: attempt.billingIncrementSeconds,
+            roundingMode: attempt.roundingMode,
+            tariffProvider: attempt.tariffProvider,
             actorUserId: attempt.actorUserId,
           },
-          select: {
-            organizationId: true,
-            id: true,
-            campaignId: true,
-            status: true,
-            scheduledAt: true,
-            dispatchEpoch: true,
-            perAttemptMinor: true,
-            policyVersion: true,
-            actorUserId: true,
-            createdAt: true,
-            updatedAt: true,
-          },
+          select: EXECUTION_SELECT,
         });
         const scheduledForFuture =
           attempt.scheduledAt instanceof Date && attempt.scheduledAt.getTime() > Date.now();
@@ -124,6 +154,8 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             dispatchEpoch: attempt.dispatchEpoch,
             perAttemptMinor: attempt.perAttemptMinor.toString(),
             policyVersion: attempt.policyVersion,
+            tariffId: attempt.tariffId,
+            tariffCurrency: attempt.tariffCurrency,
           },
           after: {
             id: row.id,
@@ -133,6 +165,8 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             dispatchEpoch: attempt.dispatchEpoch,
             perAttemptMinor: attempt.perAttemptMinor.toString(),
             policyVersion: attempt.policyVersion,
+            tariffId: attempt.tariffId,
+            tariffCurrency: attempt.tariffCurrency,
           },
           reasonCode: 'campaign_activation_created',
           legacy: { organizationId: attempt.organizationId, campaignId: attempt.campaignId },
@@ -152,19 +186,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
   ): Promise<CampaignActivationAttempt | undefined> {
     const row = await this.prisma.campaignExecution.findUnique({
       where: { organizationId_campaignId: { organizationId, campaignId } },
-      select: {
-        organizationId: true,
-        id: true,
-        campaignId: true,
-        status: true,
-        scheduledAt: true,
-        dispatchEpoch: true,
-        perAttemptMinor: true,
-        policyVersion: true,
-        actorUserId: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: EXECUTION_SELECT,
     });
     return row ? toRecord(row) : undefined;
   }
@@ -185,9 +207,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
         if (Object.hasOwn(changes, 'status') && changes.status) data.status = changes.status;
         if (Object.hasOwn(changes, 'scheduledAt')) data.scheduledAt = changes.scheduledAt;
         if (Object.hasOwn(changes, 'dispatchEpoch')) data.dispatchEpoch = changes.dispatchEpoch;
-        if (Object.hasOwn(changes, 'perAttemptMinor')) data.perAttemptMinor = changes.perAttemptMinor;
-        if (Object.hasOwn(changes, 'policyVersion')) data.policyVersion = changes.policyVersion;
-        if (Object.hasOwn(changes, 'actorUserId')) data.actorUserId = changes.actorUserId;
+        // Immutable pricing/identity fields are intentionally not mutable.
 
         await tx.campaignExecution.update({
           where: { organizationId_campaignId: { organizationId, campaignId } },
@@ -196,19 +216,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
 
         const afterRow = await tx.campaignExecution.findUniqueOrThrow({
           where: { organizationId_campaignId: { organizationId, campaignId } },
-          select: {
-            organizationId: true,
-            id: true,
-            campaignId: true,
-            status: true,
-            scheduledAt: true,
-            dispatchEpoch: true,
-            perAttemptMinor: true,
-            policyVersion: true,
-            actorUserId: true,
-            createdAt: true,
-            updatedAt: true,
-          },
+          select: EXECUTION_SELECT,
         });
         return toRecord(afterRow);
       })

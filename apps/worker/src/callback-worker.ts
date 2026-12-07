@@ -44,6 +44,9 @@ export class CallbackWorker implements OnApplicationBootstrap, OnApplicationShut
         .then(async (ids) => {
           if (ids.length) await this.jobs!.enqueue(ids);
         })
+        .then(async () => {
+          await this.receipts!.processReconciliations?.();
+        })
         .catch(() => {
           this.logger.warn('voice_callback_job_failed');
         })

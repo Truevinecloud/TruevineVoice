@@ -659,8 +659,9 @@ model Organization {
   audioQuota            OrganizationAudioQuota?
   customRoles           CustomRole[]
   smsFallbacks          SmsFallbackOperation[]
-  voiceUsageQuotes      VoiceUsageQuote[]
-  voiceTariffs          VoiceTariff[]
+  voiceUsageQuotes             VoiceUsageQuote[]
+  voiceSettlementReconciliations VoiceSettlementReconciliation[]
+  voiceTariffs                 VoiceTariff[]
 
   @@map("organizations")
 }
@@ -1012,19 +1013,31 @@ model CampaignRecipient {
 
 /// MVP: one business execution per campaign; a different request key cannot create another.
 model CampaignExecution {
-  organizationId   String        @map("organization_id") @db.Uuid
-  id               String        @default(uuid()) @db.Uuid
-  campaignId       String        @map("campaign_id") @db.Uuid
-  status           String        @default("ENQUEUED") @map("status")
-  scheduledAt      DateTime?     @map("scheduled_at") @db.Timestamptz(3)
-  dispatchEpoch    Int           @default(0) @map("dispatch_epoch")
-  perAttemptMinor  BigInt        @default(0) @map("per_attempt_minor")
-  policyVersion    String        @map("policy_version")
-  actorUserId      String        @map("actor_user_id") @db.Uuid
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
-  campaign         Campaign      @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
-  attempts         CallAttempt[]
+  organizationId             String        @map("organization_id") @db.Uuid
+  id                         String        @default(uuid()) @db.Uuid
+  campaignId                 String        @map("campaign_id") @db.Uuid
+  status                     String        @default("ENQUEUED") @map("status")
+  scheduledAt                DateTime?     @map("scheduled_at") @db.Timestamptz(3)
+  dispatchEpoch              Int           @default(0) @map("dispatch_epoch")
+  /// Reservation ceiling in minor units, captured at authorization.
+  perAttemptMinor            BigInt        @default(0) @map("per_attempt_minor")
+  /// Immutable tariff identity / pricing policy version captured at authorization.
+  policyVersion              String        @map("policy_version")
+  /// Immutable pricing snapshot captured at authorization. Null only for
+  /// historical rows created before the snapshot was required; those rows must
+  /// fail closed for automatic settlement.
+  tariffId                   String?       @map("tariff_id") @db.Uuid
+  tariffCurrency             String?       @map("tariff_currency") @db.VarChar(3)
+  tariffRatePerSecondMinor   BigInt?       @map("tariff_rate_per_second_minor")
+  tariffFixedChargeMinor     BigInt?       @map("tariff_fixed_charge_minor")
+  billingIncrementSeconds    Int?          @map("billing_increment_seconds")
+  roundingMode               String?       @map("rounding_mode") @db.VarChar(16)
+  tariffProvider             String?       @map("tariff_provider") @db.VarChar(32)
+  actorUserId                String        @map("actor_user_id") @db.Uuid
+  createdAt                  DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  campaign                   Campaign      @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: Restrict)
+  attempts                   CallAttempt[]
 
   @@id([organizationId, id])
   @@unique([organizationId, campaignId])
@@ -1074,9 +1087,10 @@ model CallAttempt {
   operations          CallOperation[]
   events              CallEvent[]
   reconciliation      CallInitiationReconciliation?
-  dispatchReservation CampaignDispatchReservation?
-  smsFallbacks        SmsFallbackOperation[]
-  callbackBindings    VoiceCallbackBinding[]
+  dispatchReservation         CampaignDispatchReservation?
+  smsFallbacks                SmsFallbackOperation[]
+  callbackBindings            VoiceCallbackBinding[]
+  settlementReconciliations   VoiceSettlementReconciliation[]
 
   @@id([organizationId, id])
   @@unique([organizationId, executionId, recipientId, attemptNumber])
@@ -1364,22 +1378,58 @@ model VoiceCallbackBinding {
 
 /// Durable, immutable record of a processed provider callback receipt.
 model VoiceCallbackReceipt {
-  id             String           @id @db.Uuid
-  source         String           @db.VarChar(64)
-  sessionId      String           @map("session_id") @db.VarChar(160)
-  eventKey       String           @map("event_key") @db.VarChar(64)
-  requestedState CallAttemptState @map("requested_state")
-  occurredAt     DateTime         @map("occurred_at") @db.Timestamptz(3)
-  receivedAt     DateTime         @default(now()) @map("received_at") @db.Timestamptz(3)
-  nextRunAt      DateTime         @default(now()) @map("next_run_at") @db.Timestamptz(3)
-  attempts       Int              @default(0)
-  status         String           @default("pending") @db.VarChar(16)
-  outcome        String?          @db.VarChar(32)
+  id                      String           @id @db.Uuid
+  source                  String           @db.VarChar(64)
+  sessionId               String           @map("session_id") @db.VarChar(160)
+  eventKey                String           @map("event_key") @db.VarChar(64)
+  requestedState          CallAttemptState @map("requested_state")
+  occurredAt              DateTime         @map("occurred_at") @db.Timestamptz(3)
+  receivedAt              DateTime         @default(now()) @map("received_at") @db.Timestamptz(3)
+  /// Provider-reported billable duration evidence in whole seconds. Null when
+  /// the provider did not supply duration; settlement fails closed in that case.
+  providerDurationSeconds Int?             @map("provider_duration_seconds")
+  nextRunAt               DateTime         @default(now()) @map("next_run_at") @db.Timestamptz(3)
+  attempts                Int              @default(0)
+  status                  String           @default("pending") @db.VarChar(16)
+  outcome                 String?          @db.VarChar(32)
 
   @@unique([source, eventKey])
   @@index([source, sessionId, status], map: "voice_callback_receipts_binding_idx")
   @@index([status, nextRunAt, id], map: "voice_callback_receipts_due_idx")
   @@map("voice_callback_receipts")
+}
+
+/// Durable reconciliation record for a COMPLETED callback that could not be
+/// settled automatically (missing/invalid duration or pricing evidence). The
+/// reservation remains HELD until a verified settlement or an audited manual
+/// resolution. Rows are append-only in effect: resolution is recorded as state
+/// transitions, never by deleting financial evidence.
+model VoiceSettlementReconciliation {
+  organizationId          String           @map("organization_id") @db.Uuid
+  id                      String           @db.Uuid
+  attemptId               String           @map("attempt_id") @db.Uuid
+  source                  String           @db.VarChar(64)
+  sessionId               String           @map("session_id") @db.VarChar(160)
+  receiptEventKey         String           @map("receipt_event_key") @db.VarChar(64)
+  requestedState          CallAttemptState @map("requested_state")
+  reasonCode              String           @map("reason_code") @db.VarChar(64)
+  status                  String           @default("PENDING") @db.VarChar(16)
+  attempts                Int              @default(0)
+  nextRunAt               DateTime         @default(now()) @map("next_run_at") @db.Timestamptz(3)
+  lastError               String?          @map("last_error") @db.VarChar(200)
+  providerDurationSeconds Int?             @map("provider_duration_seconds")
+  createdAt               DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  resolvedAt              DateTime?        @map("resolved_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], map: "voice_settlement_reconciliations_organization_fkey")
+  attempt      CallAttempt  @relation(fields: [organizationId, attemptId], references: [organizationId, id], map: "voice_settlement_reconciliations_attempt_fkey")
+
+  @@id([organizationId, id])
+  @@unique([organizationId, receiptEventKey], map: "voice_settlement_reconciliations_event_key")
+  @@index([status, nextRunAt, id], map: "voice_settlement_reconciliations_due_idx")
+  @@index([organizationId, createdAt, id], map: "voice_settlement_reconciliations_org_created_idx")
+  @@map("voice_settlement_reconciliations")
 }
 
 /// Platform-owned provider status. Credentials are encrypted at rest and no
