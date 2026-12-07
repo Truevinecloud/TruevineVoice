@@ -8,6 +8,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  ExecutionSnapshotDispatchCostPolicy,
   FailClosedDispatchCostPolicy,
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
@@ -77,15 +78,22 @@ describe('fail-closed campaign execution configuration', () => {
     expect(loadDispatchCostPolicy('w601-test', isolatedTestEnv)).toBeInstanceOf(
       SyntheticDispatchCostPolicy,
     );
+  });
+
+  it('uses the approved execution pricing snapshot outside isolated fake mode and fails closed without it', () => {
+    const isolatedTestEnv = { NODE_ENV: 'test', AT_VOICE_PROVIDER: '' };
     expect(loadDispatchCostPolicy('disabled', isolatedTestEnv)).toBeInstanceOf(
-      FailClosedDispatchCostPolicy,
+      ExecutionSnapshotDispatchCostPolicy,
     );
     expect(
       loadDispatchCostPolicy('w601-test', { ...isolatedTestEnv, AT_VOICE_PROVIDER: 'true' }),
-    ).toBeInstanceOf(FailClosedDispatchCostPolicy);
+    ).toBeInstanceOf(ExecutionSnapshotDispatchCostPolicy);
     expect(
       loadDispatchCostPolicy('w601-test', { ...isolatedTestEnv, NODE_ENV: 'production' }),
-    ).toBeInstanceOf(FailClosedDispatchCostPolicy);
+    ).toBeInstanceOf(ExecutionSnapshotDispatchCostPolicy);
+    expect(loadDispatchCostPolicy('disabled', { NODE_ENV: 'production' })).toBeInstanceOf(
+      ExecutionSnapshotDispatchCostPolicy,
+    );
   });
 });
 

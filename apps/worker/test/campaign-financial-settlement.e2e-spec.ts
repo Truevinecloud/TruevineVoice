@@ -50,7 +50,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
       await tx.$executeRaw`INSERT INTO contacts (organization_id, id, destination, phone_e164, label, voice_consent_at, voice_consent_source, voice_consent_purpose, voice_consent_evidence_reference, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${CONTACT}::uuid, '+256700000001', '+256700000001', 'Alice', now(), 'manual', 'marketing', ${`evidence-${RUN}`}, ${USER}::uuid, now())`;
       await tx.$executeRaw`INSERT INTO contact_group_members (organization_id, group_id, contact_id) VALUES (${ORG}::uuid, ${GROUP}::uuid, ${CONTACT}::uuid)`;
       await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, audio_organization_id, audio_asset_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, ${`Camp ${RUN}`}, 'ACTIVE', 'RUNNING', 0, ${USER}::uuid, ${ORG}::uuid, ${AUDIO}::uuid, now())`;
-      await tx.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${EXECUTION}::uuid, ${CAMPAIGN}::uuid, 'ENQUEUED', 0, ${RESERVE_MINOR.toString()}::bigint, 'test-policy-v1', ${USER}::uuid, now(), now())`;
+      await tx.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${EXECUTION}::uuid, ${CAMPAIGN}::uuid, 'ENQUEUED', 0, ${RESERVE_MINOR.toString()}::bigint, ${TARIFF}, ${USER}::uuid, now(), now())`;
       await tx.$executeRaw`INSERT INTO campaign_audience_groups (organization_id, campaign_id, group_id) VALUES (${ORG}::uuid, ${CAMPAIGN}::uuid, ${GROUP}::uuid)`;
       await tx.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination) VALUES (${ORG}::uuid, ${RECIPIENT}::uuid, ${CAMPAIGN}::uuid, ${CONTACT}::uuid, '+256700000001')`;
       await tx.$executeRaw`INSERT INTO voice_tariffs (organization_id, id, name, currency, rate_per_second_minor, customer_charge_minor, status, effective_from, provider, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'Test Tariff', 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0, 'APPROVED', now() - interval '1 hour', 'fake', ${USER}::uuid, now())`;
@@ -119,22 +119,24 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     const sessionId = bindingRows[0]!.session_id;
     const source = bindingRows[0]!.source;
 
-    // Real quote + real callback handler + real settlement
+    // No manual quote: the real callback processing path must auto-create the
+    // trusted quote from the approved tariff snapshot and verified duration.
     const settlement = new UsageSettlement();
-    await db.$transaction(async (tx) => {
-      await settlement.quote(tx as never, { organizationId: ORG, attemptId, source, sessionId, billedSeconds: BILLED_SECONDS, ratePerSecondMinor: RATE_PER_SECOND_MINOR, customerChargeMinor: CHARGE_MINOR, pricingVersion: 'test-tariff-v1' });
-    });
-
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
-    const answeredAt = new Date(Date.now() - 2000);
-    const completedAt = new Date();
+    const answeredAt = new Date('2026-01-01T10:00:00.000Z');
+    const completedAt = new Date(answeredAt.getTime() + BILLED_SECONDS * 1000); // verified 2s duration
     const answeredKey = createHash('sha256').update(`settle-answered-${RUN}-${attemptId}`).digest('hex');
     const eventKey = createHash('sha256').update(`settle-${RUN}-${attemptId}`).digest('hex');
     // Real provider callbacks arrive in lifecycle order; COMPLETED is only legal after ANSWERED.
     await receipts.receive({ source, sessionId, eventKey: answeredKey, state: 'ANSWERED' as const, receivedAt: answeredAt, occurredAt: answeredAt });
     await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
     const pending = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND session_id=${sessionId} AND status='pending' ORDER BY next_run_at, id`;
-    for (const r of pending) await receipts.process(r.id);
+    // Process ANSWERED before COMPLETED so the verified duration is available.
+    const answeredReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${answeredKey}`;
+    const completedReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${eventKey}`;
+    expect(pending).toHaveLength(2);
+    await receipts.process(answeredReceipt[0]!.id);
+    await receipts.process(completedReceipt[0]!.id);
 
     // After successful settlement
     expect(await walletBalance()).toBe(INITIAL_WALLET_MINOR - CHARGE_MINOR); // 900
