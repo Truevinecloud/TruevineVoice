@@ -619,8 +619,8 @@ export class UsageSettlement {
       SELECT organization_id::text, attempt_id::text, source, session_id
       FROM voice_usage_events
       WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
-    if (existing.length) {
-      assertSameUsage(existing[0]!, organizationId, attemptId, namespace, session);
+    if (existing) {
+      assertSameUsage(existing, organizationId, attemptId, namespace, session);
       await markReconciliationSettled(tx, organizationId, key);
       return 'SETTLED';
     }
