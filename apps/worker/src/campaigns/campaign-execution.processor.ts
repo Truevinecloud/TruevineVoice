@@ -24,8 +24,10 @@ type CampaignExecutionProcessorResult =
         | 'paused'
         | 'not_active'
         | 'stale_epoch'
+        | 'scheduled_not_due'
         | 'eligible'
-        | 'no_recipients';
+        | 'no_recipients'
+        | 'legacy_backfill_blocked';
     }
   | {
       readonly status: 'processed' | 'reconciliation_required';
@@ -179,7 +181,31 @@ export class CampaignExecutionProcessor {
       dispatchState: campaignRow.dispatchState,
       emergencyStoppedAt: campaignRow.emergencyStoppedAt,
     });
-    if (verdict !== 'running') return { status: verdict };
+    if (verdict === 'scheduled') {
+      const scheduledAt = (execution as { scheduledAt?: unknown }).scheduledAt;
+      if (!(scheduledAt instanceof Date) || scheduledAt.getTime() > Date.now()) {
+        return { status: 'scheduled_not_due' };
+      }
+      // Due schedule: promote SCHEDULED->RUNNING atomically before dispatch.
+      const promoted = await (this.prisma as unknown as {
+        campaign: { updateMany(input: unknown): Promise<{ count: number }> };
+      }).campaign.updateMany({
+        where: {
+          organizationId: data.organizationId,
+          id: data.campaignId,
+          dispatchState: 'SCHEDULED',
+          status: 'ACTIVE',
+          emergencyStoppedAt: null,
+          ...(typeof data.dispatchEpoch === 'number' ? { dispatchEpoch: data.dispatchEpoch } : {}),
+        },
+        data: { dispatchState: 'RUNNING' },
+      });
+      if (promoted.count !== 1) {
+        return { status: 'not_active' };
+      }
+    } else if (verdict !== 'running') {
+      return { status: verdict };
+    }
     if (
       typeof data.dispatchEpoch === 'number' &&
       typeof campaignRow.dispatchEpoch === 'number' &&
@@ -193,6 +219,27 @@ export class CampaignExecutionProcessor {
     }
     if (execution.status === 'CANCELLED') return { status: 'cancelled' };
     if (execution.status === 'PAUSED') return { status: 'paused' };
+
+    // Authoritative schedule guard: BullMQ delay is not dispatch authorization.
+    const scheduledAt = (execution as { scheduledAt?: unknown }).scheduledAt;
+    if (scheduledAt instanceof Date && scheduledAt.getTime() > Date.now()) {
+      return { status: 'scheduled_not_due' };
+    }
+
+    // Legacy backfilled rows (migration default) must never dispatch paid work.
+    // They lack an authorized activation actor/pricing snapshot and may be
+    // referenced by stale/duplicated/recovered queue jobs after upgrade.
+    const policyVersion = (execution as { policyVersion?: unknown }).policyVersion;
+    const actorUserId = (execution as { actorUserId?: unknown }).actorUserId;
+    if (
+      policyVersion === 'legacy-backfill' ||
+      actorUserId === '00000000-0000-0000-0000-000000000000'
+    ) {
+      this.logger.warn(
+        `Blocked legacy-backfill campaign execution ${data.organizationId}/${data.campaignId}`,
+      );
+      return { status: 'legacy_backfill_blocked' };
+    }
 
     if (
       this.executionMode === 'w402-test' ||

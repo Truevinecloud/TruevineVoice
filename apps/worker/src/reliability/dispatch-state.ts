@@ -10,12 +10,13 @@ export interface CampaignDispatchStateRow {
   readonly emergencyStoppedAt?: unknown;
 }
 
-export type CampaignDispatchVerdict = 'running' | 'paused' | 'cancelled' | 'not_active';
+export type CampaignDispatchVerdict = 'running' | 'paused' | 'cancelled' | 'scheduled' | 'not_active';
 
 export function dispatchVerdict(row: CampaignDispatchStateRow): CampaignDispatchVerdict {
   if (row.emergencyStoppedAt) return 'cancelled';
   if (row.dispatchState === 'CANCELLED' || row.status === 'CANCELLED') return 'cancelled';
   if (row.dispatchState === 'PAUSED' || row.status === 'PAUSED') return 'paused';
+  if (row.dispatchState === 'SCHEDULED') return 'scheduled';
   if (row.status !== 'ACTIVE' && row.status !== undefined) return 'not_active';
   return 'running';
 }

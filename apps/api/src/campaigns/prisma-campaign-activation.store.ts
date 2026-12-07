@@ -12,7 +12,7 @@ import {
 
 type ActivationClient = Pick<
   PrismaClient,
-  'campaignExecution' | 'securityAuditEvent'
+  'campaign' | 'campaignExecution' | 'campaignRecipient' | 'securityAuditEvent'
 > &
   TenantWriteSql;
 type ActivationDatabase = ActivationClient & {
@@ -88,6 +88,28 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             updatedAt: true,
           },
         });
+        const scheduledForFuture =
+          attempt.scheduledAt instanceof Date && attempt.scheduledAt.getTime() > Date.now();
+        await tx.campaign.update({
+          where: { organizationId_id: { organizationId: attempt.organizationId, id: attempt.campaignId } },
+          data: {
+            status: 'ACTIVE',
+            dispatchState: scheduledForFuture ? 'SCHEDULED' : 'RUNNING',
+            dispatchEpoch: attempt.dispatchEpoch,
+            ...(scheduledForFuture ? { scheduledAt: attempt.scheduledAt } : {}),
+          },
+        });
+        if (attempt.recipients.length > 0) {
+          await tx.campaignRecipient.createMany({
+            data: attempt.recipients.map((recipient) => ({
+              organizationId: attempt.organizationId,
+              campaignId: attempt.campaignId,
+              contactId: recipient.contactId,
+              destination: recipient.destination,
+            })),
+            skipDuplicates: true,
+          });
+        }
         await writeMutationAudit(tx, {
           organizationId: attempt.organizationId,
           actorUserId: attempt.actorUserId,
