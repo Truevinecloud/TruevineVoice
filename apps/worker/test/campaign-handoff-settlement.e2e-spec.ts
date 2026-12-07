@@ -87,12 +87,18 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
 
     const settlement = new UsageSettlement();
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
-    const now = new Date();
-    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now });
-    const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
+    const answeredAt = new Date(Date.now() - 2000);
+    const completedAt = new Date();
+    const answeredKey = 'a'.repeat(64);
+    const eventKey = 'b'.repeat(64);
+    // Legal lifecycle: ANSWERED (unbillable) then COMPLETED (billable settlement).
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: answeredKey, state: 'ANSWERED' as const, receivedAt: answeredAt, occurredAt: answeredAt });
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
+    const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending' ORDER BY next_run_at, id`;
     for (const r of rows) await receipts.process(r.id);
 
-    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now });
+    // Duplicate COMPLETED callback: must not create a second debit.
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
     const duplicateRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
     for (const r of duplicateRows) await receipts.process(r.id);
 

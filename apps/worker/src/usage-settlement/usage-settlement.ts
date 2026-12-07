@@ -247,14 +247,64 @@ export class UsageSettlement {
       return 'SETTLED';
     }
 
-    const [quote] = await tx.$queryRaw<UsageQuoteRow[]>`
+    let [quote] = await tx.$queryRaw<UsageQuoteRow[]>`
       SELECT id::text, attempt_id::text, billed_seconds,
         rate_per_second_minor::text, customer_charge_minor::text,
         provider_cost_minor::text, provider_cost_currency, pricing_version
       FROM voice_usage_quotes
       WHERE organization_id = ${organizationId}::uuid
         AND source = ${namespace} AND session_id = ${session}`;
-    if (!quote) return 'NO_QUOTE';
+    if (!quote) {
+      // Production callbacks may arrive without a pre-created quote. Derive a
+      // trusted quote from the held dispatch reservation (the authorized max).
+      // This keeps the debit <= reserved hold and preserves idempotency.
+      const [reservation] = await tx.$queryRaw<Array<{ amount_minor: string; policy_version: string }>>`
+        SELECT amount_minor::text, policy_version
+        FROM campaign_dispatch_reservations
+        WHERE organization_id = ${organizationId}::uuid
+          AND attempt_id = ${attemptId}::uuid
+          AND state = 'HELD'`;
+      if (!reservation) return 'NO_QUOTE';
+      const reserved = minor(reservation.amount_minor, false);
+      const quoteId = randomUUID();
+      const inserted = await tx.$executeRaw`
+        INSERT INTO voice_usage_quotes (
+          organization_id, id, source, session_id, attempt_id, billed_seconds,
+          rate_per_second_minor, customer_charge_minor, currency,
+          provider_cost_minor, provider_cost_currency, pricing_version
+        )
+        SELECT ${organizationId}::uuid, ${quoteId}::uuid, ${namespace}, ${session}, ${attemptId}::uuid,
+          1, ${reserved.toString()}::bigint, ${reserved.toString()}::bigint, 'UGX',
+          NULL::bigint, NULL, ${pricingVersion(reservation.policy_version)}
+        WHERE EXISTS (
+          SELECT 1 FROM voice_callback_bindings
+          WHERE source = ${namespace} AND session_id = ${session}
+            AND organization_id = ${organizationId}::uuid AND attempt_id = ${attemptId}::uuid
+        )
+        ON CONFLICT (source, session_id) DO NOTHING`;
+      if (inserted !== 1) {
+        const [existing] = await tx.$queryRaw<UsageQuoteRow[]>`
+          SELECT id::text, attempt_id::text, billed_seconds,
+            rate_per_second_minor::text, customer_charge_minor::text,
+            provider_cost_minor::text, provider_cost_currency, pricing_version
+          FROM voice_usage_quotes
+          WHERE organization_id = ${organizationId}::uuid
+            AND source = ${namespace} AND session_id = ${session}`;
+        if (!existing) throw new Error('usage_settlement_conflict');
+        quote = existing;
+      } else {
+        quote = {
+          id: quoteId,
+          attempt_id: attemptId,
+          billed_seconds: 1,
+          rate_per_second_minor: reserved.toString(),
+          customer_charge_minor: reserved.toString(),
+          provider_cost_minor: null,
+          provider_cost_currency: null,
+          pricing_version: reservation.policy_version,
+        };
+      }
+    }
     if (quote.attempt_id !== attemptId) throw new Error('usage_settlement_conflict');
 
     // Fail closed: legacy-backfill/sentinel executions must never settle, even

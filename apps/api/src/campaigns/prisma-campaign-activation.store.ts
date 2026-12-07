@@ -88,12 +88,15 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             updatedAt: true,
           },
         });
+        const scheduledForFuture =
+          attempt.scheduledAt instanceof Date && attempt.scheduledAt.getTime() > Date.now();
         await tx.campaign.update({
           where: { organizationId_id: { organizationId: attempt.organizationId, id: attempt.campaignId } },
           data: {
             status: 'ACTIVE',
-            dispatchState: 'RUNNING',
+            dispatchState: scheduledForFuture ? 'SCHEDULED' : 'RUNNING',
             dispatchEpoch: attempt.dispatchEpoch,
+            ...(scheduledForFuture ? { scheduledAt: attempt.scheduledAt } : {}),
           },
         });
         if (attempt.recipients.length > 0) {

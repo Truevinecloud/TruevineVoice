@@ -124,9 +124,13 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     });
 
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
-    const occurredAt = new Date();
+    const answeredAt = new Date(Date.now() - 2000);
+    const completedAt = new Date();
+    const answeredKey = createHash('sha256').update(`settle-answered-${RUN}-${attemptId}`).digest('hex');
     const eventKey = createHash('sha256').update(`settle-${RUN}-${attemptId}`).digest('hex');
-    await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: occurredAt, occurredAt });
+    // Real provider callbacks arrive in lifecycle order; COMPLETED is only legal after ANSWERED.
+    await receipts.receive({ source, sessionId, eventKey: answeredKey, state: 'ANSWERED' as const, receivedAt: answeredAt, occurredAt: answeredAt });
+    await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
     const pending = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND session_id=${sessionId} AND status='pending' ORDER BY next_run_at, id`;
     for (const r of pending) await receipts.process(r.id);
 
@@ -145,7 +149,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     expect(RESERVE_MINOR - CHARGE_MINOR).toBe(50n);
 
     // Duplicate callback
-    await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: occurredAt, occurredAt });
+    await receipts.receive({ source, sessionId, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
     const dupPending = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND session_id=${sessionId} AND status='pending'`;
     for (const r of dupPending) await receipts.process(r.id);
     expect(await walletBalance()).toBe(INITIAL_WALLET_MINOR - CHARGE_MINOR);
