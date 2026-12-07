@@ -111,19 +111,21 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
     const answeredAt = new Date('2026-01-01T10:00:00.000Z');
     const billedSeconds = 2;
-    const completedAt = new Date(answeredAt.getTime() + billedSeconds * 1000); // verified 2s duration
+    // Delayed callback arrival: occurredAt is much later than the provider-reported duration.
+    const completedAt = new Date(answeredAt.getTime() + 45_000);
     const answeredKey = 'a'.repeat(64);
     const eventKey = 'b'.repeat(64);
     // Legal lifecycle: ANSWERED (unbillable) then COMPLETED (billable settlement).
+    // Billable duration comes from verified provider evidence, not callback arrival.
     await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: answeredKey, state: 'ANSWERED' as const, receivedAt: answeredAt, occurredAt: answeredAt });
-    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt, providerDurationSeconds: billedSeconds });
     const answeredReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND event_key=${answeredKey}`;
     const completedReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND event_key=${eventKey}`;
     await receipts.process(answeredReceipt[0]!.id);
     await receipts.process(completedReceipt[0]!.id);
 
     // Duplicate COMPLETED callback: must not create a second debit.
-    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt, providerDurationSeconds: billedSeconds });
     const duplicateRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
     for (const r of duplicateRows) await receipts.process(r.id);
 

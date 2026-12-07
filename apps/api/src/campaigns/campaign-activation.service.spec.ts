@@ -160,7 +160,7 @@ function serviceFactory(overrides: {
   const mockPrisma = {
     campaign: campaignMock,
     $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work({})),
-    $queryRaw: vi.fn().mockResolvedValue([{ role: 'ORG_OWNER' }]),
+    $queryRaw: vi.fn().mockResolvedValue([{ role: 'OWNER' }]),
     $queryRawUnsafe: vi.fn(),
   } as unknown as PrismaClient;
 
