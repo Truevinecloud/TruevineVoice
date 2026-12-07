@@ -9,7 +9,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ExecutionSnapshotDispatchCostPolicy,
-  FailClosedDispatchCostPolicy,
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
 import { VoiceRuntimeModule } from '../voice-providers/voice-runtime.module.js';

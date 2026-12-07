@@ -28,7 +28,7 @@ export interface DispatchCostReservation {
 }
 
 export interface DispatchCostPolicy {
-  reserve(tx: CallSql, input: DispatchCostInput): Promise<DispatchCostReservation | null>;
+  reserve(txOrInput: CallSql | DispatchCostInput, input?: DispatchCostInput): Promise<DispatchCostReservation | null>;
 }
 
 export const DISPATCH_COST_POLICY = Symbol('DISPATCH_COST_POLICY');
@@ -52,8 +52,14 @@ export class FailClosedDispatchCostPolicy implements DispatchCostPolicy {
  * reservation aligned with the approved tariff without inventing prices.
  */
 export class ExecutionSnapshotDispatchCostPolicy implements DispatchCostPolicy {
-  async reserve(tx: CallSql, input: DispatchCostInput): Promise<DispatchCostReservation | null> {
-    if (!UUID.test(input.organizationId) || !UUID.test(input.campaignId)) return null;
+  async reserve(
+    txOrInput: CallSql | DispatchCostInput,
+    maybeInput?: DispatchCostInput,
+  ): Promise<DispatchCostReservation | null> {
+    const input = (maybeInput ?? txOrInput) as DispatchCostInput;
+    const tx = (maybeInput ? txOrInput : null) as CallSql | null;
+    if (!UUID.test(input?.organizationId) || !UUID.test(input?.campaignId)) return null;
+    if (!tx || typeof (tx as { $queryRaw?: unknown }).$queryRaw !== 'function') return null;
 
     const rows = await tx.$queryRaw<Array<{
       per_attempt_minor: string | bigint;
