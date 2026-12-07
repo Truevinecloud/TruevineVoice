@@ -52,7 +52,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
       await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, audio_organization_id, audio_asset_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, ${`Camp ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER}::uuid, ${ORG}::uuid, ${AUDIO}::uuid, now())`;
       await tx.$executeRaw`INSERT INTO campaign_audience_groups (organization_id, campaign_id, group_id) VALUES (${ORG}::uuid, ${CAMPAIGN}::uuid, ${GROUP}::uuid)`;
       await tx.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination) VALUES (${ORG}::uuid, ${RECIPIENT}::uuid, ${CAMPAIGN}::uuid, ${CONTACT}::uuid, '+256700000001')`;
-      await tx.$executeRaw`INSERT INTO pricing_voice_tariffs (organization_id, id, status, currency, rate_per_second_minor, customer_charge_minor, effective_from, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'APPROVED', 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0, now() - interval '1 hour', ${USER}::uuid, now())`;
+      await tx.$executeRaw`INSERT INTO voice_tariffs (organization_id, id, name, currency, rate_per_second_minor, customer_charge_minor, status, effective_from, provider, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'Test Tariff', 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0, 'APPROVED', now() - interval '1 hour', 'fake', ${USER}::uuid, now())`;
       await tx.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${INITIAL_WALLET_MINOR.toString()}::bigint, 'UGX', ${`fund-${RUN}`}, 'test funding')`;
     });
   });
@@ -105,7 +105,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     expect(outcome.status).toBe('processed');
     expect(outcome.outcomes?.[0]?.result.status).toBe('initiated');
     const attemptId = outcome.outcomes?.[0]?.result.attemptId as string;
-    expect(adapter.calls).toHaveLength(1);
+    expect(adapter.placedCallCount()).toBe(1);
 
     // After reservation (created by real DispatchGuard during initiation)
     expect(await walletBalance()).toBe(INITIAL_WALLET_MINOR);

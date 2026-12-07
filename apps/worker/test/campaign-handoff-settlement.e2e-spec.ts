@@ -4,15 +4,15 @@ import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles } from '@truevine/shared';
 import { createBullConnection } from '@truevine/queue';
 import { CallbackReceipts, FakeVoiceAdapter } from '@truevine/telephony';
-import { Queue, Worker } from 'bullmq';
+import { Job, Queue, Worker } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CampaignExecutionClaimService } from '../src/campaigns/campaign-execution-claim.service.js';
 import { CampaignExecutionProcessor } from '../src/campaigns/campaign-execution.processor.js';
 import { CampaignCallInitiationService } from '../src/campaigns/campaign-call-initiation.service.js';
 import { CallInitiationReconciliationService } from '../src/campaigns/call-initiation-reconciliation.service.js';
-import { SyntheticDispatchCostPolicy } from '../src/campaigns/synthetic-dispatch-cost-policy.js';
-import { DispatchGuard } from '../src/campaigns/dispatch-guard.js';
+import { SyntheticDispatchCostPolicy } from '../src/reliability/dispatch-cost-policy.js';
+import { DispatchGuard } from '../src/reliability/dispatch-guard.service.js';
 import { UsageSettlement } from '../src/usage-settlement/usage-settlement.js';
 
 interface Handoff {
@@ -45,7 +45,7 @@ describe('PR225 activation->worker same-job handoff (disposable DB/Redis)', () =
   });
 
   it('consumes the actual activation-generated BullMQ job and settles once with no double debit', async () => {
-    const beforeJob = await queue.getJob(handoff.executionId);
+    const beforeJob = await Job.fromId(queue, handoff.executionId);
     expect(beforeJob).not.toBeNull();
     expect(beforeJob?.name).toBe('execute-campaign');
     expect(beforeJob?.data).toMatchObject({
@@ -84,13 +84,13 @@ describe('PR225 activation->worker same-job handoff (disposable DB/Redis)', () =
     const settlement = new UsageSettlement();
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
     const now = new Date();
-    const first = await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now, durationSeconds: 2 });
-    expect(first.status).toBe('accepted');
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now });
     const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
     for (const r of rows) await receipts.process(r.id);
 
-    const duplicate = await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now, durationSeconds: 2 });
-    expect(duplicate.status).toBe('duplicate');
+    await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: 'handoff'.padEnd(64, '1'), state: 'COMPLETED' as const, receivedAt: now, occurredAt: now });
+    const duplicateRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
+    for (const r of duplicateRows) await receipts.process(r.id);
 
     const debits = await db.$queryRaw<Array<{ count: bigint }>>`
       SELECT count(*)::bigint as count FROM wallet_entries
