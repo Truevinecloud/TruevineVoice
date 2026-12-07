@@ -88,6 +88,24 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     expect(bindings).toHaveLength(1);
 
     const settlement = new UsageSettlement();
+    // Explicit trusted quote (tariff-based). Never derive charge from the reservation ceiling.
+    const reserve = 150n;
+    const ratePerSecondMinor = 50n;
+    const billedSeconds = 2;
+    const chargeMinor = ratePerSecondMinor * BigInt(billedSeconds); // 100
+    await db.$transaction(async (tx) => {
+      await settlement.quote(tx as never, {
+        organizationId: handoff.organizationId,
+        attemptId: bindings[0]!.attempt_id,
+        source: 'fake',
+        sessionId: bindings[0]!.session_id,
+        billedSeconds,
+        ratePerSecondMinor,
+        customerChargeMinor: chargeMinor,
+        pricingVersion: 'test-tariff-v1',
+      });
+    });
+
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
     const answeredAt = new Date(Date.now() - 2000);
     const completedAt = new Date();
@@ -104,18 +122,21 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     const duplicateRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending'`;
     for (const r of duplicateRows) await receipts.process(r.id);
 
-    const debits = await db.$queryRaw<Array<{ count: bigint }>>`
-      SELECT count(*)::bigint as count FROM wallet_entries
+    const debits = await db.$queryRaw<Array<{ count: bigint; total: string }>>`
+      SELECT count(*)::bigint as count, COALESCE(SUM(-amount_minor),0)::text as total FROM wallet_entries
       WHERE organization_id=${handoff.organizationId}::uuid AND amount_minor < 0`;
     expect(Number(debits[0]?.count ?? 0)).toBe(1);
+    expect(BigInt(debits[0]?.total ?? '0')).toBe(chargeMinor);
 
     const usage = await db.$queryRaw<Array<{ count: bigint }>>`
       SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${handoff.organizationId}::uuid`;
     expect(Number(usage[0]?.count ?? 0)).toBe(1);
 
-    const reservation = await db.$queryRaw<Array<{ state: string }>>`
-      SELECT state FROM campaign_dispatch_reservations WHERE organization_id=${handoff.organizationId}::uuid AND attempt_id=${bindings[0]!.attempt_id}::uuid`;
-    expect(['RELEASED', 'SETTLED']).toContain(reservation[0]?.state);
+    const reservation = await db.$queryRaw<Array<{ state: string; amount_minor: string }>>`
+      SELECT state, amount_minor::text as amount_minor FROM campaign_dispatch_reservations WHERE organization_id=${handoff.organizationId}::uuid AND attempt_id=${bindings[0]!.attempt_id}::uuid`;
+    expect(reservation[0]?.state).toBe('SETTLED');
+    expect(reservation[0]?.amount_minor).toBe(reserve.toString());
+    expect(reserve - chargeMinor).toBe(50n);
 
     expect((adapter as unknown as { callsByCallId: Map<string, unknown> }).callsByCallId.size).toBe(1);
   });

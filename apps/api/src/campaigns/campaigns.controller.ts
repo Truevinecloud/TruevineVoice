@@ -183,7 +183,7 @@ export class CampaignsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(...Protected)
   @RequireAcceptedTerms()
-  @RequireOrganizationPermission('campaign:update')
+  @RequireOrganizationPermission('campaign:launch')
   async activate(
     @CurrentOrganization() context: { organizationId: string },
     @CurrentPrincipal() principal: { userId: string },
@@ -214,7 +214,7 @@ export class CampaignsController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(...Protected)
   @RequireAcceptedTerms()
-  @RequireOrganizationPermission('campaign:update')
+  @RequireOrganizationPermission('campaign:launch')
   async schedule(
     @CurrentOrganization() context: { organizationId: string },
     @CurrentPrincipal() principal: { userId: string },
