@@ -4,7 +4,7 @@ import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles } from '@truevine/shared';
 import { createBullConnection } from '@truevine/queue';
 import { CallbackReceipts, FakeVoiceAdapter } from '@truevine/telephony';
-import { Job, Queue, Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { CampaignExecutionClaimService } from '../src/campaigns/campaign-execution-claim.service.js';
@@ -45,7 +45,7 @@ describe('PR225 activation->worker same-job handoff (disposable DB/Redis)', () =
   });
 
   it('consumes the actual activation-generated BullMQ job and settles once with no double debit', async () => {
-    const beforeJob = await Job.fromId(queue, handoff.executionId);
+    const beforeJob = await (queue as unknown as { getJob(id: string): Promise<{ name?: string; data?: unknown } | undefined> }).getJob(handoff.executionId);
     expect(beforeJob).not.toBeNull();
     expect(beforeJob?.name).toBe('execute-campaign');
     expect(beforeJob?.data).toMatchObject({

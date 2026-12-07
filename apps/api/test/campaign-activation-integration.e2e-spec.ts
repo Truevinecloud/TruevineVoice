@@ -58,7 +58,7 @@ describe('CampaignActivationService integration (disposable DB/Redis)', () => {
       await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, audio_organization_id, audio_asset_id, updated_at) VALUES (${CAMPAIGN}::uuid, ${ORG}::uuid, ${`Camp ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER}::uuid, ${ORG}::uuid, ${AUDIO}::uuid, now())`;
       await tx.$executeRaw`INSERT INTO campaign_audience_groups (organization_id, campaign_id, group_id) VALUES (${ORG}::uuid, ${CAMPAIGN}::uuid, ${GROUP}::uuid)`;
       await tx.$executeRaw`INSERT INTO voice_tariffs (organization_id, id, name, currency, rate_per_second_minor, customer_charge_minor, status, effective_from, provider, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${TARIFF}::uuid, 'Test Tariff', 'UGX', 50, 0, 'APPROVED', now() - interval '1 hour', 'fake', ${USER}::uuid, now())`;
-      await tx.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, 1000, 'UGX', ${`fund-${RUN}`}, 'funding')`;
+      await tx.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, 100000, 'UGX', ${`fund-${RUN}`}, 'funding')`;
     });
 
     queue = new Queue(`activation-${RUN}`, { ...createBullConnection({ url: redisUrl } as never) });
