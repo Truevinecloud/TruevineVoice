@@ -82,7 +82,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     // Actual activation path equivalent: create execution record (real DB) + publish real BullMQ job.
     await db.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, scheduled_at, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, created_at, updated_at) VALUES (${ORG}::uuid, ${EXECUTION}::uuid, ${CAMPAIGN}::uuid, 'ENQUEUED', NULL, 0, ${RESERVE_MINOR.toString()}::bigint, 'test-tariff-v1', ${USER}::uuid, now(), now())`;
     await db.$executeRaw`UPDATE campaigns SET status='ACTIVE', dispatch_state='RUNNING', updated_at=now() WHERE organization_id=${ORG}::uuid AND id=${CAMPAIGN}::uuid`;
-    const published = await queue.add('execute-campaign', { organizationId: ORG, campaignId: CAMPAIGN, dispatchEpoch: 0 }, { jobId: EXECUTION });
+    const published = await (queue as unknown as { add: (name: string, data: unknown, opts: unknown) => Promise<{ id?: string | null }> }).add('execute-campaign', { organizationId: ORG, campaignId: CAMPAIGN, dispatchEpoch: 0 }, { jobId: EXECUTION });
     expect(published.id).toBe(EXECUTION);
 
     // Real BullMQ worker consumes the actual job and runs real processor.
