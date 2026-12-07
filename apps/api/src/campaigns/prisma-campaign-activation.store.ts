@@ -91,7 +91,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
         await tx.campaign.update({
           where: { organizationId_id: { organizationId: attempt.organizationId, id: attempt.campaignId } },
           data: {
-            status: attempt.scheduledAt ? 'SCHEDULED' : 'ACTIVE',
+            status: 'ACTIVE',
             dispatchState: 'RUNNING',
             dispatchEpoch: attempt.dispatchEpoch,
           },
