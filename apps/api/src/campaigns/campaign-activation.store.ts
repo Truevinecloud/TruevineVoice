@@ -25,6 +25,12 @@ export interface CampaignActivationAttempt {
   readonly updatedAt: Date;
 }
 
+/** Recipient snapshot for activation-time materialization. */
+export interface ActivationRecipientSnapshot {
+  readonly contactId: string;
+  readonly destination: string;
+}
+
 /** What to create an activation attempt row with. */
 export interface NewCampaignActivationAttempt {
   readonly organizationId: string;
@@ -36,6 +42,7 @@ export interface NewCampaignActivationAttempt {
   readonly perAttemptMinor: bigint;
   readonly policyVersion: string;
   readonly actorUserId: string;
+  readonly recipients: readonly ActivationRecipientSnapshot[];
 }
 
 /** Persistence for tenant-owned campaign activation rows. */

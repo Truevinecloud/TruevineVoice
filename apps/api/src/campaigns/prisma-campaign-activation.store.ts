@@ -12,7 +12,7 @@ import {
 
 type ActivationClient = Pick<
   PrismaClient,
-  'campaign' | 'campaignExecution' | 'securityAuditEvent'
+  'campaign' | 'campaignExecution' | 'campaignRecipient' | 'securityAuditEvent'
 > &
   TenantWriteSql;
 type ActivationDatabase = ActivationClient & {
@@ -96,6 +96,17 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             dispatchEpoch: attempt.dispatchEpoch,
           },
         });
+        if (attempt.recipients.length > 0) {
+          await tx.campaignRecipient.createMany({
+            data: attempt.recipients.map((recipient) => ({
+              organizationId: attempt.organizationId,
+              campaignId: attempt.campaignId,
+              contactId: recipient.contactId,
+              destination: recipient.destination,
+            })),
+            skipDuplicates: true,
+          });
+        }
         await writeMutationAudit(tx, {
           organizationId: attempt.organizationId,
           actorUserId: attempt.actorUserId,

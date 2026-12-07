@@ -161,6 +161,10 @@ export class CampaignActivationService {
       perAttemptMinor,
       policyVersion: rated.version,
       actorUserId,
+      recipients: recipients.map((recipient) => ({
+        contactId: recipient.id,
+        destination: recipient.phoneE164,
+      })),
     };
 
     const activation = await this.activations.createActivation(attempt);
