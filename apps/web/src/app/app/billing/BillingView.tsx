@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';

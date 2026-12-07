@@ -95,7 +95,7 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
         <dd>{format(pricing.spendingCapMinor)}</dd>
       </dl>
       <p className="pricing-scope">
-        Quote in {pricing.currency} for this campaign's eligible recipients.{' '}
+        Quote in {pricing.currency} for this campaign&apos;s eligible recipients.{' '}
         {pricing.exceedsSpendingCap ? 'Exceeds spending cap.' : 'Within spending cap.'}
       </p>
       {pricing.exceedsSpendingCap && <p className="notice form-error" role="alert">The estimated cost exceeds the spending cap.</p>}
