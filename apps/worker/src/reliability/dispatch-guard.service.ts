@@ -86,7 +86,7 @@ export class DispatchGuard {
       WHERE organization_id = ${input.organizationId}::uuid
         AND currency = 'UGX' AND state = 'HELD'`;
 
-    const reserve = await this.policy.reserve(input);
+    const reserve = await this.policy.reserve(tx, input);
     if (!reserve || reserve.currency !== 'UGX' || reserve.amountMinor < 0n || reserve.amountMinor > MAX_BIGINT) {
       await this.pauseForSystemReason(tx, input, 'dispatch_policy_unavailable');
       return { ok: false, reason: 'dispatch_policy_unavailable' };

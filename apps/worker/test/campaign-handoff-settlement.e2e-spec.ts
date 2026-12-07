@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { loadEnvFiles } from '@truevine/shared';
@@ -11,7 +11,7 @@ import { CampaignExecutionClaimService } from '../src/campaigns/campaign-executi
 import { CampaignExecutionProcessor } from '../src/campaigns/campaign-execution.processor.js';
 import { CampaignCallInitiationService } from '../src/campaigns/campaign-call-initiation.service.js';
 import { CallInitiationReconciliationService } from '../src/campaigns/call-initiation-reconciliation.service.js';
-import { SyntheticDispatchCostPolicy } from '../src/reliability/dispatch-cost-policy.js';
+import { ExecutionSnapshotDispatchCostPolicy } from '../src/reliability/dispatch-cost-policy.js';
 import { DispatchGuard } from '../src/reliability/dispatch-guard.service.js';
 import { UsageSettlement } from '../src/usage-settlement/usage-settlement.js';
 
@@ -58,11 +58,16 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     const adapter = new FakeVoiceAdapter();
     // Avoid providerCallId collisions with other e2e steps sharing the disposable DB.
     (adapter as unknown as { sequence: number }).sequence = 2000;
-    const dispatchGuard = new DispatchGuard(new SyntheticDispatchCostPolicy(150n));
+    // Production pricing policy: reservation comes from the activation-written execution snapshot.
+    const dispatchGuard = new DispatchGuard(new ExecutionSnapshotDispatchCostPolicy());
     const claim = new CampaignExecutionClaimService(db as never);
     const reconciliation = new CallInitiationReconciliationService(db as never);
     const initiation = new CampaignCallInitiationService(claim, adapter as never, db as never, 'fake', reconciliation, dispatchGuard);
     const processor = new CampaignExecutionProcessor({ on: () => undefined, disconnect: () => undefined } as never, db as never, { environment: 'test', redisUrl: handoff.redisUrl, databaseUrl: process.env.DATABASE_URL } as never, initiation as never, 'local');
+
+    const walletBefore = await db.$queryRaw<Array<{ balance: string }>>`
+      SELECT COALESCE(SUM(amount_minor),0)::text as balance FROM wallet_entries
+      WHERE organization_id=${handoff.organizationId}::uuid AND currency='UGX'`;
 
     let processed: unknown;
     const worker = new Worker(handoff.queueName, async (job) => {
@@ -87,35 +92,35 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
       WHERE organization_id=${handoff.organizationId}::uuid AND source='fake' LIMIT 1`;
     expect(bindings).toHaveLength(1);
 
-    const settlement = new UsageSettlement();
-    // Explicit trusted quote (tariff-based). Never derive charge from the reservation ceiling.
-    const reserve = 150n;
-    const ratePerSecondMinor = 50n;
-    const billedSeconds = 2;
-    const chargeMinor = ratePerSecondMinor * BigInt(billedSeconds); // 100
-    await db.$transaction(async (tx) => {
-      await settlement.quote(tx as never, {
-        organizationId: handoff.organizationId,
-        attemptId: bindings[0]!.attempt_id,
-        source: 'fake',
-        sessionId: bindings[0]!.session_id,
-        billedSeconds,
-        ratePerSecondMinor,
-        customerChargeMinor: chargeMinor,
-        pricingVersion: 'test-tariff-v1',
-      });
-    });
+    const reservationRows = await db.$queryRaw<Array<{ state: string; amount_minor: string; policy_version: string }>>`
+      SELECT state, amount_minor::text as amount_minor, policy_version
+      FROM campaign_dispatch_reservations WHERE organization_id=${handoff.organizationId}::uuid AND attempt_id=${bindings[0]!.attempt_id}::uuid`;
+    expect(reservationRows).toHaveLength(1);
+    expect(reservationRows[0]?.state).toBe('HELD');
+    const reserve = BigInt(reservationRows[0]!.amount_minor);
+    expect(reserve > 0n).toBe(true);
+    expect(reservationRows[0]?.policy_version).toBeTruthy();
+    expect(reservationRows[0]?.policy_version).not.toBe('legacy-backfill');
 
+    // No pre-created quote: actual callback processing must auto-create it.
+    const quotesBefore = await db.$queryRaw<Array<{ count: bigint }>>`
+      SELECT count(*)::bigint as count FROM voice_usage_quotes WHERE organization_id=${handoff.organizationId}::uuid`;
+    expect(Number(quotesBefore[0]?.count ?? 0)).toBe(0);
+
+    const settlement = new UsageSettlement();
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
-    const answeredAt = new Date(Date.now() - 2000);
-    const completedAt = new Date();
+    const answeredAt = new Date('2026-01-01T10:00:00.000Z');
+    const billedSeconds = 2;
+    const completedAt = new Date(answeredAt.getTime() + billedSeconds * 1000); // verified 2s duration
     const answeredKey = 'a'.repeat(64);
     const eventKey = 'b'.repeat(64);
     // Legal lifecycle: ANSWERED (unbillable) then COMPLETED (billable settlement).
     await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey: answeredKey, state: 'ANSWERED' as const, receivedAt: answeredAt, occurredAt: answeredAt });
     await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
-    const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND session_id=${bindings[0]!.session_id} AND status='pending' ORDER BY next_run_at, id`;
-    for (const r of rows) await receipts.process(r.id);
+    const answeredReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND event_key=${answeredKey}`;
+    const completedReceipt = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source='fake' AND event_key=${eventKey}`;
+    await receipts.process(answeredReceipt[0]!.id);
+    await receipts.process(completedReceipt[0]!.id);
 
     // Duplicate COMPLETED callback: must not create a second debit.
     await receipts.receive({ source: 'fake', sessionId: bindings[0]!.session_id, eventKey, state: 'COMPLETED' as const, receivedAt: completedAt, occurredAt: completedAt });
@@ -125,18 +130,32 @@ describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-
     const debits = await db.$queryRaw<Array<{ count: bigint; total: string }>>`
       SELECT count(*)::bigint as count, COALESCE(SUM(-amount_minor),0)::text as total FROM wallet_entries
       WHERE organization_id=${handoff.organizationId}::uuid AND amount_minor < 0`;
+    const chargeMinor = BigInt(debits[0]?.total ?? '0');
     expect(Number(debits[0]?.count ?? 0)).toBe(1);
-    expect(BigInt(debits[0]?.total ?? '0')).toBe(chargeMinor);
+    expect(chargeMinor > 0n).toBe(true);
+    expect(chargeMinor < reserve).toBe(true); // actual usage, not reservation ceiling
 
     const usage = await db.$queryRaw<Array<{ count: bigint }>>`
       SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${handoff.organizationId}::uuid`;
     expect(Number(usage[0]?.count ?? 0)).toBe(1);
 
-    const reservation = await db.$queryRaw<Array<{ state: string; amount_minor: string }>>`
+    const quotesAfter = await db.$queryRaw<Array<{ count: bigint }>>`
+      SELECT count(*)::bigint as count FROM voice_usage_quotes WHERE organization_id=${handoff.organizationId}::uuid`;
+    expect(Number(quotesAfter[0]?.count ?? 0)).toBe(1);
+
+    const reservationAfter = await db.$queryRaw<Array<{ state: string; amount_minor: string }>>`
       SELECT state, amount_minor::text as amount_minor FROM campaign_dispatch_reservations WHERE organization_id=${handoff.organizationId}::uuid AND attempt_id=${bindings[0]!.attempt_id}::uuid`;
-    expect(reservation[0]?.state).toBe('SETTLED');
-    expect(reservation[0]?.amount_minor).toBe(reserve.toString());
-    expect(reserve - chargeMinor).toBe(50n);
+    expect(reservationAfter[0]?.state).toBe('SETTLED');
+    expect(reservationAfter[0]?.amount_minor).toBe(reserve.toString());
+    expect(reserve - chargeMinor > 0n).toBe(true);
+
+    const walletAfter = await db.$queryRaw<Array<{ balance: string }>>`
+      SELECT COALESCE(SUM(amount_minor),0)::text as balance FROM wallet_entries
+      WHERE organization_id=${handoff.organizationId}::uuid AND currency='UGX'`;
+    const initial = BigInt(walletBefore[0]?.balance ?? '0');
+    const finalBalance = BigInt(walletAfter[0]?.balance ?? '0');
+    expect(finalBalance).toBe(initial - chargeMinor);
+    expect(finalBalance).toBe(initial - reserve + (reserve - chargeMinor));
 
     expect((adapter as unknown as { callsByCallId: Map<string, unknown> }).callsByCallId.size).toBe(1);
   });

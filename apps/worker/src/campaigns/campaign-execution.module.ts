@@ -9,7 +9,7 @@ import {
 
 import {
   DISPATCH_COST_POLICY,
-  FailClosedDispatchCostPolicy,
+  ExecutionSnapshotDispatchCostPolicy,
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
 import { DispatchGuard } from '../reliability/dispatch-guard.service.js';
@@ -110,9 +110,10 @@ export function loadDispatchCostPolicy(
     env['NODE_ENV'] !== 'production' &&
     (mode === 'local' ||
       ((mode === 'w402-test' || mode === 'w601-test') && env['NODE_ENV'] === 'test'));
-  // No tariff is approved in this repository. Only an explicitly isolated fake
-  // adapter may use a synthetic reserve; every other mode fails closed.
-  return isolated ? new SyntheticDispatchCostPolicy(1_000n) : new FailClosedDispatchCostPolicy();
+  // Explicitly isolated fake-adapter modes use a synthetic reserve. All other
+  // modes resolve the reservation from the campaign execution's approved pricing
+  // snapshot and fail closed when that snapshot is missing or invalid.
+  return isolated ? new SyntheticDispatchCostPolicy(1_000n) : new ExecutionSnapshotDispatchCostPolicy();
 }
 
 @Module({
