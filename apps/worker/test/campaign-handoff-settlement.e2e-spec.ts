@@ -25,7 +25,8 @@ interface Handoff {
   recipientId: string;
 }
 
-describe('PR225 activation->worker same-job handoff (disposable DB/Redis)', () => {
+// Runs only in the PR225 rehearsal workflow, which creates the handoff file.
+describe.skipIf(!process.env.PR225_HANDOFF_FILE)('PR225 activation->worker same-job handoff (disposable DB/Redis)', () => {
   let db: PrismaClient;
   let queue: Queue;
   let handoff: Handoff;

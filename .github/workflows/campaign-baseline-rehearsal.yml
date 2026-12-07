@@ -89,7 +89,7 @@ jobs:
       - name: Run worker handoff settlement (consumes activation-generated job)
         env:
           PR225_HANDOFF_FILE: ${{ github.workspace }}/.tmp/pr225-handoff.json
-        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-handoff-settlement.rehearsal.ts
+        run: npm run -w @truevine/worker test:e2e -- --run test/campaign-handoff-settlement.e2e-spec.ts
 
       - name: Run legacy-execution worker safety regression (disposable DB/Redis)
         run: npm run -w @truevine/worker test:e2e -- --run test/campaign-legacy-execution-safety.e2e-spec.ts
