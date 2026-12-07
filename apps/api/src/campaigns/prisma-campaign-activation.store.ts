@@ -88,6 +88,14 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             updatedAt: true,
           },
         });
+        await tx.campaign.update({
+          where: { organizationId_id: { organizationId: attempt.organizationId, id: attempt.campaignId } },
+          data: {
+            status: attempt.scheduledAt ? 'SCHEDULED' : 'ACTIVE',
+            dispatchState: 'RUNNING',
+            dispatchEpoch: attempt.dispatchEpoch,
+          },
+        });
         await writeMutationAudit(tx, {
           organizationId: attempt.organizationId,
           actorUserId: attempt.actorUserId,
