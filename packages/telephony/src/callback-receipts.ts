@@ -13,6 +13,7 @@ interface Receipt {
   event_key: string;
   requested_state: CallState;
   occurred_at: Date;
+  provider_duration_seconds: number | null;
 }
 
 interface Binding {
@@ -57,6 +58,8 @@ export interface DurableCallbackEvent {
   readonly receivedAt: Date;
   /** Ordering time: provider event time when documented, otherwise receivedAt. */
   readonly occurredAt: Date;
+  /** Provider-reported billable duration in whole seconds, when supplied. */
+  readonly providerDurationSeconds?: number;
 }
 
 /** Trusted, already-scoped identity from the receipt's dispatch-owned binding. */
@@ -68,6 +71,8 @@ export interface CallbackSettlementInput {
   readonly attemptId: string;
   readonly state: CallState;
   readonly occurredAt: Date;
+  /** Provider-reported billable duration in whole seconds, when supplied. */
+  readonly providerDurationSeconds?: number | null;
 }
 
 /** Outcome of an optional usage settlement side effect. */
@@ -75,7 +80,8 @@ export type CallbackSettlementOutcome =
   | 'SETTLED'
   | 'UNBILLABLE'
   | 'NO_QUOTE'
-  | 'INSUFFICIENT_FUNDS';
+  | 'INSUFFICIENT_FUNDS'
+  | 'RECONCILIATION_PENDING';
 
 /**
  * Optional side effect supplied by the application. It is invoked inside the
@@ -96,6 +102,13 @@ function eventKeyOf(value: string): string {
 
 function timestampOf(value: Date): Date {
   if (!(value instanceof Date) || !Number.isFinite(value.getTime()))
+    throw new CallPersistenceError('invalid_request');
+  return value;
+}
+
+function providerDurationOf(value: number | undefined): number | null {
+  if (value === undefined) return null;
+  if (!Number.isInteger(value) || value < 0 || value > 86_400)
     throw new CallPersistenceError('invalid_request');
   return value;
 }
@@ -179,14 +192,15 @@ export class CallbackReceipts {
       throw new CallPersistenceError('invalid_request');
     const receivedAt = timestampOf(input.receivedAt);
     const occurredAt = timestampOf(input.occurredAt);
+    const providerDurationSeconds = providerDurationOf(input.providerDurationSeconds);
 
     await this.db.$executeRaw`
       INSERT INTO voice_callback_receipts (
-        id, source, session_id, event_key, requested_state, occurred_at, received_at
+        id, source, session_id, event_key, requested_state, occurred_at, received_at, provider_duration_seconds
       )
       VALUES (
         ${randomUUID()}::uuid, ${source}, ${sessionId}, ${eventKey},
-        ${input.state}::"CallAttemptState", ${occurredAt}, ${receivedAt}
+        ${input.state}::"CallAttemptState", ${occurredAt}, ${receivedAt}, ${providerDurationSeconds}
       )
       ON CONFLICT (source, event_key) DO NOTHING`;
   }
@@ -208,7 +222,7 @@ export class CallbackReceipts {
     try {
       await this.db.$transaction(async (tx) => {
         const [receipt] = await tx.$queryRaw<Receipt[]>`
-          SELECT source, session_id, event_key, requested_state, occurred_at
+          SELECT source, session_id, event_key, requested_state, occurred_at, provider_duration_seconds
           FROM voice_callback_receipts
           WHERE id = ${receiptId}::uuid AND status = 'pending' AND next_run_at <= now() FOR UPDATE`;
         if (!receipt) return;
@@ -244,6 +258,7 @@ export class CallbackReceipts {
             attemptId: binding.attempt_id,
             state: receipt.requested_state,
             occurredAt: receipt.occurred_at,
+            providerDurationSeconds: receipt.provider_duration_seconds,
           });
         }
         const outcome = settlementOutcome
@@ -264,6 +279,40 @@ export class CallbackReceipts {
   async diagnostics() {
     return this.db.$queryRaw<{ status: string; count: number }[]>`
       SELECT status, count(*)::int AS count FROM voice_callback_receipts GROUP BY status ORDER BY status`;
+  }
+
+  /** Seeds and processes due settlement reconciliations. Bounded and idempotent. */
+  async processReconciliations(): Promise<number> {
+    const settlement = this.options.settlement as unknown as {
+      seedReconciliationsFromReceipts?: (tx: CallSql, limit?: number) => Promise<number>;
+      dueReconciliations?: (tx: CallSql, limit?: number) => Promise<Array<{
+        organization_id: string; attempt_id: string; source: string; session_id: string;
+        receipt_event_key: string; requested_state: string; provider_duration_seconds: number | null;
+      }>>;
+      reconcile?: (tx: CallSql, input: {
+        organization_id: string; attempt_id: string; source: string; session_id: string;
+        receipt_event_key: string; requested_state: string; provider_duration_seconds: number | null;
+      }) => Promise<string>;
+    } | undefined;
+    if (!settlement?.dueReconciliations || !settlement.reconcile) return 0;
+
+    await this.db.$transaction(async (tx) => {
+      await settlement.seedReconciliationsFromReceipts?.(tx, 50);
+    });
+
+    const due = await this.db.$transaction(async (tx) => settlement.dueReconciliations!(tx, 50));
+    let processed = 0;
+    for (const row of due) {
+      try {
+        await this.db.$transaction(async (tx) => {
+          await settlement.reconcile!(tx, row);
+        });
+        processed++;
+      } catch {
+        // leave row for next bounded retry
+      }
+    }
+    return processed;
   }
 
   private async retry(tx: CallSql, id: string, outcome: string) {

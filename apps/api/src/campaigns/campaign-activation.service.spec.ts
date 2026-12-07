@@ -58,6 +58,13 @@ const FULL_ACTIVATION: CampaignActivationAttempt = {
   dispatchEpoch: 0,
   perAttemptMinor: 1000n,
   policyVersion: 'tariff-1',
+  tariffId: 'tariff-1',
+  tariffCurrency: 'UGX',
+  tariffRatePerSecondMinor: 2n,
+  tariffFixedChargeMinor: 50n,
+  billingIncrementSeconds: 1,
+  roundingMode: 'CEIL',
+  tariffProvider: 'africas-talking',
   actorUserId: ACTOR,
   createdAt: new Date('2026-12-01T00:00:00Z'),
   updatedAt: new Date('2026-12-01T00:00:00Z'),
@@ -117,6 +124,18 @@ function serviceFactory(overrides: {
   const audio = overrides.audio ?? [{ id: 'audio-1' }];
   const queueAdd = overrides.queueAdd ?? vi.fn().mockResolvedValue(undefined);
   const pricing = overrides.pricing ?? { resolve: async () => FULL_PRICING };
+  const tariffs = {
+    findApprovedTariff: vi.fn().mockResolvedValue({
+      id: 'tariff-1',
+      name: 'Default',
+      currency: 'UGX',
+      ratePerSecondMinor: 2n,
+      customerChargeMinor: 50n,
+      effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+      effectiveUntil: null,
+      provider: 'africas-talking',
+    }),
+  };
 
   const baseCampaignMock = {
     findUnique: vi.fn().mockResolvedValue(baseCampaign()),
@@ -141,7 +160,7 @@ function serviceFactory(overrides: {
   const mockPrisma = {
     campaign: campaignMock,
     $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work({})),
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn().mockResolvedValue([{ role: 'ORG_OWNER' }]),
     $queryRawUnsafe: vi.fn(),
   } as unknown as PrismaClient;
 
@@ -151,6 +170,7 @@ function serviceFactory(overrides: {
     { listEligibleForCampaign: vi.fn().mockResolvedValue(recipients) } as never,
     { list: vi.fn().mockResolvedValue(audio) } as never,
     pricing,
+    tariffs as never,
     mockPrisma,
   );
   return { service, store, queueAdd, mockPrisma };

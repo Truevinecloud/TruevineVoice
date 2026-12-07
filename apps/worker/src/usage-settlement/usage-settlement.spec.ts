@@ -197,7 +197,6 @@ describe('W5-01 usage settlement', () => {
       ],
     });
     await expect(settlement.settle(tx, settleInput())).resolves.toBe('SETTLED');
-    expect(execute).toHaveBeenCalledTimes(3);
     expect(execute.mock.calls[0]?.[0].join('?')).toContain('INSERT INTO wallet_entries');
     expect(execute.mock.calls[0]?.[3]).toBe('250');
     expect(execute.mock.calls[1]?.[0].join('?')).toContain('INSERT INTO voice_usage_events');
@@ -205,6 +204,8 @@ describe('W5-01 usage settlement', () => {
     expect(execute.mock.calls[1]?.[12]).toBe('900');
     expect(execute.mock.calls[2]?.[0].join('?')).toContain('UPDATE campaign_dispatch_reservations');
     expect(execute.mock.calls[2]?.[0].join('?')).toContain("SET state = 'SETTLED'");
+    expect(execute).toHaveBeenCalledTimes(4);
+    expect(execute.mock.calls[3]?.[0].join('?')).toContain('UPDATE voice_settlement_reconciliations');
   });
 
   it('replays an existing usage event without another wallet write', async () => {
@@ -219,7 +220,13 @@ describe('W5-01 usage settlement', () => {
       ],
     });
     await expect(settlement.settle(tx, settleInput())).resolves.toBe('SETTLED');
-    expect(execute).not.toHaveBeenCalled();
+    // Replay marks reconciliation settled idempotently but must not write wallet/usage rows.
+    expect(
+      execute.mock.calls.filter((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toHaveLength(0);
+    expect(
+      execute.mock.calls.filter((call) => call[0]?.join('?').includes('INSERT INTO voice_usage_events')),
+    ).toHaveLength(0);
   });
 
   it('refuses to replay an event whose trusted identity changed', async () => {

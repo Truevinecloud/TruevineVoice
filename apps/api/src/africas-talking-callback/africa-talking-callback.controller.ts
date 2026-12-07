@@ -82,7 +82,10 @@ export class AfricaTalkingCallbackController {
       throw error;
     }
 
-    await this.receipts.receive(event);
+    await this.receipts.receive({
+      ...event,
+      providerDurationSeconds: event.evidence.durationSeconds,
+    });
     return { received: true };
   }
 }

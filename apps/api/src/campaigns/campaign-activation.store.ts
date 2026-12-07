@@ -20,6 +20,13 @@ export interface CampaignActivationAttempt {
   readonly dispatchEpoch: number;
   readonly perAttemptMinor: bigint;
   readonly policyVersion: string;
+  readonly tariffId: string | null;
+  readonly tariffCurrency: string | null;
+  readonly tariffRatePerSecondMinor: bigint | null;
+  readonly tariffFixedChargeMinor: bigint | null;
+  readonly billingIncrementSeconds: number | null;
+  readonly roundingMode: string | null;
+  readonly tariffProvider: string | null;
   readonly actorUserId: string;
   readonly createdAt: Date;
   readonly updatedAt: Date;
@@ -41,6 +48,13 @@ export interface NewCampaignActivationAttempt {
   readonly dispatchEpoch: number;
   readonly perAttemptMinor: bigint;
   readonly policyVersion: string;
+  readonly tariffId: string;
+  readonly tariffCurrency: string;
+  readonly tariffRatePerSecondMinor: bigint;
+  readonly tariffFixedChargeMinor: bigint;
+  readonly billingIncrementSeconds: number;
+  readonly roundingMode: string;
+  readonly tariffProvider: string;
   readonly actorUserId: string;
   readonly recipients: readonly ActivationRecipientSnapshot[];
 }

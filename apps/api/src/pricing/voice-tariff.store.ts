@@ -23,6 +23,7 @@ export interface ApprovedTariff {
   readonly customerChargeMinor: bigint;
   readonly effectiveFrom: Date;
   readonly effectiveUntil: Date | null;
+  readonly provider: string;
 }
 
 @Injectable()
@@ -55,6 +56,7 @@ export class PrismaVoiceTariffStore {
       customerChargeMinor: row.customerChargeMinor,
       effectiveFrom: row.effectiveFrom,
       effectiveUntil: row.effectiveUntil ?? null,
+      provider: row.provider,
     };
   }
 
