@@ -25,6 +25,12 @@ export interface ListedTariff {
   readonly id: string;
   readonly name: string;
   readonly status: string;
+  readonly provider: string;
+  readonly currency: string;
+  readonly ratePerSecondMinor: number;
+  readonly customerChargeMinor: number;
+  readonly effectiveFrom: Date;
+  readonly effectiveUntil: Date | null;
 }
 
 export interface CreateTariffInput {
@@ -57,12 +63,28 @@ export class VoiceTariffService {
     const rows = await this.prisma.voiceTariff.findMany({
       where: { organizationId },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, name: true, status: true },
+      select: {
+        id: true,
+        name: true,
+        status: true,
+        provider: true,
+        currency: true,
+        ratePerSecondMinor: true,
+        customerChargeMinor: true,
+        effectiveFrom: true,
+        effectiveUntil: true,
+      },
     });
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
       status: row.status,
+      provider: row.provider,
+      currency: row.currency,
+      ratePerSecondMinor: Number(row.ratePerSecondMinor),
+      customerChargeMinor: Number(row.customerChargeMinor),
+      effectiveFrom: row.effectiveFrom,
+      effectiveUntil: row.effectiveUntil,
     }));
   }
 

@@ -4,7 +4,10 @@ import { type Principal } from '../auth/principal.js';
 import { TariffController } from './tariff.controller.js';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
-const TARIFFS = [{ id: 'tariff-1', name: 'Standard', status: 'DRAFT' }];
+const TARIFFS = [
+  { id: 'tariff-1', name: 'Standard', status: 'DRAFT' },
+  { id: 'tariff-2', name: 'Premium', status: 'APPROVED' },
+];
 
 function makePrincipal(overrides: Partial<Principal> = {}): Principal {
   return {
@@ -17,17 +20,32 @@ function makePrincipal(overrides: Partial<Principal> = {}): Principal {
 }
 
 function makeController(overrides: {
-  organizationStore?: { findMembership: ReturnType<typeof vi.fn> };
+  organizationStore?: {
+    findMembership?: ReturnType<typeof vi.fn>;
+    findOrganizationById?: ReturnType<typeof vi.fn>;
+    readCustomOrganizationGrants?: ReturnType<typeof vi.fn>;
+  };
   auditStore?: { record: ReturnType<typeof vi.fn> };
   tariff?: { listTariffs: ReturnType<typeof vi.fn> };
 }): {
   controller: TariffController;
-  organizationStore: { findMembership: ReturnType<typeof vi.fn> };
+  organizationStore: {
+    findMembership: ReturnType<typeof vi.fn>;
+    findOrganizationById: ReturnType<typeof vi.fn>;
+    readCustomOrganizationGrants: ReturnType<typeof vi.fn>;
+  };
   auditStore: { record: ReturnType<typeof vi.fn> };
   tariff: { listTariffs: ReturnType<typeof vi.fn> };
 } {
   const organizationStore = {
     findMembership: vi.fn().mockResolvedValue(undefined),
+    findOrganizationById: vi.fn().mockResolvedValue({
+      id: ORG_ID,
+      name: 'Test Org',
+      slug: 'test-org',
+      suspendedAt: null,
+    }),
+    readCustomOrganizationGrants: vi.fn().mockResolvedValue([]),
     ...overrides.organizationStore,
   };
   const auditStore = { record: vi.fn(), ...overrides.auditStore };
@@ -97,6 +115,26 @@ describe('TariffController listTariffs authorization', () => {
     expect(auditStore.record).toHaveBeenCalled();
   });
 
+  it('denies a suspended organization', async () => {
+    const { controller, auditStore } = makeController({
+      organizationStore: {
+        findMembership: vi.fn().mockResolvedValue({ role: 'BILLING' }),
+        findOrganizationById: vi.fn().mockResolvedValue({
+          id: ORG_ID,
+          name: 'Test Org',
+          slug: 'test-org',
+          suspendedAt: new Date(),
+        }),
+      },
+    });
+
+    await expect(
+      controller.listTariffs(makePrincipal(), ORG_ID),
+    ).rejects.toThrow(ForbiddenException);
+
+    expect(auditStore.record).toHaveBeenCalled();
+  });
+
   it('denies a platform role without platform billing read', async () => {
     const { controller, organizationStore, auditStore } = makeController({
       organizationStore: { findMembership: vi.fn().mockResolvedValue(undefined) },
@@ -122,5 +160,18 @@ describe('TariffController listTariffs authorization', () => {
 
     expect(organizationStore.findMembership).toHaveBeenCalledWith(ORG_ID, 'user-1');
     expect(auditStore.record).toHaveBeenCalled();
+  });
+
+  it('loads custom organization grants for the effective-permission check', async () => {
+    const { controller, organizationStore } = makeController({
+      organizationStore: {
+        findMembership: vi.fn().mockResolvedValue({ role: 'BILLING' }),
+        readCustomOrganizationGrants: vi.fn().mockResolvedValue([]),
+      },
+    });
+
+    await controller.listTariffs(makePrincipal(), ORG_ID);
+
+    expect(organizationStore.readCustomOrganizationGrants).toHaveBeenCalledWith(ORG_ID);
   });
 });
