@@ -332,4 +332,101 @@ describe('CampaignBuilder', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  function visibleStepTitle(): string | null {
+    return host!.querySelector('form section[aria-labelledby]:not([hidden]) h3')?.textContent ?? null;
+  }
+
+  async function clickButton(label: string): Promise<void> {
+    const el = [...host!.querySelectorAll('button')].find(
+      (item) => item.textContent === label,
+    )!;
+    await act(async () => el.click());
+  }
+
+  async function settlePromises(): Promise<void> {
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+  }
+
+  it('lands on the Audience step when estimating cost without an audience', async () => {
+    // Regression: the estimate guard always jumped back to Step 1 (Details),
+    // even when the only missing input was the audience on Step 3.
+    const sent: Array<{ url: string; method: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(input), method: init?.method ?? 'GET' });
+      return new Response(JSON.stringify(baseCampaign), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await mount(null);
+    await act(async () => {
+      setInputValue(host!.querySelector<HTMLInputElement>('#campaign-name')!, 'Estimate QA');
+    });
+    const audio = host!.querySelector<HTMLSelectElement>('#campaign-audio')!;
+    const audioSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLSelectElement.prototype,
+      'value',
+    )!.set!;
+    await act(async () => {
+      audioSetter.call(audio, 'asset-1');
+      audio.dispatchEvent(new Event('input', { bubbles: true }));
+      audio.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await clickButton('Continue');
+    await clickButton('Continue');
+    await clickButton('Continue');
+    await clickButton('Continue');
+    expect(visibleStepTitle()).toBe('Review before saving');
+
+    await clickButton('Calculate estimated cost');
+    await settlePromises();
+
+    expect(host!.querySelector('[role="alert"]')?.textContent).toContain(
+      'Complete details, audience, and audio before estimating cost.',
+    );
+    expect(visibleStepTitle()).toBe('Target audience');
+    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
+    expect(sent.some((r) => r.method === 'POST' || r.method === 'PATCH')).toBe(false);
+  });
+
+  it('lands on the Message step when estimating cost without audio', async () => {
+    const sent: Array<{ url: string; method: string }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: String(input), method: init?.method ?? 'GET' });
+      return new Response(JSON.stringify(baseCampaign), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await mount(null);
+    await act(async () => {
+      setInputValue(host!.querySelector<HTMLInputElement>('#campaign-name')!, 'Estimate QA');
+    });
+    const box = host!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => {
+      box.click();
+    });
+    await clickButton('Continue');
+    await clickButton('Continue');
+    await clickButton('Continue');
+    await clickButton('Continue');
+    expect(visibleStepTitle()).toBe('Review before saving');
+
+    await clickButton('Calculate estimated cost');
+    await settlePromises();
+
+    expect(host!.querySelector('[role="alert"]')?.textContent).toContain(
+      'Complete details, audience, and audio before estimating cost.',
+    );
+    expect(visibleStepTitle()).toBe('Message audio');
+    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
+    expect(sent.some((r) => r.method === 'POST' || r.method === 'PATCH')).toBe(false);
+  });
 });
