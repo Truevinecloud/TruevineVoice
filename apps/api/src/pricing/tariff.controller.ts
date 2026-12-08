@@ -31,9 +31,9 @@ import {
 } from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
+import { effectiveOrganizationPermissions } from '../auth/effective-organization-permissions.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
 import { SessionGuard } from '../auth/session.guard.js';
-import { effectiveOrganizationPermissions } from '../auth/effective-organization-permissions.js';
 import {
   CurrentOrganization,
   CurrentPrincipal,
@@ -47,10 +47,42 @@ import { VoiceTariffService, type ListedTariff } from './voice-tariff.service.js
 
 const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
 
+/**
+ * Wire shape for a listed tariff. Money stays in integer minor units and is
+ * serialized as a decimal string (the billing API convention) so amounts
+ * above 2^53 survive JSON exactly; no floating-point conversion ever occurs.
+ * Only the permitted listed fields are exposed.
+ */
+export interface ListedTariffResponse {
+  readonly id: string;
+  readonly name: string;
+  readonly status: string;
+  readonly provider: string;
+  readonly currency: string;
+  readonly ratePerSecondMinor: string;
+  readonly customerChargeMinor: string;
+  readonly effectiveFrom: Date;
+  readonly effectiveUntil: Date | null;
+}
+
+function toListedTariffResponse(tariff: ListedTariff): ListedTariffResponse {
+  return {
+    id: tariff.id,
+    name: tariff.name,
+    status: tariff.status,
+    provider: tariff.provider,
+    currency: tariff.currency,
+    ratePerSecondMinor: tariff.ratePerSecondMinor.toString(),
+    customerChargeMinor: tariff.customerChargeMinor.toString(),
+    effectiveFrom: tariff.effectiveFrom,
+    effectiveUntil: tariff.effectiveUntil,
+  };
+}
+
 @Controller()
 export class TariffController {
   constructor(
-    private readonly tariff: VoiceTariffService,
+    @Inject(VoiceTariffService) private readonly tariff: VoiceTariffService,
     @Inject(ORGANIZATION_STORE) private readonly organizationStore: OrganizationStore,
     @Inject(AUDIT_STORE) private readonly auditStore: AuditStore,
   ) {}
@@ -61,7 +93,7 @@ export class TariffController {
   async listTariffs(
     @CurrentPrincipal() principal: Principal,
     @Param('organizationId') organizationId: string,
-  ): Promise<ListedTariff[]> {
+  ): Promise<ListedTariffResponse[]> {
     // Platform billing administrators may read any organization's tariffs
     // without holding a customer-organization membership. Platform authority is
     // checked first and is strictly separated from organization authority.
@@ -69,7 +101,8 @@ export class TariffController {
       principal.platformRole &&
       canActAsPlatform(principal.platformRole, 'platform:billing:read')
     ) {
-      return this.tariff.listTariffs(organizationId);
+      const tariffs = await this.tariff.listTariffs(organizationId);
+      return tariffs.map(toListedTariffResponse);
     }
 
     // Otherwise the caller must be an active member of the organization whose
@@ -105,8 +138,21 @@ export class TariffController {
       });
     }
 
-    const grants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
-    const effective = effectiveOrganizationPermissions(membership.role, grants);
+    // Custom grants come only from the trusted server-side store. Invalid or
+    // unavailable grant data fails closed (403 + denial audit), never open.
+    let effective: readonly OrganizationPermission[];
+    try {
+      const grants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
+      effective = effectiveOrganizationPermissions(membership.role, grants);
+    } catch {
+      await this.recordDenial(principal.userId, organizationId, 'billing:read', 'custom_grants_unavailable');
+      throw new ForbiddenException({
+        error: {
+          code: 'insufficient_permission',
+          message: 'This account does not have billing access for this organization.',
+        },
+      });
+    }
     if (!effective.includes('billing:read')) {
       await this.recordDenial(principal.userId, organizationId, 'billing:read', 'insufficient_permission');
       throw new ForbiddenException({
@@ -117,7 +163,8 @@ export class TariffController {
       });
     }
 
-    return this.tariff.listTariffs(organizationId);
+    const tariffs = await this.tariff.listTariffs(organizationId);
+    return tariffs.map(toListedTariffResponse);
   }
 
   /** `POST /admin/organizations/:organizationId/tariffs` */

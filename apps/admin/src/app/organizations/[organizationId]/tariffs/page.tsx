@@ -13,6 +13,8 @@ export type TariffRow = {
   readonly status: string;
   readonly provider: string;
   readonly currency: string;
+  // Integer minor units serialized as decimal strings by the API; never
+  // parse these through Number, which would lose precision above 2^53.
   readonly ratePerSecondMinor: string;
   readonly customerChargeMinor: string;
   readonly effectiveFrom: string;
@@ -35,7 +37,7 @@ function tariffStatusLabel(status: string): string {
 }
 
 function tariffRate(minor: string): string {
-  return `${minor}`;
+  return minor;
 }
 
 function tariffEffective(date: string): string {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 
 import { VoiceTariffService } from './voice-tariff.service.js';
@@ -191,8 +191,11 @@ describe('VoiceTariffService', () => {
       const { service, prisma } = buildService();
       prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
 
-      await expect(
-        service.createTariff(ORG, 'user-1', {
+      // Nest's exception message is just "Bad Request Exception"; the
+      // contract detail lives in the response body code/message.
+      let caught: unknown;
+      try {
+        await service.createTariff(ORG, 'user-1', {
           name: 'Too-big',
           currency: 'UGX',
           ratePerSecondMinor: 9223372036854775808n, // INT64_MAX + 1
@@ -200,8 +203,17 @@ describe('VoiceTariffService', () => {
           effectiveFrom: new Date('2026-06-01T00:00:00Z'),
           effectiveUntil: null,
           provider: 'at',
-        }),
-      ).rejects.toThrow(/out of range/);
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      expect((caught as BadRequestException).getResponse()).toMatchObject({
+        error: {
+          code: 'tariff_amount_out_of_range',
+          message: expect.stringContaining('ratePerSecondMinor must be between 0 and'),
+        },
+      });
       expect(prisma.voiceTariff.create).not.toHaveBeenCalled();
     });
 
@@ -209,8 +221,9 @@ describe('VoiceTariffService', () => {
       const { service, prisma } = buildService();
       prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
 
-      await expect(
-        service.createTariff(ORG, 'user-1', {
+      let caught: unknown;
+      try {
+        await service.createTariff(ORG, 'user-1', {
           name: 'Negative',
           currency: 'UGX',
           ratePerSecondMinor: 10n,
@@ -218,8 +231,17 @@ describe('VoiceTariffService', () => {
           effectiveFrom: new Date('2026-06-01T00:00:00Z'),
           effectiveUntil: null,
           provider: 'at',
-        }),
-      ).rejects.toThrow(/out of range/);
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(BadRequestException);
+      expect((caught as BadRequestException).getResponse()).toMatchObject({
+        error: {
+          code: 'tariff_amount_out_of_range',
+          message: expect.stringContaining('customerChargeMinor must be between 0 and'),
+        },
+      });
       expect(prisma.voiceTariff.create).not.toHaveBeenCalled();
     });
 
