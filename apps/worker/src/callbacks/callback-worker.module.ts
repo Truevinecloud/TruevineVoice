@@ -78,7 +78,7 @@ function observeSettlement(
         if (error instanceof Error && error.message === 'usage_settlement_conflict') {
           throw error;
         }
-        throw new Error('voice_usage_settlement_unavailable');
+        throw new Error('voice_usage_settlement_unavailable', { cause: error });
       }
     },
     dueReconciliations: (tx, limit) => observed(() => settlement.dueReconciliations(tx, limit)),

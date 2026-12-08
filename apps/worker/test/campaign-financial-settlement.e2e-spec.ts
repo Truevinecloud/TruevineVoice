@@ -212,7 +212,7 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
       await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Recovery ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER}::uuid, now())`;
       await tx.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, tariff_id, tariff_currency, tariff_rate_per_second_minor, tariff_fixed_charge_minor, billing_increment_seconds, rounding_mode, tariff_provider, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, ${RESERVE_MINOR.toString()}::bigint, ${TARIFF}, ${USER}::uuid, ${TARIFF}::uuid, 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0::bigint, 1, 'CEIL', 'fake', now(), now())`;
       await tx.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination) VALUES (${ORG}::uuid, ${recipientId}::uuid, ${campaignId}::uuid, ${CONTACT}::uuid, '+256700000001')`;
-      await tx.$executeRaw`INSERT INTO call_attempts (organization_id, id, campaign_id, execution_id, recipient_id, destination, attempt_number, state, created_at) VALUES (${ORG}::uuid, ${attemptId}::uuid, ${campaignId}::uuid, ${executionId}::uuid, ${recipientId}::uuid, '+256700000001', 1, 'ANSWERED'::"CallAttemptState", now())`;
+      await tx.$executeRaw`INSERT INTO call_attempts (organization_id, id, campaign_id, execution_id, recipient_id, destination, attempt_number, state, created_at) VALUES (${ORG}::uuid, ${attemptId}::uuid, ${campaignId}::uuid, ${executionId}::uuid, ${recipientId}::uuid, '+256700000001', 1, 'QUEUED'::"CallAttemptState", now())`;
       await tx.$executeRaw`INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id) VALUES (${source}, ${sessionId}, ${ORG}::uuid, ${attemptId}::uuid)`;
       await tx.$executeRaw`INSERT INTO campaign_dispatch_reservations (organization_id, id, attempt_id, amount_minor, currency, state, policy_version) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${attemptId}::uuid, ${RESERVE_MINOR.toString()}::bigint, 'UGX', 'HELD', ${TARIFF})`;
     });
@@ -220,6 +220,16 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     const settlement = new UsageSettlement();
     const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
     const balanceBefore = await walletBalance();
+
+    // Legal lifecycle from QUEUED: DIALING then ANSWERED before COMPLETED.
+    const drive = async (state: 'DIALING' | 'ANSWERED', label: string, at: Date): Promise<void> => {
+      const driveKey = createHash('sha256').update(`${label}-${RUN}-${attemptId}`).digest('hex');
+      await receipts.receive({ source, sessionId, eventKey: driveKey, state, receivedAt: at, occurredAt: at });
+      const driveRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${driveKey}`;
+      for (const r of driveRows) await receipts.process(r.id);
+    };
+    await drive('DIALING', 'recovery-dialing', new Date('2026-01-01T10:58:00.000Z'));
+    await drive('ANSWERED', 'recovery-answered', new Date('2026-01-01T10:59:00.000Z'));
 
     // First delivery carries no verified duration: fail closed, keep the
     // reservation HELD, and record durable reconciliation evidence.
