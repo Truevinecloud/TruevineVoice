@@ -104,16 +104,50 @@ describe('VoiceTariffService', () => {
   describe('listTariffs', () => {
     it('lists tariffs for the organization ordered by creation', async () => {
       const { service, prisma } = buildService();
-      const rows = [{ id: 'a', name: 'A', status: 'APPROVED' }];
+      const rows = [
+        {
+          id: 'a',
+          name: 'A',
+          status: 'APPROVED',
+          provider: 'generic',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+          effectiveUntil: null,
+        },
+      ];
       prisma.voiceTariff.findMany.mockResolvedValue(rows);
 
       const result = await service.listTariffs(ORG);
 
-      expect(result).toEqual(rows);
+      expect(result).toEqual([
+        {
+          id: 'a',
+          name: 'A',
+          status: 'APPROVED',
+          provider: 'generic',
+          currency: 'UGX',
+          ratePerSecondMinor: 10,
+          customerChargeMinor: 0,
+          effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+          effectiveUntil: null,
+        },
+      ]);
       expect(prisma.voiceTariff.findMany).toHaveBeenCalledWith({
         where: { organizationId: ORG },
         orderBy: { createdAt: 'desc' },
-        select: { id: true, name: true, status: true },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          provider: true,
+          currency: true,
+          ratePerSecondMinor: true,
+          customerChargeMinor: true,
+          effectiveFrom: true,
+          effectiveUntil: true,
+        },
       });
     });
   });

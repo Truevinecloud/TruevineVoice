@@ -10,6 +10,12 @@ export type TariffRow = {
   readonly id: string;
   readonly name: string;
   readonly status: string;
+  readonly provider: string;
+  readonly currency: string;
+  readonly ratePerSecondMinor: number;
+  readonly customerChargeMinor: number;
+  readonly effectiveFrom: string;
+  readonly effectiveUntil: string | null;
 };
 
 export type TariffStatus = 'DRAFT' | 'APPROVED' | 'REVOKED';
@@ -25,6 +31,18 @@ function tariffStatusLabel(status: string): string {
     default:
       return status;
   }
+}
+
+function tariffRate(minor: number): string {
+  return `${minor}`;
+}
+
+function tariffEffective(date: string): string {
+  return new Date(date).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 type MembershipSummary = {
@@ -260,6 +278,12 @@ export default function OrganizationTariffsPage({
                   <thead>
                     <tr>
                       <th>Name</th>
+                      <th>Provider</th>
+                      <th>Currency</th>
+                      <th>Rate / sec</th>
+                      <th>Customer charge</th>
+                      <th>Effective from</th>
+                      <th>Effective until</th>
                       <th>Status</th>
                       <th>Actions</th>
                     </tr>
@@ -268,6 +292,19 @@ export default function OrganizationTariffsPage({
                     {tariffs.map((tariff) => (
                       <tr key={tariff.id}>
                         <td>{tariff.name}</td>
+                        <td>{tariff.provider}</td>
+                        <td>{tariff.currency}</td>
+                        <td>
+                          {tariffRate(tariff.ratePerSecondMinor)}
+                          {` ${tariff.currency}`}
+                        </td>
+                        <td>{tariffRate(tariff.customerChargeMinor)}</td>
+                        <td>{tariffEffective(tariff.effectiveFrom)}</td>
+                        <td>
+                          {tariff.effectiveUntil
+                            ? tariffEffective(tariff.effectiveUntil)
+                            : '—'}
+                        </td>
                         <td>
                           <span className={`status status-${tariff.status.toLowerCase()}`}>
                             {tariffStatusLabel(tariff.status)}
