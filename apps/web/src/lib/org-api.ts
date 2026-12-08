@@ -1,5 +1,6 @@
 /**
- * Server-side reads of organization data.
+ * Server-side reads of organization data, plus the browser-side spending-cap
+ * update below.
  *
  * Every call forwards the caller's session cookie to the API, which re-checks
  * membership and permission. Nothing here decides access; it only relays.
@@ -11,6 +12,7 @@
 
 import { cookies } from 'next/headers';
 
+import { ApiError, request } from './api';
 import { apiRequest } from './api-target';
 import type { RolesResponse } from './role-types';
 
@@ -21,6 +23,13 @@ export interface Organization {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
+}
+
+/** The organization's spending-cap setting as returned by the API. */
+export interface OrganizationSpendingCap {
+  readonly organizationId: string;
+  readonly spendingCapMinor: string;
+  readonly currency: string;
 }
 
 /** A member as the API returns it. Never includes the password hash. */
@@ -101,6 +110,40 @@ async function readJson<T>(path: string): Promise<T | null> {
 
 export async function fetchOrganization(organizationId: string): Promise<Organization | null> {
   return readJson<Organization>(`/organizations/${organizationId}`);
+}
+
+/**
+ * Updates the organization's spending cap.
+ *
+ * Unlike the reads above this is a browser-side mutation: it goes through
+ * `request()` from `./api`, which supplies the JSON body and the CSRF header
+ * from the `tv_csrf` cookie and surfaces API errors as `ApiError`. The API
+ * re-checks terms and `billing:update` membership for the organization in
+ * the path; nothing here decides access.
+ *
+ * The amount travels as a decimal string in integer UGX minor units — never
+ * a JSON number, which cannot represent every bigint exactly — and is
+ * validated to exactly the shape the API accepts before anything is sent.
+ */
+export async function updateSpendingCapMinor(
+  organizationId: string,
+  spendingCapMinor: string,
+  send: (path: string, body: unknown) => Promise<OrganizationSpendingCap> = (path, body) =>
+    request<OrganizationSpendingCap>(path, { method: 'PATCH', body }),
+): Promise<OrganizationSpendingCap> {
+  if (!/^(0|[1-9][0-9]*)$/.test(spendingCapMinor)) {
+    throw new ApiError(
+      400,
+      'invalid_spending_cap',
+      'Spending cap must be a whole UGX minor-unit amount as text.',
+    );
+  }
+  if (BigInt(spendingCapMinor) > 9223372036854775807n) {
+    throw new ApiError(400, 'invalid_spending_cap', 'Spending cap exceeds the supported limit.');
+  }
+  return send(`/organizations/${encodeURIComponent(organizationId)}/spending-cap`, {
+    spendingCapMinor,
+  });
 }
 
 export async function fetchMembers(organizationId: string): Promise<readonly Member[] | null> {
