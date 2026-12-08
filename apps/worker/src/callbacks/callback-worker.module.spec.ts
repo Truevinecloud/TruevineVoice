@@ -128,7 +128,7 @@ describe('callback worker composition gates', () => {
     const stub = {
       settle: vi.fn(async () => 'SETTLED' as const),
       dueReconciliations: vi.fn(async () => [row]),
-      reconcile: vi.fn(async () => 'SETTLED' as const),
+      reconcile: vi.fn(async (_tx: unknown, _input: unknown) => 'SETTLED' as const),
       seedReconciliationsFromReceipts: vi.fn(async () => 0),
     };
     const tx = {};
