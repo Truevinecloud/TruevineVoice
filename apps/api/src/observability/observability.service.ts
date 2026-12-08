@@ -42,6 +42,7 @@ import {
   createNotificationServiceFromEnv,
   paymentMonitor,
   type MetricCollector,
+  type MetricSamplePoint,
 } from '@truevine/shared';
 import { collectQueueDepth, type ReadOnlyQueue } from '@truevine/queue';
 
@@ -89,11 +90,12 @@ export class ObservabilityService
       // that one case when the read itself succeeded.
       {
         name: 'queue-metrics',
-        collect: async () => {
+        collect: async (): Promise<Record<string, MetricSamplePoint>> => {
           try {
             const sample = await collectQueueDepth(
               this.campaignQueue as unknown as ReadOnlyQueue,
             );
+            const status = sample.status as MetricSamplePoint['status'];
             const oldestWaitingAgeMs =
               sample.status === 'ok' &&
               sample.waiting === 0 &&
@@ -101,16 +103,16 @@ export class ObservabilityService
                 ? 0
                 : sample.oldestWaitingAgeMs;
             return {
-              'queue.waiting': { value: sample.waiting, status: sample.status },
-              'queue.active': { value: sample.active, status: sample.status },
-              'queue.delayed': { value: sample.delayed, status: sample.status },
-              'queue.failed': { value: sample.failed, status: sample.status },
-              'queue.oldestWaitingAgeMs': { value: oldestWaitingAgeMs, status: sample.status },
-              'queue.stalled': { value: sample.stalled, status: sample.status },
-              'queue.retried': { value: sample.retried, status: sample.status },
+              'queue.waiting': { value: sample.waiting, status },
+              'queue.active': { value: sample.active, status },
+              'queue.delayed': { value: sample.delayed, status },
+              'queue.failed': { value: sample.failed, status },
+              'queue.oldestWaitingAgeMs': { value: oldestWaitingAgeMs, status },
+              'queue.stalled': { value: sample.stalled, status },
+              'queue.retried': { value: sample.retried, status },
               'queue.totalRetryAttempts': {
                 value: sample.totalRetryAttempts,
-                status: sample.status,
+                status,
               },
             };
           } catch {
