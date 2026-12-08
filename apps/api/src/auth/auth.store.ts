@@ -231,6 +231,19 @@ export interface OrganizationStore {
   updateName(organizationId: string, name: string): Promise<OrganizationRecord>;
 
   /**
+   * The organization's UGX spending cap in integer minor units.
+   *
+   * Kept off {@link OrganizationRecord} deliberately: that record is returned
+   * to clients as a profile view, and a raw bigint column cannot cross JSON.
+   * The cap is a billing control, read and written through these two methods
+   * and serialized as a decimal string at the HTTP boundary.
+   */
+  readSpendingCapMinor(organizationId: string): Promise<bigint>;
+
+  /** Sets the organization's UGX spending cap in integer minor units. */
+  updateSpendingCapMinor(organizationId: string, spendingCapMinor: bigint): Promise<bigint>;
+
+  /**
    * Every membership the user holds, across all organizations.
    *
    * The one method here that is deliberately not organization-scoped: it exists

@@ -77,6 +77,21 @@ export interface OrganizationView {
   readonly name: string;
 }
 
+/**
+ * The organization's spending-cap setting as returned to a client.
+ *
+ * The cap is carried as a decimal string in integer UGX minor units (never a
+ * JSON number, which cannot represent every bigint exactly) alongside its
+ * explicit currency, because an amount without a currency is incomplete.
+ */
+export interface OrganizationSpendingCapView {
+  readonly organizationId: string;
+  readonly spendingCapMinor: string;
+  readonly currency: string;
+}
+
+const MAX_SPENDING_CAP_MINOR = 9223372036854775807n;
+
 /** An invitation as returned to a client. Never includes the token. */
 export interface InvitationView {
   readonly id: string;
@@ -205,6 +220,88 @@ export class OrganizationsService {
           await this.audit(organizationId, actorUserId, 'authorization.denied', 'DENIED', {
             reason: error.code,
             attemptedAction: 'organization.profile_updated',
+            claimedTarget: { type: 'organization', id: organizationId },
+          }).catch(() => process.stderr.write('[audit] Denial recording unavailable.\n'));
+        throw error;
+      });
+  }
+
+  /**
+   * Sets the organization's UGX spending cap in integer minor units.
+   *
+   * Mirrors {@link updateProfile}: the change runs in one transaction under
+   * the organization lock, membership/permission/suspension are rechecked
+   * against fresh rows inside it, and the committed change is audited in the
+   * same transaction. The route additionally declares `billing:update`, so
+   * platform authority alone (which holds no organization membership) can
+   * never reach this method. Unlike tariff audits, which omit rate amounts
+   * that are already customer-facing prices, the before/after cap values are
+   * recorded here: the cap is an internal financial control whose history
+   * operators need, and this trail is the append-only internal record.
+   */
+  async updateSpendingCap(
+    organizationId: string,
+    actorUserId: string,
+    spendingCapMinor: bigint,
+    reason?: unknown,
+  ): Promise<OrganizationSpendingCapView> {
+    return this.transactions
+      .run(async (stores) => {
+        const scoped = new OrganizationsService(
+          stores.organizations,
+          stores.auth,
+          stores.audit,
+          this.emailSender,
+          this.webPublicUrl,
+          this.termsVersion,
+          this.transactions,
+          this.rateLimiter,
+        );
+        await stores.lockOrganization(organizationId);
+        const freshActor = await stores.organizations.findMembership(organizationId, actorUserId);
+        const freshOrg = await stores.organizations.findOrganizationById(organizationId);
+        if (
+          !freshActor ||
+          !freshOrg ||
+          freshOrg.suspendedAt ||
+          !can(freshActor.role, 'billing:update')
+        )
+          throw cannotDelegate();
+
+        if (spendingCapMinor < 0n || spendingCapMinor > MAX_SPENDING_CAP_MINOR) {
+          throw new AuthError(
+            'invalid_spending_cap',
+            'Spending cap must be between 0 and 9223372036854775807 minor units.',
+            400,
+          );
+        }
+
+        const audit = auditReason(reason, 'organization_spending_cap_update');
+        const before = await stores.organizations.readSpendingCapMinor(organizationId);
+        const after = await stores.organizations.updateSpendingCapMinor(
+          organizationId,
+          spendingCapMinor,
+        );
+
+        await scoped.audit(organizationId, actorUserId, 'organization.spending_cap_updated', 'SUCCESS', {
+          organizationId,
+          ...mutationAudit({
+            targetType: 'organization',
+            targetId: organizationId,
+            before: { spendingCapMinor: before.toString() },
+            change: { fields: ['spendingCapMinor'] },
+            after: { spendingCapMinor: after.toString() },
+            ...audit,
+          }),
+        });
+
+        return { organizationId, spendingCapMinor: after.toString(), currency: 'UGX' };
+      })
+      .catch(async (error) => {
+        if (error instanceof AuthError)
+          await this.audit(organizationId, actorUserId, 'authorization.denied', 'DENIED', {
+            reason: error.code,
+            attemptedAction: 'organization.spending_cap_updated',
             claimedTarget: { type: 'organization', id: organizationId },
           }).catch(() => process.stderr.write('[audit] Denial recording unavailable.\n'));
         throw error;

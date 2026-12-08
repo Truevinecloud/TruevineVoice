@@ -793,6 +793,137 @@ describe('OrganizationsService delegation', () => {
   });
 });
 
+describe('OrganizationsService spending cap', () => {
+  let auth: FakeAuthStore;
+  let organizations: FakeOrganizationStore;
+  let audit: FakeAuditStore;
+  let service: OrganizationsService;
+
+  beforeEach(() => {
+    auth = new FakeAuthStore();
+    organizations = new FakeOrganizationStore();
+    audit = new FakeAuditStore();
+    service = new OrganizationsService(
+      organizations,
+      auth,
+      audit,
+      new NullEmailSender(),
+      WEB_BASE,
+      TERMS,
+      new FakeSecurityTransaction(auth, organizations, audit, new FakeCustomRoleStore()),
+      permissiveLimiter,
+    );
+  });
+
+  it('lets a billing member set the cap and audits before/after values', async () => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+    organizations.spendingCaps.set('org-1', 424242n);
+
+    const view = await service.updateSpendingCap('org-1', 'user-1', 1000n);
+
+    expect(view).toEqual({ organizationId: 'org-1', spendingCapMinor: '1000', currency: 'UGX' });
+    await expect(organizations.readSpendingCapMinor('org-1')).resolves.toBe(1000n);
+    const success = audit.events.find((event) => event.action === 'organization.spending_cap_updated');
+    expect(success?.outcome).toBe('SUCCESS');
+    expect(JSON.stringify(success?.metadata)).toContain('424242');
+    expect(JSON.stringify(success?.metadata)).toContain('1000');
+  });
+
+  it('accepts the boundary values 0 and the PostgreSQL bigint maximum', async () => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+
+    await expect(service.updateSpendingCap('org-1', 'user-1', 0n)).resolves.toMatchObject({
+      spendingCapMinor: '0',
+    });
+    await expect(
+      service.updateSpendingCap('org-1', 'user-1', 9223372036854775807n),
+    ).resolves.toMatchObject({ spendingCapMinor: '9223372036854775807' });
+  });
+
+  it('denies a member without billing:update and records the denial', async () => {
+    seedOwner(auth, organizations, { role: 'ADMIN' });
+    organizations.spendingCaps.set('org-1', 500n);
+
+    await expect(service.updateSpendingCap('org-1', 'user-1', 1000n)).rejects.toMatchObject({
+      code: 'cannot_delegate_beyond_own_authority',
+    });
+    await expect(organizations.readSpendingCapMinor('org-1')).resolves.toBe(500n);
+    expect(audit.events.some((event) => event.action === 'organization.spending_cap_updated')).toBe(
+      false,
+    );
+    expect(audit.events.some((event) => event.action === 'authorization.denied')).toBe(true);
+  });
+
+  it('denies a viewer', async () => {
+    seedOwner(auth, organizations, { role: 'VIEWER' });
+
+    await expect(service.updateSpendingCap('org-1', 'user-1', 1000n)).rejects.toMatchObject({
+      code: 'cannot_delegate_beyond_own_authority',
+    });
+    await expect(organizations.readSpendingCapMinor('org-1')).resolves.toBe(0n);
+  });
+
+  it('denies setting another organization cap (cross-tenant)', async () => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+    organizations.organizations.push({
+      id: 'org-2',
+      slug: 'other',
+      name: 'Other Org',
+      suspendedAt: null,
+    });
+    organizations.spendingCaps.set('org-2', 500n);
+
+    await expect(service.updateSpendingCap('org-2', 'user-1', 1000n)).rejects.toMatchObject({
+      code: 'cannot_delegate_beyond_own_authority',
+    });
+    await expect(organizations.readSpendingCapMinor('org-2')).resolves.toBe(500n);
+    expect(
+      audit.events.some(
+        (event) =>
+          event.action === 'organization.spending_cap_updated' && event.outcome === 'SUCCESS',
+      ),
+    ).toBe(false);
+  });
+
+  it('denies a caller with no membership at all', async () => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+
+    await expect(service.updateSpendingCap('org-1', 'user-unknown', 1000n)).rejects.toMatchObject({
+      code: 'cannot_delegate_beyond_own_authority',
+    });
+  });
+
+  it('denies setting the cap of a suspended organization', async () => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+    organizations.organizations[0]!.suspendedAt = new Date('2026-06-01T00:00:00Z');
+
+    await expect(service.updateSpendingCap('org-1', 'user-1', 1000n)).rejects.toMatchObject({
+      code: 'cannot_delegate_beyond_own_authority',
+    });
+    await expect(organizations.readSpendingCapMinor('org-1')).resolves.toBe(0n);
+  });
+
+  it.each([
+    ['negative', -1n],
+    ['above the bigint maximum', 9223372036854775808n],
+  ])('rejects a %s cap without writing or auditing success', async (_label, cap) => {
+    seedOwner(auth, organizations, { role: 'BILLING' });
+    organizations.spendingCaps.set('org-1', 500n);
+
+    await expect(service.updateSpendingCap('org-1', 'user-1', cap)).rejects.toMatchObject({
+      code: 'invalid_spending_cap',
+      status: 400,
+    });
+    await expect(organizations.readSpendingCapMinor('org-1')).resolves.toBe(500n);
+    expect(
+      audit.events.some(
+        (event) =>
+          event.action === 'organization.spending_cap_updated' && event.outcome === 'SUCCESS',
+      ),
+    ).toBe(false);
+  });
+});
+
 describe('OrganizationsService invitations', () => {
   let auth: FakeAuthStore;
   let organizations: FakeOrganizationStore;
