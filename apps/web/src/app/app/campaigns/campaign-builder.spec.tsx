@@ -318,15 +318,9 @@ describe('CampaignBuilder', () => {
     await act(async () => {
       setInputValue(name, 'Big audience');
     });
-    const checkedSetter = Object.getOwnPropertyDescriptor(
-      window.HTMLInputElement.prototype,
-      'checked',
-    )!.set!;
     for (const box of host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
       await act(async () => {
-        checkedSetter.call(box, true);
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-        box.dispatchEvent(new Event('change', { bubbles: true }));
+        box.click();
       });
     }
     const form = host!.querySelector('form')!;

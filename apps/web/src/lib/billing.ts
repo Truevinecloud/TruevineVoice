@@ -36,8 +36,13 @@ export interface Billing {
  * `formatAnalyticsMoney` in `./analytics`.
  */
 export function formatMoneyMinor(amountMinor: string, currency: string): string {
+  // Strict shape first: `BigInt('')` is 0n and `BigInt('0x10')` parses hex,
+  // neither of which is a canonical integer minor-unit string from the API.
+  if (typeof amountMinor !== 'string' || !/^-?[0-9]+$/.test(amountMinor.trim())) {
+    return `${currency} unavailable`;
+  }
   try {
-    const value = BigInt(amountMinor);
+    const value = BigInt(amountMinor.trim());
     if (currency === 'UGX') {
       return `UGX ${value.toLocaleString('en-UG')}`;
     }

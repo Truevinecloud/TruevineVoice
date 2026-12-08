@@ -18,9 +18,10 @@ function isPastScheduledAt(scheduledAt: string | null | undefined): boolean {
 
 /** Parses an integer minor-unit string; `null` when malformed (fail closed). */
 function parseMinor(amountMinor: string | undefined): bigint | null {
-  if (amountMinor === undefined) return null;
+  // `BigInt('')` is 0n, so the canonical shape is enforced before parsing.
+  if (amountMinor === undefined || !/^-?[0-9]+$/.test(amountMinor.trim())) return null;
   try {
-    return BigInt(amountMinor);
+    return BigInt(amountMinor.trim());
   } catch {
     return null;
   }
