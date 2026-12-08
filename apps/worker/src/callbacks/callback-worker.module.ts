@@ -42,20 +42,49 @@ export function loadCallbackSettlement(
   return env['VOICE_USAGE_BILLING_AUTHORIZED'] === 'true' ? new UsageSettlement() : undefined;
 }
 
-/** Records settlement failures before the receipt transaction rolls back. */
+/**
+ * Records settlement failures before the receipt transaction rolls back.
+ *
+ * The wrapper must also delegate the reconciliation surface
+ * (dueReconciliations / reconcile / seedReconciliationsFromReceipts):
+ * CallbackReceipts.processReconciliations() discovers those methods on the
+ * settlement object it was constructed with, so a settle-only wrapper would
+ * silently disable durable reconciliation in the worker.
+ */
 function observeSettlement(
   settlement: UsageSettlement,
   observability: ObservabilityService,
-): CallbackSettlement {
+): CallbackSettlement & {
+  dueReconciliations: UsageSettlement['dueReconciliations'];
+  reconcile: UsageSettlement['reconcile'];
+  seedReconciliationsFromReceipts: UsageSettlement['seedReconciliationsFromReceipts'];
+} {
+  const observed = async <T>(operation: () => Promise<T>): Promise<T> => {
+    try {
+      return await operation();
+    } catch (error) {
+      observability.recordPaymentFailure();
+      throw error;
+    }
+  };
   return {
     async settle(tx, input) {
       try {
         return await settlement.settle(tx, input);
-      } catch {
+      } catch (error) {
         observability.recordPaymentFailure();
+        // Preserve the fail-closed conflict code so durable receipt outcomes
+        // can distinguish rejected conflicting evidence from an outage.
+        if (error instanceof Error && error.message === 'usage_settlement_conflict') {
+          throw error;
+        }
         throw new Error('voice_usage_settlement_unavailable');
       }
     },
+    dueReconciliations: (tx, limit) => observed(() => settlement.dueReconciliations(tx, limit)),
+    reconcile: (tx, input) => observed(() => settlement.reconcile(tx, input)),
+    seedReconciliationsFromReceipts: (tx, limit) =>
+      observed(() => settlement.seedReconciliationsFromReceipts(tx, limit)),
   };
 }
 

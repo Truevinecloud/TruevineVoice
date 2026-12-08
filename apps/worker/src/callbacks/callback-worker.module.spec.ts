@@ -114,6 +114,37 @@ describe('callback worker composition gates', () => {
     expect(obs.recordPaymentFailure).not.toHaveBeenCalled();
   });
 
+  it('delegates durable reconciliation through the observed settlement wrapper', async () => {
+    const obs = observability();
+    const row = {
+      organization_id: '00000000-0000-4000-8000-000000000001',
+      attempt_id: '00000000-0000-4000-8000-000000000002',
+      source: 'fake',
+      session_id: 'session-1',
+      receipt_event_key: 'a'.repeat(64),
+      requested_state: 'COMPLETED',
+      provider_duration_seconds: 2,
+    };
+    const stub = {
+      settle: vi.fn(async () => 'SETTLED' as const),
+      dueReconciliations: vi.fn(async () => [row]),
+      reconcile: vi.fn(async () => 'SETTLED' as const),
+      seedReconciliationsFromReceipts: vi.fn(async () => 0),
+    };
+    const tx = {};
+    const db = {
+      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(tx)),
+    };
+
+    const receipts = createCallbackReceiptSource(db as never, stub as never, obs);
+
+    await expect(receipts?.processReconciliations?.()).resolves.toBe(1);
+    expect(stub.seedReconciliationsFromReceipts).toHaveBeenCalledTimes(1);
+    expect(stub.dueReconciliations).toHaveBeenCalledTimes(1);
+    expect(stub.reconcile).toHaveBeenCalledTimes(1);
+    expect(stub.reconcile.mock.calls[0]?.[1]).toEqual(row);
+  });
+
   it('rejects receipt processing failures instead of silently acknowledging work', async () => {
     const obs = observability();
     receipts.process.mockRejectedValueOnce(new Error('settlement failed'));

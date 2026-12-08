@@ -233,6 +233,15 @@ describe('CampaignActivationService', () => {
     expect(detail(err)).toContain('Approved voice tariff');
   });
 
+  it('blocks activation when the rated tariff differs from the snapshot tariff', async () => {
+    const { service, store } = serviceFactory({
+      pricing: { resolve: async () => ({ ...FULL_PRICING, version: 'tariff-2' }) },
+    });
+    const err = await expectError(service.activate(ORG, ACTOR, CAMPAIGN, { status: 'ACTIVE' }));
+    expect(detail(err)).toContain('Approved voice tariff');
+    expect(store.calls).not.toContain(`createActivation:${ORG}`);
+  });
+
   it('blocks activation when the spending cap is exceeded', async () => {
     const { service } = serviceFactory({
       pricing: { resolve: async () => ({ ...FULL_PRICING, exceedsSpendingCap: true }) },

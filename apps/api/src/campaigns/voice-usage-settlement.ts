@@ -22,6 +22,9 @@ export class VoiceUsageSettlement implements CallbackSettlement {
       eventKey: input.eventKey,
       state: input.state,
       occurredAt: input.occurredAt,
+      // Verified provider-duration evidence must reach settlement intact;
+      // dropping it would force every API-side callback into reconciliation.
+      providerDurationSeconds: input.providerDurationSeconds ?? null,
     });
   }
 }
