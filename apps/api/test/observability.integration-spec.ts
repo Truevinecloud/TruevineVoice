@@ -51,6 +51,9 @@ describe('ObservabilityController (integration)', () => {
     expect(state.samples['queue.waiting']).toMatchObject({ value: 0, status: 'ok' });
     expect(state.samples['queue.failed']).toMatchObject({ value: 0, status: 'ok' });
     expect(state.samples['queue.oldestWaitingAgeMs']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.stalled']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.retried']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.totalRetryAttempts']).toMatchObject({ value: 0, status: 'ok' });
 
     // Verify samples have correct structure
     for (const [, sample] of Object.entries(state.samples)) {
