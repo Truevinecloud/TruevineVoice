@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 
 import { VoiceTariffService } from './voice-tariff.service.js';
@@ -128,8 +128,8 @@ describe('VoiceTariffService', () => {
           status: 'APPROVED',
           provider: 'generic',
           currency: 'UGX',
-          ratePerSecondMinor: 10,
-          customerChargeMinor: 0,
+          ratePerSecondMinor: '10',
+          customerChargeMinor: '0',
           effectiveFrom: new Date('2026-01-01T00:00:00Z'),
           effectiveUntil: null,
         },
@@ -148,6 +148,110 @@ describe('VoiceTariffService', () => {
           effectiveFrom: true,
           effectiveUntil: true,
         },
+      });
+    });
+
+    it('serializes large minor-unit values as exact decimal strings, not rounded numbers', async () => {
+      const { service, prisma } = buildService();
+      // Values above Number.MAX_SAFE_INTEGER (9007199254740991) must survive
+      // HTTP serialization exactly as decimal strings.
+      const rows = [
+        {
+          id: 'big-rate',
+          name: 'High-rate',
+          status: 'DRAFT',
+          provider: 'generic',
+          currency: 'UGX',
+          ratePerSecondMinor: 9007199254740993n, // MAX_SAFE_INTEGER + 2
+          customerChargeMinor: 9223372036854775807n, // INT64_MAX
+          effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+          effectiveUntil: null,
+        },
+      ];
+      prisma.voiceTariff.findMany.mockResolvedValue(rows);
+
+      const result = await service.listTariffs(ORG);
+
+      expect(result).toEqual([
+        {
+          id: 'big-rate',
+          name: 'High-rate',
+          status: 'DRAFT',
+          provider: 'generic',
+          currency: 'UGX',
+          ratePerSecondMinor: '9007199254740993',
+          customerChargeMinor: '9223372036854775807',
+          effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+          effectiveUntil: null,
+        },
+      ]);
+    });
+
+    it('rejects a rate above the bigint ceiling', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
+
+      await expect(
+        service.createTariff(ORG, 'user-1', {
+          name: 'Too-big',
+          currency: 'UGX',
+          ratePerSecondMinor: 9223372036854775808n, // INT64_MAX + 1
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+        }),
+      ).rejects.toThrow(/out of range/);
+      expect(prisma.voiceTariff.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a negative customer charge', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
+
+      await expect(
+        service.createTariff(ORG, 'user-1', {
+          name: 'Negative',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: -1n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+        }),
+      ).rejects.toThrow(/out of range/);
+      expect(prisma.voiceTariff.create).not.toHaveBeenCalled();
+    });
+
+    it('accepts the maximum valid minor-unit value at the boundary', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
+      prisma.voiceTariff.create.mockResolvedValue({ id: 'boundary-tariff' });
+
+      await service.createTariff(ORG, 'user-1', {
+        name: 'Boundary',
+        currency: 'UGX',
+        ratePerSecondMinor: 9223372036854775807n, // INT64_MAX
+        customerChargeMinor: 0n,
+        effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+        effectiveUntil: null,
+        provider: 'at',
+      });
+
+      expect(prisma.voiceTariff.create).toHaveBeenCalledWith({
+        data: {
+          organizationId: ORG,
+          name: 'Boundary',
+          currency: 'UGX',
+          ratePerSecondMinor: 9223372036854775807n,
+          customerChargeMinor: 0n,
+          status: 'DRAFT',
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+          createdById: 'user-1',
+        },
+        select: { id: true },
       });
     });
   });

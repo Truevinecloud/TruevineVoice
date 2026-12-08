@@ -5,7 +5,7 @@
  * `undefined` when no such tariff exists, which makes activation fail closed.
  */
 
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
@@ -15,6 +15,22 @@ import { PrismaVoiceTariffStore } from './voice-tariff.store.js';
 import type { ApprovedTariff } from './voice-tariff.store.js';
 
 const DEFAULT_ESTIMATED_SECONDS_PER_CALL = 60;
+
+// PostgreSQL `bigint` ceiling, mirroring @truevine/pricing's `maximumMinor`.
+// Tariff rates and customer charges are integer minor units; this bound keeps
+// every stored value safely serializable as a decimal string over HTTP.
+const MAXIMUM_MINOR = 9_223_372_036_854_775_807n;
+
+function assertMinorInRange(value: bigint, field: string): void {
+  if (value < 0n || value > MAXIMUM_MINOR) {
+    throw new BadRequestException({
+      error: {
+        code: 'tariff_amount_out_of_range',
+        message: `${field} must be between 0 and ${MAXIMUM_MINOR.toString()} minor units.`,
+      },
+    });
+  }
+}
 
 export interface TariffPrice {
   readonly tariff: ApprovedTariff;
@@ -27,8 +43,8 @@ export interface ListedTariff {
   readonly status: string;
   readonly provider: string;
   readonly currency: string;
-  readonly ratePerSecondMinor: number;
-  readonly customerChargeMinor: number;
+  readonly ratePerSecondMinor: string;
+  readonly customerChargeMinor: string;
   readonly effectiveFrom: Date;
   readonly effectiveUntil: Date | null;
 }
@@ -81,8 +97,8 @@ export class VoiceTariffService {
       status: row.status,
       provider: row.provider,
       currency: row.currency,
-      ratePerSecondMinor: Number(row.ratePerSecondMinor),
-      customerChargeMinor: Number(row.customerChargeMinor),
+      ratePerSecondMinor: row.ratePerSecondMinor.toString(),
+      customerChargeMinor: row.customerChargeMinor.toString(),
       effectiveFrom: row.effectiveFrom,
       effectiveUntil: row.effectiveUntil,
     }));
@@ -94,6 +110,8 @@ export class VoiceTariffService {
     createdByUserId: string,
     input: CreateTariffInput,
   ): Promise<{ readonly id: string }> {
+    assertMinorInRange(input.ratePerSecondMinor, 'ratePerSecondMinor');
+    assertMinorInRange(input.customerChargeMinor, 'customerChargeMinor');
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.voiceTariff.findFirst({
         where: {
