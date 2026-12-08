@@ -284,6 +284,18 @@ export class FakeOrganizationStore implements OrganizationStore {
     return organization;
   }
 
+  /** UGX spending caps in integer minor units, keyed by organization id. */
+  spendingCaps = new Map<string, bigint>([['org-1', 0n]]);
+
+  async readSpendingCapMinor(organizationId: string): Promise<bigint> {
+    return this.spendingCaps.get(organizationId) ?? 0n;
+  }
+
+  async updateSpendingCapMinor(organizationId: string, spendingCapMinor: bigint): Promise<bigint> {
+    this.spendingCaps.set(organizationId, spendingCapMinor);
+    return spendingCapMinor;
+  }
+
   async listMembershipsForUser(userId: string) {
     return this.memberships
       .filter((membership) => membership.userId === userId)
