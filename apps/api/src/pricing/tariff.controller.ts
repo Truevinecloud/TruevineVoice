@@ -24,7 +24,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-import { can, canActAsPlatform, assertKnownAuditAction } from '@truevine/auth';
+import {
+  assertKnownAuditAction,
+  canActAsPlatform,
+  effectiveOrganizationPermissions,
+  type OrganizationPermission,
+} from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
@@ -38,7 +43,7 @@ import {
 import type { Principal } from '../auth/principal.js';
 import { mutationAudit } from '../auth/sensitive-audit.js';
 import { AUDIT_STORE, ORGANIZATION_STORE, type AuditStore, type OrganizationStore } from '../auth/tokens.js';
-import { VoiceTariffService } from './voice-tariff.service.js';
+import { VoiceTariffService, type ListedTariff } from './voice-tariff.service.js';
 
 const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
 
@@ -56,9 +61,10 @@ export class TariffController {
   async listTariffs(
     @CurrentPrincipal() principal: Principal,
     @Param('organizationId') organizationId: string,
-  ): Promise<{ readonly id: string; readonly name: string; readonly status: string }[]> {
+  ): Promise<ListedTariff[]> {
     // Platform billing administrators may read any organization's tariffs
-    // without holding a customer-organization membership.
+    // without holding a customer-organization membership. Platform authority is
+    // checked first and is strictly separated from organization authority.
     if (
       principal.platformRole &&
       canActAsPlatform(principal.platformRole, 'platform:billing:read')
@@ -66,13 +72,43 @@ export class TariffController {
       return this.tariff.listTariffs(organizationId);
     }
 
-    // Otherwise the caller must be a member of the organization with `billing:read`.
+    // Otherwise the caller must be an active member of the organization whose
+    // effective permissions (role grants plus any custom delegable grants)
+    // include `billing:read`.
     const membership = await this.organizationStore.findMembership(
       organizationId,
       principal.userId,
     );
-    if (!membership || !can(membership.role, 'billing:read')) {
-      await this.recordDenial(principal.userId, organizationId, 'billing:read');
+    if (!membership) {
+      await this.recordDenial(principal.userId, organizationId, 'billing:read', 'no_membership');
+      throw new ForbiddenException({
+        error: {
+          code: 'insufficient_permission',
+          message: 'This account does not have billing access for this organization.',
+        },
+      });
+    }
+
+    const organization = await this.organizationStore.findOrganizationById(organizationId);
+    if (!organization || organization.suspendedAt) {
+      await this.recordDenial(
+        principal.userId,
+        organizationId,
+        'billing:read',
+        organization ? 'organization_suspended' : 'no_organization',
+      );
+      throw new ForbiddenException({
+        error: {
+          code: 'insufficient_permission',
+          message: 'This account does not have billing access for this organization.',
+        },
+      });
+    }
+
+    const grants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
+    const effective = effectiveOrganizationPermissions(membership.role, grants);
+    if (!effective.includes('billing:read')) {
+      await this.recordDenial(principal.userId, organizationId, 'billing:read', 'insufficient_permission');
       throw new ForbiddenException({
         error: {
           code: 'insufficient_permission',
@@ -139,7 +175,8 @@ export class TariffController {
   private async recordDenial(
     userId: string,
     organizationId: string,
-    permission: string,
+    permission: OrganizationPermission,
+    reason: string,
   ): Promise<void> {
     assertKnownAuditAction('authorization.denied');
     try {
@@ -151,14 +188,14 @@ export class TariffController {
         outcome: 'DENIED',
         metadata: {
           permission,
-          reason: 'insufficient_permission',
+          reason,
           ...mutationAudit({
             targetType: 'organization',
             targetId: organizationId,
             before: null,
             change: { attemptedPermission: permission },
             after: null,
-            reasonCode: 'insufficient_permission',
+            reasonCode: reason,
           }),
         },
       });
