@@ -466,7 +466,7 @@ export default function VoiceProvidersPage() {
                       defaultValue={configuration.username || (environment === 'SANDBOX' ? 'sandbox' : '')}
                       required
                       maxLength={128}
-                      pattern="[A-Za-z0-9_-]{1,128}"
+                      pattern="[A-Za-z0-9_\-]{1,128}"
                       aria-invalid={Boolean(fieldErrors.username) || undefined}
                       aria-describedby={
                         fieldErrors.username ? 'vp-username-hint vp-username-error' : 'vp-username-hint'

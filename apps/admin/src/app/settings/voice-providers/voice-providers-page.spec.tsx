@@ -371,6 +371,43 @@ describe('Voice Providers page governance', () => {
     expect(apiKey.getAttribute('aria-describedby')).toContain('vp-api-key-error');
   });
 
+  it('keeps credential patterns valid under the v flag with unchanged semantics', async () => {
+    installApi();
+    await mount();
+
+    const username = host.querySelector('#vp-username') as HTMLInputElement;
+    const voiceNumber = host.querySelector('#vp-voice-number') as HTMLInputElement;
+    // Chrome compiles the HTML pattern attribute with the v (unicodeSets)
+    // flag. The username pattern's unescaped hyphen ([A-Za-z0-9_-]) is a
+    // SyntaxError there ("Invalid character in character class"), silently
+    // disabling pattern validation; the hyphen is now escaped.
+    expect(username.getAttribute('pattern')).toBe('[A-Za-z0-9_\\-]{1,128}');
+    expect(voiceNumber.getAttribute('pattern')).toBe('\\+[1-9][0-9]{7,14}');
+    for (const input of [username, voiceNumber]) {
+      const pattern = input.getAttribute('pattern')!;
+      expect(() => new RegExp(pattern, 'v')).not.toThrow();
+      expect(() => new RegExp(pattern, 'u')).not.toThrow();
+    }
+
+    // HTML pattern matching is implicitly anchored; exercise the same
+    // compiled forms to prove the accepted charset/length is unchanged.
+    const usernamePattern = new RegExp(`^(?:${username.getAttribute('pattern')})$`, 'v');
+    for (const valid of ['sandbox', 'prod-user', 'User_123-abc', 'a', 'x'.repeat(128)]) {
+      expect(usernamePattern.test(valid)).toBe(true);
+    }
+    for (const invalid of ['', 'has space', 'bad!char', 'with.dot', 'éclair', 'x'.repeat(129)]) {
+      expect(usernamePattern.test(invalid)).toBe(false);
+    }
+
+    const voiceNumberPattern = new RegExp(`^(?:${voiceNumber.getAttribute('pattern')})$`, 'v');
+    for (const valid of ['+256700000000', '+12345678']) {
+      expect(voiceNumberPattern.test(valid)).toBe(true);
+    }
+    for (const invalid of ['256700000000', '+012345678', '+256 700 000']) {
+      expect(voiceNumberPattern.test(invalid)).toBe(false);
+    }
+  });
+
   it('saves Sandbox credentials without a voice number', async () => {
     installApi();
     await mount();
