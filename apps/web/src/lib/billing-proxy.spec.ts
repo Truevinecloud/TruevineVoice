@@ -25,6 +25,14 @@ const routes = [
     status: 202,
     result: { status: 'PENDING', amountMinor: '1000', currency: 'UGX' },
   },
+  {
+    method: 'PATCH',
+    path: '/organizations/tenant-a/spending-cap',
+    handler: PATCH,
+    body: { spendingCapMinor: '100000' },
+    status: 200,
+    result: { organizationId: 'tenant-a', spendingCapMinor: '100000', currency: 'UGX' },
+  },
 ];
 
 function incoming(method: string, path: string, body?: unknown, csrf = true): NextRequest {
@@ -91,6 +99,14 @@ describe('billing browser proxy', () => {
     { method: 'POST', path: '/organizations/a/wallet/top-ups/extra', handler: POST },
     { method: 'POST', path: '/organizations/a/wallet/top-ups/', handler: POST },
     { method: 'POST', path: '/platform/operations/organizations/a/wallet/top-ups', handler: POST },
+    { method: 'GET', path: '/organizations/tenant-a/spending-cap', handler: GET },
+    { method: 'POST', path: '/organizations/tenant-a/spending-cap', handler: POST },
+    { method: 'PUT', path: '/organizations/tenant-a/spending-cap', handler: PUT },
+    { method: 'DELETE', path: '/organizations/tenant-a/spending-cap', handler: DELETE },
+    { method: 'PATCH', path: '/organizations//spending-cap', handler: PATCH },
+    { method: 'PATCH', path: '/organizations/a/b/spending-cap', handler: PATCH },
+    { method: 'PATCH', path: '/organizations/a/spending-cap/extra', handler: PATCH },
+    { method: 'PATCH', path: '/organizations/a/spending-cap/', handler: PATCH },
   ])('rejects $method $path before contacting upstream', async ({ method, path, handler }) => {
     const response = await handler(incoming(method, path));
     expect(response.status).toBe(404);

@@ -43,6 +43,7 @@ describe('proxy allowlist', () => {
       'GET /organizations/abc/wallet/transactions',
       'GET /organizations/abc/billing',
       'PATCH /organizations/abc/billing',
+      'PATCH /organizations/abc/spending-cap',
       'POST /organizations/abc/wallet/top-ups',
       'GET /organizations/abc/contacts',
       'GET /organizations/abc/audio-assets',
@@ -145,6 +146,15 @@ describe('proxy allowlist', () => {
       'POST /organizations/abc/billing',
       'DELETE /organizations/abc/billing',
       'GET /organizations/abc/wallet/top-ups',
+      // The spending cap is a billing:update PATCH sub-resource, nothing else.
+      'GET /organizations/abc/spending-cap',
+      'POST /organizations/abc/spending-cap',
+      'PUT /organizations/abc/spending-cap',
+      'DELETE /organizations/abc/spending-cap',
+      'PATCH /organizations/abc/spending-cap/extra',
+      'PATCH /organizations//spending-cap',
+      'PATCH /organizations/a/b/spending-cap',
+      'PATCH /organizations/abc/spending-cap/',
       // Analytics reads stay read-only and exact.
       'POST /organizations/abc/analytics/summary',
       'POST /organizations/abc/analytics/campaigns',
@@ -212,6 +222,17 @@ describe('proxy allowlist', () => {
 
     it('refuses an empty organization segment', () => {
       expect(isAllowed('GET', '/organizations/')).toBe(false);
+    });
+
+    it('accepts one organization segment for the spending cap', () => {
+      expect(
+        isAllowed('PATCH', '/organizations/2c3e1f9a-1111-4111-8111-111111111111/spending-cap'),
+      ).toBe(true);
+    });
+
+    it('refuses nested or empty organization segments for the spending cap', () => {
+      expect(isAllowed('PATCH', '/organizations/a/b/spending-cap')).toBe(false);
+      expect(isAllowed('PATCH', '/organizations//spending-cap')).toBe(false);
     });
   });
 
