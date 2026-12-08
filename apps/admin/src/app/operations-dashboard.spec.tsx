@@ -5,7 +5,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-import OperationsDashboard, { filterCampaigns, filterOrganizations } from './operations-dashboard';
+import OperationsDashboard, {
+  filterCampaigns,
+  filterOrganizations,
+  queueUnavailableHint,
+} from './operations-dashboard';
 
 const organizations = [
   { id: 'org-1', name: 'Acme', slug: 'acme', status: 'ACTIVE' as const, campaignCount: 2 },
@@ -59,5 +63,15 @@ describe('operation filters', () => {
     expect(filterCampaigns(campaigns, 'bravo', 'ALL')).toHaveLength(1);
     expect(filterCampaigns(campaigns, '', 'ACTIVE')).toHaveLength(1);
     expect(filterCampaigns(campaigns, 'missing', 'ALL')).toHaveLength(0);
+  });
+
+  // W6-05 D6: unavailable queue metrics must be distinguishable from a
+  // healthy zero backlog and from "no sample yet".
+  it('distinguishes unavailable queue samples from healthy zeroes', () => {
+    expect(queueUnavailableHint({ value: 0, status: 'ok' })).toBeUndefined();
+    expect(queueUnavailableHint({ value: 3, status: 'ok' })).toBeUndefined();
+    expect(queueUnavailableHint(undefined)).toBeUndefined();
+    expect(queueUnavailableHint({ value: undefined, status: 'degraded' })).toContain('Unavailable');
+    expect(queueUnavailableHint({ value: undefined, status: 'unknown' })).toContain('Unavailable');
   });
 });

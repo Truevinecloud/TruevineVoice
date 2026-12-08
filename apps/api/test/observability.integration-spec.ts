@@ -16,10 +16,16 @@ function makeConfig() {
 }
 
 const stubRedis = {} as never;
+const stubQueue = {
+  name: 'campaign-execution',
+  getJobCounts: async () => ({ waiting: 0, active: 0, delayed: 0, failed: 0, completed: 0, paused: 0 }),
+  getWaiting: async () => [],
+  getActive: async () => [],
+} as never;
 
 describe('ObservabilityController (integration)', () => {
   it('returns observability state with all expected fields', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
     await service.onModuleInit();
 
     const state = await service.collectOnce();
@@ -39,6 +45,12 @@ describe('ObservabilityController (integration)', () => {
     expect(state.samples).toHaveProperty('host.diskFreePercent');
     expect(state.samples).toHaveProperty('provider.failures');
     expect(state.samples).toHaveProperty('payment.failures');
+    // W6-05 D6: the API now reads queue depth through its own BullMQ client.
+    // A healthy empty queue reports real zeroes (oldest-waiting age 0), which
+    // is distinguishable from unavailable (undefined/unknown).
+    expect(state.samples['queue.waiting']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.failed']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.oldestWaitingAgeMs']).toMatchObject({ value: 0, status: 'ok' });
 
     // Verify samples have correct structure
     for (const [, sample] of Object.entries(state.samples)) {
@@ -77,7 +89,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes provider failures', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
     await service.onModuleInit();
 
     service.recordProviderFailure();
@@ -94,7 +106,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('records and exposes payment failures', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
     await service.onModuleInit();
 
     service.recordPaymentFailure();
@@ -106,7 +118,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('handles collection errors gracefully', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
     await service.onModuleInit();
 
     // Should not throw even if collection has issues
@@ -118,7 +130,7 @@ describe('ObservabilityController (integration)', () => {
   });
 
   it('isCollecting prevents overlapping cycles', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
     await service.onModuleInit();
 
     // Start a collection

@@ -4,6 +4,8 @@ import { useId } from 'react';
 import { useEffect, useState } from 'react';
 
 import { api, ApiError } from '../../lib/api';
+import { ModalDialog } from '../modal-dialog';
+import { reasonCodeLabel } from '../reason-code-labels';
 
 type Assignment = {
   userId: string;
@@ -41,6 +43,65 @@ const REASON_CODES = [
 
 function formatDate(value: string) {
   return new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+/**
+ * Presentation-only grouping of registry permission identifiers. The API
+ * remains authoritative: this only labels whatever permission strings the
+ * server returns for the signed-in role; it never grants anything.
+ */
+const PERMISSION_PRESENTATION: Readonly<
+  Record<string, { readonly group: string; readonly title: string; readonly description: string }>
+> = {
+  'platform:tenant:read': { group: 'Organization management', title: 'View organizations', description: 'See organization names, slugs and status.' },
+  'platform:tenant:suspend': { group: 'Organization management', title: 'Suspend and reactivate organizations', description: 'Block or restore an organization\u2019s member access, with an audited reason.' },
+  'platform:operations:read': { group: 'Operations', title: 'View operations', description: 'See operational dashboards, campaigns and service health.' },
+  'platform:operations:write': { group: 'Operations', title: 'Emergency-stop campaigns', description: 'Stop an active campaign record in an incident.' },
+  'platform:billing:read': { group: 'Billing and finance', title: 'View billing', description: 'See wallets, payments, reconciliation and financial audit history.' },
+  'platform:billing:refund': { group: 'Billing and finance', title: 'Adjust wallets', description: 'Record manual wallet credits and debits in the immutable ledger.' },
+  'platform:support:read': { group: 'Customer support', title: 'Look up customers', description: 'Find organizations and users to answer support questions.' },
+  'platform:support:diagnostics': { group: 'Customer support', title: 'View support diagnostics', description: 'Read-only tenant diagnostics under a scoped support session.' },
+  'platform:support:access': { group: 'Customer support', title: 'Start support sessions', description: 'Open a short-lived, read-only support context for an organization.' },
+  'platform:technical:read': { group: 'Technical administration', title: 'View technical diagnostics', description: 'See providers, queues, logs and health information.' },
+  'platform:technical:write': { group: 'Technical administration', title: 'Technical changes', description: 'Reserved for the platform owner; currently has no endpoint.' },
+  'platform:audit:read': { group: 'Audit and security', title: 'Read audit history', description: 'Review who did what across the platform.' },
+  'platform:admin:manage': { group: 'Administrator management', title: 'Manage administrators', description: 'Grant and revoke platform roles and disable accounts.' },
+  'platform:payments:read': { group: 'Payment configuration', title: 'View payment integrations', description: 'See which payment credentials are configured (never their values).' },
+  'platform:payments:configure': { group: 'Payment configuration', title: 'Configure payment integrations', description: 'Save or activate MTN/Airtel credential sets.' },
+};
+
+const PERMISSION_GROUP_ORDER = [
+  'Organization management',
+  'Operations',
+  'Billing and finance',
+  'Customer support',
+  'Technical administration',
+  'Audit and security',
+  'Administrator management',
+  'Payment configuration',
+] as const;
+
+/** Groups granted permission codes for display, preserving registry order. */
+export function groupPermissions(permissions: readonly string[]) {
+  const groups = new Map<string, Array<{ code: string; title: string; description: string }>>();
+  for (const code of permissions) {
+    const presentation = PERMISSION_PRESENTATION[code];
+    const group = presentation?.group ?? 'Other permissions';
+    const items = groups.get(group) ?? [];
+    items.push({
+      code,
+      title: presentation?.title ?? code,
+      description: presentation?.description ?? 'Granted by your platform role.',
+    });
+    groups.set(group, items);
+  }
+  const ordered = PERMISSION_GROUP_ORDER.filter((group) => groups.has(group)).map((group) => ({
+    group,
+    items: groups.get(group)!,
+  }));
+  const rest = [...groups.keys()].filter((group) => !PERMISSION_GROUP_ORDER.includes(group as never));
+  for (const group of rest) ordered.push({ group, items: groups.get(group)! });
+  return ordered;
 }
 
 export type RoleActionPreview = {
@@ -89,26 +150,31 @@ export function PlatformAdminConfirmation({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const titleId = useId();
   const detailId = useId();
   const actionLabel = ACTION_LABELS[preview.action];
+  const isOwnerGrant = preview.action === 'grant' && preview.role === 'PLATFORM_OWNER';
   return (
-    <div
-      className="audit-confirm"
-      role="alertdialog"
-      aria-labelledby={titleId}
-      aria-describedby={detailId}
+    <ModalDialog
+      title={`Confirm platform role ${actionLabel.toLowerCase()}`}
+      onCancel={onCancel}
+      busy={busy}
     >
-      <h3 id={titleId}>Confirm platform role {actionLabel.toLowerCase()}</h3>
       <p id={detailId} className="footnote">
         This changes a platform operator&apos;s access and records audit evidence. The reason and justification
         become part of the permanent audit record.
       </p>
+      {isOwnerGrant && (
+        <p className="notice form-error" role="alert">
+          Warning: Platform Owner grants full platform administration, including managing other
+          administrators and sensitive financial and organizational actions. Confirm only for a
+          trusted owner account.
+        </p>
+      )}
       <dl>
         <dt>User</dt><dd>{preview.email}</dd>
-        <dt>Role</dt><dd>{preview.role}</dd>
+        <dt>Role</dt><dd>{PLATFORM_ROLES.find((item) => item.value === preview.role)?.label ?? preview.role}</dd>
         <dt>Action</dt><dd>{actionLabel}</dd>
-        <dt>Reason code</dt><dd>{preview.reasonCode}</dd>
+        <dt>Reason</dt><dd>{reasonCodeLabel(preview.reasonCode)}</dd>
         <dt>Justification</dt><dd>{preview.justification || '—'}</dd>
       </dl>
       {error && <p className="notice form-error" role="alert">{error}</p>}
@@ -120,7 +186,7 @@ export function PlatformAdminConfirmation({
           Cancel
         </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -132,7 +198,9 @@ export default function PlatformAdminPage() {
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<UserOption[]>([]);
   const [selectedUser, setSelectedUser] = useState<UserOption | null>(null);
-  const [role, setRole] = useState<string>(PLATFORM_ROLES[0].value);
+  // No default role: the operator must deliberately choose one (W6-05 D1b).
+  // Defaulting to Platform Owner put the most privileged role one click away.
+  const [role, setRole] = useState<string>('');
   const [reasonCode, setReasonCode] = useState<string>(REASON_CODES[0].value);
   const [justification, setJustification] = useState('');
   const [busy, setBusy] = useState(false);
@@ -204,6 +272,10 @@ export default function PlatformAdminPage() {
   function prepareGrant() {
     if (!selectedUser) {
       setError('Select an eligible user before granting a role.');
+      return;
+    }
+    if (!role) {
+      setError('Select a platform role before granting.');
       return;
     }
     if (!requireJustification()) return;
@@ -367,13 +439,24 @@ export default function PlatformAdminPage() {
                 Granted by your platform role and enforced by the API on every request. Visibility here
                 is informational only; the server remains authoritative.
               </p>
-              <ul>
-                {permissions.map((permission) => (
-                  <li key={permission}>
-                    <code>{permission}</code>
-                  </li>
-                ))}
-              </ul>
+              {groupPermissions(permissions).map(({ group, items }) => (
+                <div key={group}>
+                  <h3>{group}</h3>
+                  <ul>
+                    {items.map((permission) => (
+                      <li key={permission.code}>
+                        <strong>{permission.title}</strong>{' '}
+                        <span className="status status-active">Granted</span>
+                        <small>{permission.description}</small>
+                        <details>
+                          <summary>Technical identifier</summary>
+                          <code>{permission.code}</code>
+                        </details>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </section>
           )}
 
@@ -415,7 +498,10 @@ export default function PlatformAdminPage() {
               )}
               <label>
                 Platform role
-                <select aria-label="Platform role" value={role} onChange={(event) => setRole(event.target.value)} disabled={busy}>
+                <select aria-label="Platform role" value={role} onChange={(event) => setRole(event.target.value)} disabled={busy} required>
+                  <option value="" disabled>
+                    Select a platform role
+                  </option>
                   {PLATFORM_ROLES.map((item) => (
                     <option key={item.value} value={item.value}>
                       {item.label}
@@ -423,7 +509,15 @@ export default function PlatformAdminPage() {
                   ))}
                 </select>
               </label>
-              <p className="footnote">{PLATFORM_ROLES.find((item) => item.value === role)?.description}</p>
+              {role === 'PLATFORM_OWNER' ? (
+                <p className="notice form-error" role="alert">
+                  Warning: Platform Owner grants full platform administration, including managing other
+                  administrators and sensitive financial and organizational actions. Choose this only
+                  for a trusted owner account.
+                </p>
+              ) : (
+                <p className="footnote">{PLATFORM_ROLES.find((item) => item.value === role)?.description}</p>
+              )}
               <label>
                 Reason code
                 <select aria-label="Reason code" value={reasonCode} onChange={(event) => setReasonCode(event.target.value)} disabled={busy}>
@@ -451,7 +545,7 @@ export default function PlatformAdminPage() {
                 page; the action is recorded with both before it is confirmed.
               </p>
               <div className="button-row">
-                <button type="submit" disabled={busy || !selectedUser}>
+                <button type="submit" disabled={busy || !selectedUser || !role}>
                   {busy ? 'Saving…' : 'Grant role'}
                 </button>
               </div>

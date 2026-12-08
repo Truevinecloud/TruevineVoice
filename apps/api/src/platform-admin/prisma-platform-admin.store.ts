@@ -42,11 +42,17 @@ export class PrismaPlatformAdminStore implements PlatformAdminStore {
   }
 
   async searchEligibleUsers(query: string) {
+    // The back-relation on User is named `platformRole` (schema.prisma), not
+    // `platformRoleAssignment` (the PlatformRoleAssignment delegate). The
+    // wrong name passed typecheck through the Pick<>-based client type but
+    // threw a Prisma validation error at runtime, so every search returned
+    // HTTP 500 in production (W6-05 D1). The DB-backed regression test in
+    // sensitive-audit.e2e-spec.ts exercises this exact query.
     const rows = await this.prisma.user.findMany({
       where: {
         status: 'ACTIVE',
         email: { contains: query, mode: 'insensitive' },
-        platformRoleAssignment: { is: null },
+        platformRole: { is: null },
       },
       select: { id: true, email: true, status: true },
       orderBy: { email: 'asc' },

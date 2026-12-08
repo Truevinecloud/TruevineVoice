@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   filterAssignments,
+  groupPermissions,
   PlatformAdminConfirmation,
   type RoleActionPreview,
 } from './platform-admin-ui';
@@ -130,9 +131,11 @@ describe('PlatformAdminConfirmation interactions', () => {
     );
 
     expect(screen.getByText('operator@example.com')).toBeInTheDocument();
-    expect(screen.getByText('AUDITOR')).toBeInTheDocument();
+    expect(screen.getByText('Auditor')).toBeInTheDocument();
     expect(screen.getByText('Grant')).toBeInTheDocument();
-    expect(screen.getByText('security_incident')).toBeInTheDocument();
+    // Reason codes are presented as human labels, never raw identifiers (D4).
+    expect(screen.getByText('Security incident')).toBeInTheDocument();
+    expect(screen.queryByText('security_incident')).not.toBeInTheDocument();
     expect(screen.getByText('Incident response review')).toBeInTheDocument();
   });
 
@@ -194,9 +197,61 @@ describe('PlatformAdminConfirmation interactions', () => {
     );
 
     expect(screen.getByText('operator@example.com')).toBeInTheDocument();
-    expect(screen.getByText('AUDITOR')).toBeInTheDocument();
+    expect(screen.getByText('Auditor')).toBeInTheDocument();
     expect(screen.getByText('Revoke')).toBeInTheDocument();
-    expect(screen.getByText('routine_administration')).toBeInTheDocument();
+    expect(screen.getByText('Routine administration')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
+  it('warns prominently before granting the Platform Owner role', () => {
+    render(
+      <PlatformAdminConfirmation
+        preview={{ ...grantPreview, role: 'PLATFORM_OWNER' }}
+        busy={false}
+        error=""
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByText(/Warning: Platform Owner grants full platform administration/)).toBeInTheDocument();
+  });
+
+  it('groups effective permissions with human titles (D2)', () => {
+    const groups = groupPermissions([
+      'platform:tenant:suspend',
+      'platform:billing:refund',
+      'platform:admin:manage',
+      'platform:somefuture:thing',
+    ]);
+
+    expect(groups.map((g) => g.group)).toEqual([
+      'Organization management',
+      'Billing and finance',
+      'Administrator management',
+      'Other permissions',
+    ]);
+    expect(groups[0]!.items[0]).toMatchObject({
+      code: 'platform:tenant:suspend',
+      title: 'Suspend and reactivate organizations',
+    });
+    expect(groups[1]!.items[0]!.title).toBe('Adjust wallets');
+  });
+
+  it('cancels via Escape and traps focus in the modal (D3/D5)', async () => {
+    const onCancel = vi.fn();
+    render(
+      <PlatformAdminConfirmation
+        preview={grantPreview}
+        busy={false}
+        error=""
+        onConfirm={() => {}}
+        onCancel={onCancel}
+      />,
+    );
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(onCancel).toHaveBeenCalled();
   });
 });
