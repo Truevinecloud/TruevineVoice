@@ -5,8 +5,28 @@ import { TariffController } from './tariff.controller.js';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const TARIFFS = [
-  { id: 'tariff-1', name: 'Standard', status: 'DRAFT' },
-  { id: 'tariff-2', name: 'Premium', status: 'APPROVED' },
+  {
+    id: 'tariff-1',
+    name: 'Standard',
+    status: 'DRAFT',
+    provider: 'generic',
+    currency: 'UGX',
+    ratePerSecondMinor: '10',
+    customerChargeMinor: '0',
+    effectiveFrom: '2026-01-01T00:00:00.000Z',
+    effectiveUntil: null,
+  },
+  {
+    id: 'tariff-2',
+    name: 'Premium',
+    status: 'APPROVED',
+    provider: 'generic',
+    currency: 'UGX',
+    ratePerSecondMinor: '9007199254740993',
+    customerChargeMinor: '9223372036854775807',
+    effectiveFrom: '2026-01-01T00:00:00.000Z',
+    effectiveUntil: null,
+  },
 ];
 
 function makePrincipal(overrides: Partial<Principal> = {}): Principal {

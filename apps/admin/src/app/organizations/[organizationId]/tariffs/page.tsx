@@ -13,8 +13,8 @@ export type TariffRow = {
   readonly status: string;
   readonly provider: string;
   readonly currency: string;
-  readonly ratePerSecondMinor: number;
-  readonly customerChargeMinor: number;
+  readonly ratePerSecondMinor: string;
+  readonly customerChargeMinor: string;
   readonly effectiveFrom: string;
   readonly effectiveUntil: string | null;
 };
@@ -34,7 +34,7 @@ function tariffStatusLabel(status: string): string {
   }
 }
 
-function tariffRate(minor: number): string {
+function tariffRate(minor: string): string {
   return `${minor}`;
 }
 
