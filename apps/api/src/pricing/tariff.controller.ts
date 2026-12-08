@@ -3,18 +3,28 @@
  *
  * Tariffs are organization-scoped: only members of the organization can manage
  * its tariffs, and only roles with `billing:*` permissions may mutate them.
- * Platform operators do not manage tenant tariffs.
+ *
+ * Platform billing administrators holding `platform:billing:read`
+ * (`PLATFORM_OWNER` and the platform `BILLING_ADMIN` role) may read any
+ * organization's tariffs without holding a customer-organization membership.
+ * Platform billing writes still require an organization membership with
+ * `billing:update`, so platform authority alone never grants tenant write
+ * power. Unauthorized platform roles and customer accounts remain denied.
  */
 
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
+  Inject,
   Param,
   Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
+
+import { can, canActAsPlatform, assertKnownAuditAction } from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
@@ -25,23 +35,53 @@ import {
   RequireAcceptedTerms,
   RequireOrganizationPermission,
 } from '../auth/permission.decorators.js';
+import type { Principal } from '../auth/principal.js';
+import { mutationAudit } from '../auth/sensitive-audit.js';
+import { AUDIT_STORE, ORGANIZATION_STORE, type AuditStore, type OrganizationStore } from '../auth/tokens.js';
 import { VoiceTariffService } from './voice-tariff.service.js';
 
 const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
 
 @Controller()
 export class TariffController {
-  constructor(private readonly tariff: VoiceTariffService) {}
+  constructor(
+    private readonly tariff: VoiceTariffService,
+    @Inject(ORGANIZATION_STORE) private readonly organizationStore: OrganizationStore,
+    @Inject(AUDIT_STORE) private readonly auditStore: AuditStore,
+  ) {}
 
   /** `GET /admin/organizations/:organizationId/tariffs` */
   @Get('admin/organizations/:organizationId/tariffs')
-  @UseGuards(...Protected)
-  @RequireAcceptedTerms()
-  @RequireOrganizationPermission('billing:read')
+  @UseGuards(SessionGuard, CsrfGuard)
   async listTariffs(
-    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: Principal,
+    @Param('organizationId') organizationId: string,
   ): Promise<{ readonly id: string; readonly name: string; readonly status: string }[]> {
-    return this.tariff.listTariffs(context.organizationId);
+    // Platform billing administrators may read any organization's tariffs
+    // without holding a customer-organization membership.
+    if (
+      principal.platformRole &&
+      canActAsPlatform(principal.platformRole, 'platform:billing:read')
+    ) {
+      return this.tariff.listTariffs(organizationId);
+    }
+
+    // Otherwise the caller must be a member of the organization with `billing:read`.
+    const membership = await this.organizationStore.findMembership(
+      organizationId,
+      principal.userId,
+    );
+    if (!membership || !can(membership.role, 'billing:read')) {
+      await this.recordDenial(principal.userId, organizationId, 'billing:read');
+      throw new ForbiddenException({
+        error: {
+          code: 'insufficient_permission',
+          message: 'This account does not have billing access for this organization.',
+        },
+      });
+    }
+
+    return this.tariff.listTariffs(organizationId);
   }
 
   /** `POST /admin/organizations/:organizationId/tariffs` */
@@ -93,5 +133,38 @@ export class TariffController {
     },
   ): Promise<void> {
     return this.tariff.updateTariffStatus(context.organizationId, tariffId, body.status, principal.userId);
+  }
+
+  /** Records a refusal. Never allowed to mask the 403 it accompanies. */
+  private async recordDenial(
+    userId: string,
+    organizationId: string,
+    permission: string,
+  ): Promise<void> {
+    assertKnownAuditAction('authorization.denied');
+    try {
+      await this.auditStore.record({
+        organizationId,
+        actorUserId: userId,
+        action: 'authorization.denied',
+        scope: 'ORGANIZATION',
+        outcome: 'DENIED',
+        metadata: {
+          permission,
+          reason: 'insufficient_permission',
+          ...mutationAudit({
+            targetType: 'organization',
+            targetId: organizationId,
+            before: null,
+            change: { attemptedPermission: permission },
+            after: null,
+            reasonCode: 'insufficient_permission',
+          }),
+        },
+      });
+    } catch {
+      // An audit failure must not become a 500 in place of a correct 403.
+      process.stderr.write('[authorization] Denial audit unavailable.\n');
+    }
   }
 }
