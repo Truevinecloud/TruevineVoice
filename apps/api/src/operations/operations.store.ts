@@ -35,6 +35,25 @@ export interface EmergencyStopInput {
   readonly justification?: string | null;
 }
 
+export interface OrganizationSuspensionInput {
+  readonly organizationId: string;
+  readonly actorUserId: string;
+  /** True suspends, false reactivates. Repeating the current state is a no-op. */
+  readonly suspended: boolean;
+  readonly reasonCode: string;
+  readonly justification: string;
+  readonly changedAt: Date;
+}
+
+export type OrganizationSuspensionResult =
+  | {
+      readonly kind: 'suspended' | 'reactivated' | 'already_suspended' | 'already_active';
+      readonly organization: OrganizationOperationRecord & {
+        readonly suspendedAt: Date | null;
+      };
+    }
+  | { readonly kind: 'not_found' };
+
 export const EMERGENCY_STOP_REASON_CODES = [
   'security_incident',
   'provider_incident',
@@ -48,4 +67,7 @@ export interface OperationsStore {
   listOrganizations(): Promise<readonly OrganizationOperationRecord[]>;
   listCampaigns(): Promise<readonly CampaignOperationRecord[]>;
   emergencyStop(input: EmergencyStopInput): Promise<EmergencyStopResult>;
+  setOrganizationSuspended(
+    input: OrganizationSuspensionInput,
+  ): Promise<OrganizationSuspensionResult>;
 }

@@ -661,6 +661,189 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     });
     await expect(operations.emergencyStop(input)).rejects.toMatchObject({ status: 403 });
   });
+  it('commits organization suspension and reactivation atomically, idempotently and freshly authorized (W6-05)', async () => {
+    const f = await fixture();
+    await db.platformRoleAssignment.create({ data: { userId: f.owner, role: 'PLATFORM_OWNER' } });
+    const operations = new PrismaOperationsStore(db);
+    const input = {
+      organizationId: f.org,
+      actorUserId: f.owner,
+      reasonCode: 'security_incident',
+      justification: 'Abuse investigation opened',
+      changedAt: new Date(),
+    };
+
+    const suspended = await operations.setOrganizationSuspended({ ...input, suspended: true });
+    expect(suspended.kind).toBe('suspended');
+    expect(
+      (await db.organization.findUnique({ where: { id: f.org }, select: { suspendedAt: true } }))
+        ?.suspendedAt,
+    ).not.toBeNull();
+    const suspendedEvent = await tenantEvent(f.org, 'platform.organization.suspended');
+    contract(suspendedEvent, f.owner, 'organization', f.org);
+    expect(suspendedEvent.scope).toBe('PLATFORM');
+    expect(metadata(suspendedEvent)).toMatchObject({
+      before: { status: 'ACTIVE' },
+      after: { status: 'SUSPENDED' },
+      reasonCode: 'security_incident',
+      justification: 'Abuse investigation opened',
+      reasonSource: 'caller',
+    });
+
+    // A retry of the same transition changes nothing and writes no second record.
+    expect((await operations.setOrganizationSuspended({ ...input, suspended: true })).kind).toBe(
+      'already_suspended',
+    );
+    expect(
+      await db.securityAuditEvent.count({
+        where: { organizationId: f.org, action: 'platform.organization.suspended' },
+      }),
+    ).toBe(1);
+
+    const reactivated = await operations.setOrganizationSuspended({ ...input, suspended: false });
+    expect(reactivated.kind).toBe('reactivated');
+    expect(
+      (await db.organization.findUnique({ where: { id: f.org }, select: { suspendedAt: true } }))
+        ?.suspendedAt,
+    ).toBeNull();
+    expect(metadata(await tenantEvent(f.org, 'platform.organization.reactivated'))).toMatchObject({
+      before: { status: 'SUSPENDED' },
+      after: { status: 'ACTIVE', suspendedAt: null },
+    });
+
+    // Authority is re-read inside the transaction: revoking the platform
+    // grant removes the ability even for a caller already past the guard.
+    await db.platformRoleAssignment.update({
+      where: { userId: f.owner },
+      data: { revokedAt: new Date() },
+    });
+    await expect(
+      operations.setOrganizationSuspended({ ...input, suspended: true }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(
+      (await db.organization.findUnique({ where: { id: f.org }, select: { suspendedAt: true } }))
+        ?.suspendedAt,
+    ).toBeNull();
+  });
+  it('disables and reactivates administrator accounts with atomic evidence, refusing self and last-owner suspension (W6-05)', async () => {
+    const f = await fixture();
+    const store = new PrismaPlatformAdminStore(db);
+    await store.grantRole({
+      userId: f.member,
+      role: 'AUDITOR',
+      grantedByUserId: f.owner,
+      reason: { reasonCode: 'routine_administration', justification: 'Onboarding' },
+    });
+    // A same-role repeat grant is a refused duplicate, not a silent rewrite.
+    expect(
+      await store.grantRole({
+        userId: f.member,
+        role: 'AUDITOR',
+        grantedByUserId: f.owner,
+        reason: { reasonCode: 'routine_administration', justification: 'Duplicate onboarding' },
+      }),
+    ).toBe('already_assigned');
+
+    expect(
+      await store.setUserSuspended({
+        userId: f.member,
+        actorUserId: f.owner,
+        suspended: true,
+        reason: { reasonCode: 'security_incident', justification: 'Credential incident' },
+      }),
+    ).toBe('suspended');
+    expect((await db.user.findUnique({ where: { id: f.member }, select: { status: true } }))?.status).toBe(
+      'SUSPENDED',
+    );
+    const suspendedEvent = await db.identityAuditEvent.findFirstOrThrow({
+      where: { actorUserId: f.owner, action: 'platform.admin.user_suspended' },
+      orderBy: { occurredAt: 'desc' },
+    });
+    expect(metadata(suspendedEvent)).toMatchObject({
+      target: { type: 'user', id: f.member },
+      before: { status: 'ACTIVE' },
+      after: { status: 'SUSPENDED' },
+      reasonCode: 'security_incident',
+      justification: 'Credential incident',
+      reasonSource: 'caller',
+    });
+
+    expect(
+      await store.setUserSuspended({
+        userId: f.member,
+        actorUserId: f.owner,
+        suspended: true,
+        reason: { reasonCode: 'security_incident', justification: 'Credential incident' },
+      }),
+    ).toBe('already_suspended');
+    expect(
+      await db.identityAuditEvent.count({
+        where: { actorUserId: f.owner, action: 'platform.admin.user_suspended' },
+      }),
+    ).toBe(1);
+
+    expect(
+      await store.setUserSuspended({
+        userId: f.member,
+        actorUserId: f.owner,
+        suspended: true,
+        reason: { reasonCode: 'security_incident', justification: 'Self suspension attempt' },
+      }),
+    ).toBe('already_suspended');
+    expect(
+      await store.setUserSuspended({
+        userId: f.owner,
+        actorUserId: f.owner,
+        suspended: true,
+        reason: { reasonCode: 'security_incident', justification: 'Self suspension attempt' },
+      }),
+    ).toBe('self');
+
+    expect(
+      await store.setUserSuspended({
+        userId: f.member,
+        actorUserId: f.owner,
+        suspended: false,
+        reason: { reasonCode: 'correction', justification: 'Incident cleared' },
+      }),
+    ).toBe('reactivated');
+
+    // Promote the member to the sole active platform owner: disabling them
+    // would strand the platform, so it is refused. Other suites share this
+    // database and hold their own owner assignments, so the scenario runs
+    // inside a transaction that is rolled back: the store sees every other
+    // owner revoked, while parallel suites never observe the intermediate
+    // state (their connections only see committed rows).
+    let observed: string | undefined;
+    await db
+      .$transaction(async (tx) => {
+        await tx.platformRoleAssignment.updateMany({
+          where: { role: 'PLATFORM_OWNER', userId: { not: f.member } },
+          data: { revokedAt: new Date() },
+        });
+        const txStore = new PrismaPlatformAdminStore(tx as never);
+        await txStore.grantRole({
+          userId: f.member,
+          role: 'PLATFORM_OWNER',
+          grantedByUserId: f.owner,
+          reason: { reasonCode: 'routine_administration', justification: 'Ownership transfer' },
+        });
+        observed = await txStore.setUserSuspended({
+          userId: f.member,
+          actorUserId: f.owner,
+          suspended: true,
+          reason: { reasonCode: 'security_incident', justification: 'Remove final owner' },
+        });
+        throw new Error('w6-05-rollback-fixture');
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'w6-05-rollback-fixture') throw error;
+      });
+    expect(observed).toBe('last_owner');
+    expect((await db.user.findUnique({ where: { id: f.member }, select: { status: true } }))?.status).toBe(
+      'ACTIVE',
+    );
+  });
   it('rejects edits to active campaigns while recording the platform stop truthfully', async () => {
     const f = await fixture();
     await db.platformRoleAssignment.create({ data: { userId: f.owner, role: 'PLATFORM_OWNER' } });
@@ -702,6 +885,7 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     'top_up',
     'account',
     'emergency',
+    'organization_suspend',
     'provisioning',
     'platform_role',
   ] as const)('rolls back %s when PostgreSQL rejects its required audit INSERT', async (action) => {
@@ -770,6 +954,15 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
             actorUserId: f.owner,
             reasonCode: 'security_incident',
             stoppedAt: new Date(),
+          });
+        case 'organization_suspend':
+          return new PrismaOperationsStore(broken).setOrganizationSuspended({
+            organizationId: f.org,
+            actorUserId: f.owner,
+            suspended: true,
+            reasonCode: 'security_incident',
+            justification: 'Investigation opened',
+            changedAt: new Date(),
           });
         case 'provisioning':
           return new PrismaProvisioningStore(broken).createUserWithOrganization(

@@ -20,6 +20,7 @@ function service(storeOverrides: Partial<PlatformAdminStore> = {}) {
     searchEligibleUsers: vi.fn(async () => []),
     grantRole: vi.fn(async () => ({ ...assignment, userId: '11111111-2222-4333-8444-555555555555', email: 'target@example.invalid', role: 'AUDITOR' as const })),
     revokeRole: vi.fn(async () => 'revoked' as const),
+    setUserSuspended: vi.fn(async () => 'suspended' as const),
     countActiveOwners: vi.fn(async () => 1),
     ...storeOverrides,
   };
@@ -63,10 +64,74 @@ describe('PlatformAdminService', () => {
         'actor-1',
         '11111111-2222-4333-8444-555555555555',
         'AUDITOR',
-        { reasonCode: 'not_a_reason' },
+        { reasonCode: 'not_a_reason', justification: 'Reviewed request' },
       ),
     ).rejects.toMatchObject({ status: 400 });
     expect(state.store.grantRole).not.toHaveBeenCalled();
+  });
+
+  it('requires a justification, not only a reason code, for role changes (W6-05)', async () => {
+    const state = service();
+    await expect(
+      state.service.grantRole(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        'AUDITOR',
+        { reasonCode: 'routine_administration' },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      state.service.grantRole(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        'AUDITOR',
+        { reasonCode: 'routine_administration', justification: '   ' },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      state.service.revokeRole(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        { reasonCode: 'routine_administration' },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(state.store.grantRole).not.toHaveBeenCalled();
+    expect(state.store.revokeRole).not.toHaveBeenCalled();
+  });
+
+  it('refuses to grant a platform role to the acting administrator themselves', async () => {
+    const state = service();
+    await expect(
+      state.service.grantRole(
+        '11111111-2222-4333-8444-555555555555',
+        '11111111-2222-4333-8444-555555555555',
+        'PLATFORM_OWNER',
+        { reasonCode: 'security_incident', justification: 'Incident review' },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(state.store.grantRole).not.toHaveBeenCalled();
+  });
+
+  it('maps duplicate and last-owner grant refusals from the store to 409', async () => {
+    const duplicate = service({ grantRole: vi.fn(async () => 'already_assigned' as const) });
+    await expect(
+      duplicate.service.grantRole(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        'AUDITOR',
+        { reasonCode: 'routine_administration', justification: 'Rotation' },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
+    const lastOwner = service({ grantRole: vi.fn(async () => 'last_owner' as const) });
+    await expect(
+      lastOwner.service.grantRole(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        'AUDITOR',
+        { reasonCode: 'routine_administration', justification: 'Rotation' },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
   });
 
   it('passes a validated reason to the store, which commits the audit', async () => {
@@ -92,15 +157,90 @@ describe('PlatformAdminService', () => {
     const result = await state.service.revokeRole(
       'actor-1',
       '11111111-2222-4333-8444-555555555555',
-      { reasonCode: 'customer_request' },
+      { reasonCode: 'customer_request', justification: 'Customer asked us to remove access' },
     );
     expect(result).toMatchObject({ revoked: true });
     expect(state.store.revokeRole).toHaveBeenCalledWith(
       '11111111-2222-4333-8444-555555555555',
       'actor-1',
-      { reasonCode: 'customer_request', justification: null },
+      { reasonCode: 'customer_request', justification: 'Customer asked us to remove access' },
     );
     expect(state.audit.recordIdentity).not.toHaveBeenCalled();
+  });
+
+  it('disables and reactivates administrator accounts with a mandatory reason', async () => {
+    const state = service();
+    const disabled = await state.service.setUserSuspended(
+      'actor-1',
+      '11111111-2222-4333-8444-555555555555',
+      true,
+      { reasonCode: 'security_incident', justification: 'Credential incident review' },
+    );
+    expect(disabled).toEqual({
+      userId: '11111111-2222-4333-8444-555555555555',
+      status: 'SUSPENDED',
+      changed: true,
+    });
+    expect(state.store.setUserSuspended).toHaveBeenCalledWith({
+      userId: '11111111-2222-4333-8444-555555555555',
+      actorUserId: 'actor-1',
+      suspended: true,
+      reason: { reasonCode: 'security_incident', justification: 'Credential incident review' },
+    });
+    // The store commits its own audit record; the service must not add one.
+    expect(state.audit.recordIdentity).not.toHaveBeenCalled();
+
+    await expect(
+      state.service.setUserSuspended('actor-1', '11111111-2222-4333-8444-555555555555', false, {
+        reasonCode: 'correction',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('refuses self-suspension before reaching the store', async () => {
+    const state = service();
+    await expect(
+      state.service.setUserSuspended(
+        '11111111-2222-4333-8444-555555555555',
+        '11111111-2222-4333-8444-555555555555',
+        true,
+        { reasonCode: 'security_incident', justification: 'Incident review' },
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(state.store.setUserSuspended).not.toHaveBeenCalled();
+  });
+
+  it('reports an idempotent repeat suspension as unchanged and maps last-owner to 409', async () => {
+    const repeat = service({ setUserSuspended: vi.fn(async () => 'already_suspended' as const) });
+    await expect(
+      repeat.service.setUserSuspended(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        true,
+        { reasonCode: 'security_incident', justification: 'Incident review' },
+      ),
+    ).resolves.toMatchObject({ status: 'SUSPENDED', changed: false });
+
+    const lastOwner = service({ setUserSuspended: vi.fn(async () => 'last_owner' as const) });
+    await expect(
+      lastOwner.service.setUserSuspended(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        true,
+        { reasonCode: 'security_incident', justification: 'Incident review' },
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('exposes the registry effective permissions for the operator role', () => {
+    const state = service();
+    expect(state.service.operatorContext('PLATFORM_OWNER').permissions).toContain(
+      'platform:admin:manage',
+    );
+    expect(state.service.operatorContext('AUDITOR').permissions).not.toContain(
+      'platform:admin:manage',
+    );
+    expect(state.service.operatorContext(null)).toEqual({ platformRole: null, permissions: [] });
   });
 
   it('refuses to remove the last active platform owner', async () => {
@@ -109,7 +249,7 @@ describe('PlatformAdminService', () => {
       state.service.revokeRole(
         'actor-1',
         '11111111-2222-4333-8444-555555555555',
-        { reasonCode: 'routine_administration' },
+        { reasonCode: 'routine_administration', justification: 'Owner rotation' },
       ),
     ).rejects.toBeTruthy();
   });

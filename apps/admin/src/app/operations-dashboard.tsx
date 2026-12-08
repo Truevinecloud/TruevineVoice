@@ -64,6 +64,15 @@ const REASON_CODES = [
   'other',
 ] as const;
 
+/** Shared sensitive-action vocabulary the API validates for suspension changes. */
+export const SUSPENSION_REASON_CODES = [
+  'routine_administration',
+  'security_incident',
+  'membership_request',
+  'correction',
+  'customer_request',
+] as const;
+
 function statusClass(value: string) {
   const normalized = value.toLowerCase();
   if (normalized === 'active' || normalized === 'ok' || normalized === 'up') return 'status-active';
@@ -150,6 +159,9 @@ export default function OperationsDashboard() {
   const [campaignStatus, setCampaignStatus] = useState<'ALL' | Campaign['status']>('ALL');
   const [stopTarget, setStopTarget] = useState<Campaign | null>(null);
   const [reasonCode, setReasonCode] = useState<string>(REASON_CODES[0]);
+  const [suspendTarget, setSuspendTarget] = useState<Organization | null>(null);
+  const [suspendReasonCode, setSuspendReasonCode] = useState<string>(SUSPENSION_REASON_CODES[0]);
+  const [suspendJustification, setSuspendJustification] = useState('');
   const [pilotPeriod, setPilotPeriod] = useState<'today' | '7d' | '30d' | 'custom'>('7d');
   const [pilotStartDate, setPilotStartDate] = useState('');
   const [pilotEndDate, setPilotEndDate] = useState('');
@@ -278,6 +290,36 @@ export default function OperationsDashboard() {
     }
   }
 
+  async function confirmSuspension() {
+    if (!suspendTarget || !suspendJustification.trim()) return;
+    const suspending = suspendTarget.status === 'ACTIVE';
+    setBusy(true);
+    try {
+      await api(
+        `/platform/operations/organizations/${encodeURIComponent(suspendTarget.id)}/${suspending ? 'suspend' : 'reactivate'}`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            reasonCode: suspendReasonCode,
+            justification: suspendJustification.trim(),
+          }),
+        },
+      );
+      setMessage(
+        suspending
+          ? `${suspendTarget.name} suspended and the action was recorded.`
+          : `${suspendTarget.name} reactivated and the action was recorded.`,
+      );
+      setSuspendTarget(null);
+      setSuspendJustification('');
+      await load();
+    } catch {
+      setMessage('Organization status change failed. Refresh and verify the organization state.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function isoDate(value: string): string {
     return `${value}T00:00:00Z`;
   }
@@ -374,6 +416,12 @@ export default function OperationsDashboard() {
   const filteredCampaigns = filterCampaigns(campaigns, campaignSearch, campaignStatus);
 
   const canStop =
+    operator?.platformRole === 'OPERATIONS_ADMIN' || operator?.platformRole === 'PLATFORM_OWNER';
+
+  // Suspension is the separate `platform:tenant:suspend` permission, held by
+  // the same two roles today; kept as its own check so a future registry
+  // change to either permission does not silently move the other control.
+  const canSuspendTenant =
     operator?.platformRole === 'OPERATIONS_ADMIN' || operator?.platformRole === 'PLATFORM_OWNER';
 
   return (
@@ -629,6 +677,7 @@ export default function OperationsDashboard() {
                       <th>Organization</th>
                       <th>Status</th>
                       <th>Campaigns</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -642,6 +691,22 @@ export default function OperationsDashboard() {
                           <span className={`status ${statusClass(org.status)}`}>{org.status}</span>
                         </td>
                         <td>{org.campaignCount}</td>
+                        <td>
+                          {canSuspendTenant && (
+                            <button
+                              type="button"
+                              className="danger-button platform-admin-action"
+                              disabled={busy}
+                              onClick={() => {
+                                setSuspendTarget(org);
+                                setSuspendReasonCode(SUSPENSION_REASON_CODES[0]);
+                                setSuspendJustification('');
+                              }}
+                            >
+                              {org.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -724,6 +789,7 @@ export default function OperationsDashboard() {
 
           <p className="footnote">
             Emergency stop pauses the campaign record and prevents reactivation through customer campaign APIs. Voice dispatch and active calls are not supported in this release.
+            Organization suspension blocks all member access to that organization until an operator reactivates it; both actions require a reason and are recorded in the audit trail.
           </p>
         </>
       )}
@@ -748,6 +814,58 @@ export default function OperationsDashboard() {
               {busy ? 'Stopping…' : 'Confirm emergency stop'}
             </button>
             <button type="button" className="quiet-button platform-admin-action" disabled={busy} onClick={() => setStopTarget(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {suspendTarget && (
+        <div className="inline-confirm" role="dialog" aria-modal="true" aria-labelledby="org-suspension-title">
+          <p id="org-suspension-title">
+            {suspendTarget.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'} {suspendTarget.name} ({suspendTarget.slug})?
+          </p>
+          <p className="footnote">
+            {suspendTarget.status === 'SUSPENDED'
+              ? 'The organization becomes active again and its members regain access.'
+              : 'The organization is suspended immediately: members lose access until it is reactivated.'}{' '}
+            The reason and justification become part of the permanent audit record.
+          </p>
+          <label>
+            Reason code
+            <select value={suspendReasonCode} onChange={(event) => setSuspendReasonCode(event.target.value)}>
+              {SUSPENSION_REASON_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Justification (required)
+            <textarea
+              value={suspendJustification}
+              onChange={(event) => setSuspendJustification(event.target.value)}
+              placeholder="Why is this organization being suspended or reactivated?"
+              maxLength={300}
+              rows={3}
+              disabled={busy}
+            />
+          </label>
+          <div className="button-row">
+            <button
+              type="button"
+              className="danger-button platform-admin-action"
+              disabled={busy || !suspendJustification.trim()}
+              onClick={() => void confirmSuspension()}
+            >
+              {busy
+                ? 'Saving…'
+                : suspendTarget.status === 'SUSPENDED'
+                  ? 'Confirm reactivation'
+                  : 'Confirm suspension'}
+            </button>
+            <button type="button" className="quiet-button platform-admin-action" disabled={busy} onClick={() => setSuspendTarget(null)}>
               Cancel
             </button>
           </div>

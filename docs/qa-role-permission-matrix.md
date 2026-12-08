@@ -61,7 +61,7 @@ See [ADR 0015](adr/0015-read-only-technical-admin.md).
 | Permission | PLATFORM_OWNER | OPERATIONS_ADMIN | BILLING_ADMIN | SUPPORT_ADMIN | TECHNICAL_ADMIN | AUDITOR | Controller consumers |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | platform:tenant:read | allow | allow | deny | allow | deny | allow | `apps/api/src/audit/audit.controller.ts`, `apps/api/src/operations/operations.controller.ts` |
-| platform:tenant:suspend | allow | allow | deny | deny | deny | deny | **No endpoint decorator** |
+| platform:tenant:suspend | allow | allow | deny | deny | deny | deny | `apps/api/src/operations/operations.controller.ts` |
 | platform:operations:read | allow | allow | deny | deny | deny | allow | `apps/api/src/operations/operations.controller.ts` |
 | platform:operations:write | allow | allow | deny | deny | deny | deny | `apps/api/src/operations/operations.controller.ts` |
 | platform:billing:read | allow | deny | allow | deny | deny | deny | `apps/api/src/billing-admin/billing-admin.controller.ts` |
@@ -78,6 +78,6 @@ See [ADR 0015](adr/0015-read-only-technical-admin.md).
 
 ## Surface limitations
 
-No controller consumes platform:billing:read, platform:billing:refund, platform:tenant:suspend, platform:technical:write or platform:admin:manage. Billing Admin therefore has no implemented authorized platform action/dashboard. Platform Owner has no role-management dashboard. Technical Admin is read-only. Customer reports summarize campaign records; they are not call-performance reports. Contact APIs exist, but apps/web/src/app has no contact dashboard page. Customer pages exist for campaigns, reports, billing, team, invitations and settings. Admin pages exist at / (operations), /support, /technical and /auditor; use the configured admin base path when opening them. The kit does not add missing product surfaces.
+No controller consumes platform:technical:write, which remains reserved to PLATFORM_OWNER (see ADR 0015). Billing Admin has an implemented billing dashboard and wallet-adjustment action (`platform:billing:read` / `platform:billing:refund`). Platform Owner has a role-management dashboard at /platform-admin (`platform:admin:manage`), including administrator disable/reactivation; organization suspension/reactivation is consumed by the operations controller (`platform:tenant:suspend`) and the dashboard Organizations table (W6-05; see docs/w6-05-platform-admin-security.md). Technical Admin is read-only. Customer reports summarize campaign records; they are not call-performance reports. Contact APIs exist, but apps/web/src/app has no contact dashboard page. Customer pages exist for campaigns, reports, billing, team, invitations and settings. Admin pages exist at / (operations), /support, /technical, /billing, /platform-admin and /auditor; use the configured admin base path when opening them. The kit does not add missing product surfaces.
 
 The previously audited production Owner admin@truevoice.com is historical context only, is not in this inventory, and is never queried or modified by this kit. No production snapshot was revalidated here.

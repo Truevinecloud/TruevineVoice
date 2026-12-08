@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GET, PATCH, PUT } from './[...path]/route';
+import { GET, PATCH, POST, PUT } from './[...path]/route';
 
 describe('platform session proxy', () => {
   afterEach(() => {
@@ -312,6 +312,47 @@ describe('platform session proxy', () => {
     ]);
     const [, activationInit] = fetchMock.mock.calls[2]!;
     expect((activationInit?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-value');
+  });
+
+  it('forwards only the reviewed W6-05 suspension and administrator-status routes', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ status: 'SUSPENDED' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const orgId = '22222222-3333-4444-8555-666666666666';
+    const userId = '33333333-4444-4555-8666-777777777777';
+    const cases = [
+      ['platform', 'operations', 'organizations', orgId, 'suspend'],
+      ['platform', 'operations', 'organizations', orgId, 'reactivate'],
+      ['platform', 'admin', 'users', userId, 'suspend'],
+      ['platform', 'admin', 'users', userId, 'reactivate'],
+    ] as const;
+    for (const path of cases) {
+      const request = new NextRequest('https://admin.example.test/admin/api/x', {
+        method: 'POST',
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-value',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reasonCode: 'correction', justification: 'Reviewed' }),
+      });
+      const response = await POST(request, { params: Promise.resolve({ path: [...path] }) });
+      expect(response.status, path.join('/')).toBe(200);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    const unreviewed = await POST(
+      new NextRequest('https://admin.example.test/admin/api/x', { method: 'POST', body: '{}' }),
+      { params: Promise.resolve({ path: ['platform', 'operations', 'organizations', orgId, 'delete'] }) },
+    );
+    expect(unreviewed.status).toBe(404);
   });
 
   it('sets no-store when the upstream API URL is missing', async () => {

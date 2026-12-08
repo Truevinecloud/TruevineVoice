@@ -5,9 +5,11 @@ import { DATABASE_CLIENT } from '../tokens.js';
 import { writeIdentityMutationAudit } from '../auth/sensitive-audit.js';
 import type { SecurityDatabase } from '../auth/prisma-stores.js';
 import type {
+  GrantRoleResult,
   PlatformAdminAssignment,
   PlatformAdminReason,
   PlatformAdminStore,
+  SetUserSuspendedResult,
 } from './platform-admin.store.js';
 
 @Injectable()
@@ -63,11 +65,25 @@ export class PrismaPlatformAdminStore implements PlatformAdminStore {
     readonly role: PlatformRole;
     readonly grantedByUserId: string;
     readonly reason: PlatformAdminReason;
-  }): Promise<PlatformAdminAssignment> {
+  }): Promise<GrantRoleResult> {
     return this.prisma.$transaction(async (tx) => {
       const existing = await tx.platformRoleAssignment.findUnique({
         where: { userId: input.userId },
       });
+      if (existing !== null && existing.revokedAt === null) {
+        // A same-role grant is a duplicate, not a change: refuse it rather
+        // than minting a second assignment record for no state change.
+        if (existing.role === input.role) return 'already_assigned';
+        // Overwriting the final active owner's role is removal by another
+        // name. Revoke already refuses this; grant must refuse it too, or the
+        // protection is only as strong as the least-guarded caller.
+        if (existing.role === 'PLATFORM_OWNER') {
+          const owners = await tx.platformRoleAssignment.count({
+            where: { role: 'PLATFORM_OWNER', revokedAt: null, userId: { not: input.userId } },
+          });
+          if (owners === 0) return 'last_owner';
+        }
+      }
       const row = await tx.platformRoleAssignment.upsert({
         where: { userId: input.userId },
         update: {
@@ -148,6 +164,80 @@ export class PrismaPlatformAdminStore implements PlatformAdminStore {
         legacy: { targetUserId: userId, role: assignment.role },
       });
       return 'revoked';
+    });
+  }
+
+  /**
+   * Disables or reactivates an administrator account by setting the user
+   * status the session guard already enforces on every request, so a
+   * suspension takes effect immediately and a reactivation restores the
+   * still-unrevoked platform role assignment. The status change and its
+   * identity-trail evidence commit in one transaction.
+   */
+  async setUserSuspended(input: {
+    readonly userId: string;
+    readonly actorUserId: string;
+    readonly suspended: boolean;
+    readonly reason: PlatformAdminReason;
+  }): Promise<SetUserSuspendedResult> {
+    if (input.suspended && input.userId === input.actorUserId) return 'self';
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: input.userId },
+        select: { status: true },
+      });
+      if (!user) return 'not_found';
+      const isSuspended = user.status === 'SUSPENDED';
+      if (isSuspended === input.suspended) {
+        return input.suspended ? 'already_suspended' : 'already_active';
+      }
+
+      if (input.suspended) {
+        const assignment = await tx.platformRoleAssignment.findUnique({
+          where: { userId: input.userId },
+        });
+        if (assignment && assignment.revokedAt === null && assignment.role === 'PLATFORM_OWNER') {
+          // Count only owners who could actually sign in: disabling the last
+          // active owner would strand the platform with no way back in.
+          const owners = await tx.platformRoleAssignment.count({
+            where: {
+              role: 'PLATFORM_OWNER',
+              revokedAt: null,
+              userId: { not: input.userId },
+              user: { status: 'ACTIVE' },
+            },
+          });
+          if (owners === 0) return 'last_owner';
+        }
+      }
+
+      const beforeStatus = isSuspended ? 'SUSPENDED' : 'ACTIVE';
+      const afterStatus = input.suspended ? 'SUSPENDED' : 'ACTIVE';
+      await tx.user.update({
+        where: { id: input.userId },
+        data: {
+          status: afterStatus,
+          // A suspended account's lock state is meaningless; clearing it means
+          // a reactivation is not blocked by a stale lockout.
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
+      await writeIdentityMutationAudit(tx, {
+        actorUserId: input.actorUserId,
+        action: input.suspended
+          ? 'platform.admin.user_suspended'
+          : 'platform.admin.user_reactivated',
+        targetType: 'user',
+        targetId: input.userId,
+        before: { status: beforeStatus },
+        change: { status: afterStatus },
+        after: { status: afterStatus },
+        reasonCode: input.reason.reasonCode,
+        justification: input.reason.justification ?? null,
+        reasonSource: 'caller',
+      });
+      return input.suspended ? 'suspended' : 'reactivated';
     });
   }
 

@@ -20,6 +20,7 @@ import {
 import { AuditController } from '../src/audit/audit.controller.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { AuditRateLimitGuard } from '../src/audit/audit-rate-limit.guard.js';
+import { SensitiveActionRateLimitGuard } from '../src/auth/sensitive-action-rate-limit.guard.js';
 import { BillingController } from '../src/billing/billing.controller.js';
 import { BillingService } from '../src/billing/billing.service.js';
 import { BillingAdminController } from '../src/billing-admin/billing-admin.controller.js';
@@ -92,6 +93,7 @@ describe('Technical Admin HTTP security boundary', () => {
         CsrfGuard,
         TechnicalRateLimitGuard,
         AuditRateLimitGuard,
+        SensitiveActionRateLimitGuard,
         { provide: AUTH_STORE, useValue: auth },
         { provide: PLATFORM_ROLE_STORE, useValue: roles },
         { provide: ORGANIZATION_STORE, useValue: new FakeOrganizationStore() },
