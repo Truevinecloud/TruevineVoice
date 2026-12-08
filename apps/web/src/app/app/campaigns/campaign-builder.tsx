@@ -195,7 +195,10 @@ export function CampaignBuilder({
   async function calculatePricing(): Promise<void> {
     if (!name.trim() || audienceGroupIds.length === 0 || !audioAssetId) {
       setError('Complete details, audience, and audio before estimating cost.');
-      goToStep(0);
+      // Land on the earliest step that still needs input — Details (0),
+      // Message/audio (1), or Audience (2) — instead of always jumping back
+      // to Step 1 and leaving the operator to hunt for the missing field.
+      goToStep(!name.trim() ? 0 : !audioAssetId ? 1 : 2);
       return;
     }
     // Pricing persists the draft before preflighting it, so it must pass the
