@@ -32,6 +32,7 @@ export const AUTH_ERROR_CODES = [
   'password_too_weak',
   'email_already_registered',
   'invalid_email',
+  'invalid_spending_cap',
   'cannot_remove_last_owner',
   'invitation_not_found',
   'cannot_delegate_beyond_own_authority',
