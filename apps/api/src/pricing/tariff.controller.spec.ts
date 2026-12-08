@@ -116,7 +116,7 @@ describe('TariffController listTariffs authorization', () => {
   });
 
   it('denies a suspended organization', async () => {
-    const { controller, organizationStore, auditStore } = makeController({
+    const { controller, auditStore } = makeController({
       organizationStore: {
         findMembership: vi.fn().mockResolvedValue({ role: 'BILLING' }),
         findOrganizationById: vi.fn().mockResolvedValue({
