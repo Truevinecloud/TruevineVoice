@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import { WalletAdjustmentConfirmation, type WalletAdjustmentPreview } from './billing-ui';
+import {
+  OrganizationsTable,
+  WalletAdjustmentConfirmation,
+  type OrganizationBilling,
+  type WalletAdjustmentPreview,
+} from './billing-ui';
 
 const preview: WalletAdjustmentPreview = {
   organizationId: 'org-123',
@@ -87,5 +92,37 @@ describe('WalletAdjustmentConfirmation', () => {
       />,
     );
     expect(markup).toContain('disabled=""');
+  });
+});
+
+describe('OrganizationsTable tariffs Manage link', () => {
+  it('links Manage to the organization tariffs page basePath-relative', () => {
+    // Regression: the href was `/admin/organizations/<id>/tariffs`. This app
+    // runs under Next basePath /admin (next.config.ts), and Next prepends it
+    // to Link hrefs, so the rendered link became /admin/admin/... and 404'd.
+    // The href must stay basePath-relative (like href="/billing" elsewhere);
+    // Next then resolves it to /admin/organizations/<id>/tariffs in the
+    // browser, which is what the settings-ui spec pattern asserts for other
+    // admin links. The raw fetch API helper's /admin/... paths are a
+    // different mechanism (proxy paths, no basePath insertion) and are
+    // intentionally not covered by this assertion.
+    const organization: OrganizationBilling = {
+      id: '00000000-0000-0000-0000-0000000000aa',
+      name: 'Test Org',
+      slug: 'test-org',
+      status: 'ACTIVE',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      memberCount: 1,
+      campaignCount: 0,
+      billingProfilePresent: true,
+      walletBalances: [],
+      topUpRequests: [],
+    };
+    const markup = renderToStaticMarkup(<OrganizationsTable organizations={[organization]} />);
+    expect(markup).toMatch(
+      /<a[^>]*href="\/organizations\/00000000-0000-0000-0000-0000000000aa\/tariffs"[^>]*>Manage<\/a>/,
+    );
+    expect(markup).not.toContain('/admin/admin');
+    expect(markup).not.toContain('href="/admin/organizations');
   });
 });
