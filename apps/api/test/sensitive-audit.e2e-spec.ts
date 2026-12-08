@@ -809,27 +809,37 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     ).toBe('reactivated');
 
     // Promote the member to the sole active platform owner: disabling them
-    // would strand the platform, so it is refused. Earlier fixtures in this
-    // shared database left other owner assignments behind, so revoke those
-    // first to make the member genuinely sole.
-    await db.platformRoleAssignment.updateMany({
-      where: { role: 'PLATFORM_OWNER', userId: { not: f.member } },
-      data: { revokedAt: new Date() },
-    });
-    await store.grantRole({
-      userId: f.member,
-      role: 'PLATFORM_OWNER',
-      grantedByUserId: f.owner,
-      reason: { reasonCode: 'routine_administration', justification: 'Ownership transfer' },
-    });
-    expect(
-      await store.setUserSuspended({
-        userId: f.member,
-        actorUserId: f.owner,
-        suspended: true,
-        reason: { reasonCode: 'security_incident', justification: 'Remove final owner' },
-      }),
-    ).toBe('last_owner');
+    // would strand the platform, so it is refused. Other suites share this
+    // database and hold their own owner assignments, so the scenario runs
+    // inside a transaction that is rolled back: the store sees every other
+    // owner revoked, while parallel suites never observe the intermediate
+    // state (their connections only see committed rows).
+    let observed: string | undefined;
+    await db
+      .$transaction(async (tx) => {
+        await tx.platformRoleAssignment.updateMany({
+          where: { role: 'PLATFORM_OWNER', userId: { not: f.member } },
+          data: { revokedAt: new Date() },
+        });
+        const txStore = new PrismaPlatformAdminStore(tx as never);
+        await txStore.grantRole({
+          userId: f.member,
+          role: 'PLATFORM_OWNER',
+          grantedByUserId: f.owner,
+          reason: { reasonCode: 'routine_administration', justification: 'Ownership transfer' },
+        });
+        observed = await txStore.setUserSuspended({
+          userId: f.member,
+          actorUserId: f.owner,
+          suspended: true,
+          reason: { reasonCode: 'security_incident', justification: 'Remove final owner' },
+        });
+        throw new Error('w6-05-rollback-fixture');
+      })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error) || error.message !== 'w6-05-rollback-fixture') throw error;
+      });
+    expect(observed).toBe('last_owner');
     expect((await db.user.findUnique({ where: { id: f.member }, select: { status: true } }))?.status).toBe(
       'ACTIVE',
     );
