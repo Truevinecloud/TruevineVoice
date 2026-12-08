@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
+import { formatMoneyMinor } from '../../../lib/billing';
 import {
   isoFromLocalDateTime,
   localDateTimeValue,
@@ -44,10 +45,9 @@ type WalletInfo = {
 const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
 
 function formatAmount(amountMinor: string, currency: string): string {
-  if (currency === 'UGX') {
-    return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
-  }
-  return `${amountMinor} ${currency} minor units`;
+  // Shared integer-minor-unit formatting; malformed amounts render as
+  // unavailable instead of throwing during render.
+  return formatMoneyMinor(amountMinor, currency);
 }
 
 /**
@@ -157,6 +157,17 @@ export function CampaignBuilder({
     return false;
   }
 
+  function validateAudience(): boolean {
+    // The API accepts at most 20 audience groups; selecting more must fail
+    // here with a step pointer, not as an opaque server rejection on save.
+    if (audienceGroupIds.length > 20) {
+      setError('Choose at most 20 contact groups for an audience.');
+      goToStep(2);
+      return false;
+    }
+    return true;
+  }
+
   function validateSchedule(): boolean {
     const schedule = isoFromLocalDateTime(scheduledAt);
     if (
@@ -187,6 +198,10 @@ export function CampaignBuilder({
       goToStep(0);
       return;
     }
+    // Pricing persists the draft before preflighting it, so it must pass the
+    // same schedule/retry/audience bounds as an explicit save — otherwise an
+    // out-of-bounds draft could be stored via the estimate path alone.
+    if (!validateSchedule() || !validateAudience()) return;
     const requestId = ++pricingRequestId.current;
     setPricingBusy(true);
     setError('');
@@ -207,12 +222,19 @@ export function CampaignBuilder({
         { method: campaign ? 'PATCH' : 'POST', body },
       );
       if (requestId !== pricingRequestId.current) return;
-      const result = await request<PriceInfo>(`${base}/${encodeURIComponent(saved.id)}/preflight`, {
-        method: 'POST',
-        body: {},
-      });
+      // The preflight endpoint returns the full readiness view; the pricing
+      // estimate is nested under `pricing`. Casting the whole response to
+      // PriceInfo (the old code) left `status` undefined, so an issued
+      // estimate never displayed.
+      const result = await request<{ readonly pricing?: PriceInfo }>(
+        `${base}/${encodeURIComponent(saved.id)}/preflight`,
+        {
+          method: 'POST',
+          body: {},
+        },
+      );
       if (requestId !== pricingRequestId.current) return;
-      setPriceInfo(result);
+      setPriceInfo(result.pricing ?? { status: 'unavailable' });
     } catch (cause) {
       if (requestId !== pricingRequestId.current) return;
       setPriceInfo({ status: 'unavailable' });
@@ -237,7 +259,7 @@ export function CampaignBuilder({
 
   async function save(event: React.FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (busy || !validateDetails() || !validateSchedule()) return;
+    if (busy || !validateDetails() || !validateSchedule() || !validateAudience()) return;
     setBusy(true);
     setError('');
     try {
@@ -588,7 +610,7 @@ export function CampaignBuilder({
               <dd>
                 {walletInfo === null
                   ? '—'
-                  : `${walletInfo.currency} ${walletInfo.amountMinor} minor units`}
+                  : formatAmount(walletInfo.amountMinor, walletInfo.currency)}
               </dd>
             </div>
             <div>
@@ -596,7 +618,7 @@ export function CampaignBuilder({
               <dd>
                 {priceInfo?.status === 'estimated' ? (
                   <>
-                    {priceInfo.charges.map((charge, i) => (
+                    {(priceInfo.charges ?? []).map((charge, i) => (
                       <div key={i}>
                         {charge.label}: {formatAmount(charge.amountMinor, priceInfo.currency)}
                       </div>

@@ -65,6 +65,7 @@ export default async function BillingPage({
         organizationId={membership.organizationId}
         canUpdate={hasPermission(membership, 'billing:update')}
         {...data}
+        transactionsCursor={cursor ?? null}
       />
     </>
   );

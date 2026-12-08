@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
+import { formatMoneyMinor } from '../../../lib/billing';
 import { campaignStatusLabel, campaignStatusTone, isDraft } from '../../../lib/campaigns';
 import { formatDateTime, isoFromLocalDateTime, localDateTimeValue, maximumScheduleValue, minimumScheduleValue } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
@@ -13,6 +14,22 @@ import { CampaignAnalytics } from './campaign-analytics';
 function isPastScheduledAt(scheduledAt: string | null | undefined): boolean {
   if (!scheduledAt) return false;
   return new Date(scheduledAt) < new Date();
+}
+
+/** Parses an integer minor-unit string; `null` when malformed (fail closed). */
+function parseMinor(amountMinor: string | undefined): bigint | null {
+  if (amountMinor === undefined) return null;
+  try {
+    return BigInt(amountMinor);
+  } catch {
+    return null;
+  }
+}
+
+/** True when a shortfall is positive — or cannot be proven to be zero. */
+function shortfallBlocks(shortfallMinor: string): boolean {
+  const parsed = parseMinor(shortfallMinor);
+  return parsed === null || parsed > 0n;
 }
 
 type Pricing =
@@ -58,6 +75,14 @@ function issueNextStep(issue: { readonly code: string; readonly message: string 
       return 'Top up the organization wallet to cover the campaign cost.';
     case 'campaign_not_draft':
       return 'Only a draft campaign can be activated.';
+    case 'schedule_required':
+      return 'Set a proposed schedule in the builder before activation.';
+    case 'schedule_too_soon':
+      return 'Move the proposed schedule to at least 5 minutes ahead.';
+    case 'schedule_too_far':
+      return 'Move the proposed schedule to within the next 365 days.';
+    case 'retry_configuration_invalid':
+      return 'Set attempts to 1–5 and the retry delay to 5–1,440 minutes in the builder.';
     default:
       return issue.message;
   }
@@ -73,15 +98,14 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
     );
   }
 
-  const format = (amountMinor: string) =>
-    pricing.currency === 'UGX'
-      ? new Intl.NumberFormat('en-UG', { style: 'currency', currency: 'UGX' }).format(BigInt(amountMinor))
-      : `${amountMinor} ${pricing.currency} minor units`;
+  // Integer minor units only, formatted through the shared helper so a
+  // malformed amount renders as unavailable instead of throwing.
+  const format = (amountMinor: string) => formatMoneyMinor(amountMinor, pricing.currency);
 
   return (
     <section aria-label="Campaign pricing estimate">
       <dl>
-        {pricing.charges.map((charge, index) => (
+        {(pricing.charges ?? []).map((charge, index) => (
           <div key={index}>
             <dt>{charge.label}</dt>
             <dd>{format(charge.amountMinor)}</dd>
@@ -155,6 +179,28 @@ export function CampaignDetail({
   const base = `/organizations/${encodeURIComponent(organizationId)}/campaigns/${encodeURIComponent(campaign.id)}`;
   const revision = `${base}:${campaign.updatedAt}`;
   const preflight = checked?.revision === revision ? checked.result : null;
+  // Fail closed once a preflight result exists for this revision: the server
+  // would reject activation when readiness is invalid, pricing is
+  // unavailable/malformed, the estimate exceeds the spending cap, or the
+  // wallet shortfall is positive. Offering enabled Start/Schedule controls
+  // next to "starting is unavailable" would contradict that verdict. When no
+  // preflight has been run yet, the controls stay available and the server
+  // remains the authority it already is.
+  let launchBlockedByPreflight = false;
+  if (preflight !== null) {
+    launchBlockedByPreflight =
+      !preflight.valid || preflight.activation?.status === 'unavailable';
+    const pricing = preflight.pricing;
+    if (pricing?.status !== 'estimated') {
+      launchBlockedByPreflight = true;
+    } else if (
+      pricing.exceedsSpendingCap ||
+      shortfallBlocks(pricing.shortfallMinor) ||
+      parseMinor(pricing.totalMinor) === null
+    ) {
+      launchBlockedByPreflight = true;
+    }
+  }
   const audience =
     campaign.audienceGroupIds && campaign.audienceGroupIds.length > 0
       ? campaign.audienceGroupIds.map(
@@ -193,6 +239,10 @@ export function CampaignDetail({
 
   function beginAction(kind: 'activate' | 'schedule'): void {
     setError('');
+    if (launchBlockedByPreflight) {
+      setError('Resolve the readiness items above before starting or scheduling.');
+      return;
+    }
     setActivationResult(null);
     const value = kind === 'schedule' ? scheduleAt : '';
     if (kind === 'schedule') {
@@ -209,8 +259,14 @@ export function CampaignDetail({
     if (!confirmAction || busy) return;
     const { kind, idempotencyKey, scheduledAt } = confirmAction;
     const scheduledIso = isoFromLocalDateTime(scheduledAt);
-    if (kind === 'schedule' && !scheduledIso) {
-      setError('Choose a valid schedule time before scheduling.');
+    // Revalidate the bounds at submit time, not only when the confirmation
+    // opened: a schedule chosen minutes ago may no longer be 5 minutes ahead.
+    if (
+      kind === 'schedule' &&
+      (!scheduledIso || scheduledAt < minimumScheduleValue() || scheduledAt > maximumScheduleValue())
+    ) {
+      setError('Choose a schedule 5 minutes to 365 days ahead before scheduling.');
+      setConfirmAction(null);
       return;
     }
     setBusy(kind);
@@ -362,9 +418,9 @@ export function CampaignDetail({
                 </p>
               )}
               <PricingEstimate pricing={preflight.pricing} />
-              {preflight.issues.length > 0 && (
+              {(preflight.issues ?? []).length > 0 && (
                 <ul>
-                  {preflight.issues.map((issue) => (
+                  {(preflight.issues ?? []).map((issue) => (
                     <li key={issue.code}>
                       {issue.message} <span className="field-hint">({issueNextStep(issue)})</span>
                     </li>
@@ -398,13 +454,20 @@ export function CampaignDetail({
                   />
                 </label>
                 <div className="campaign-detail__confirm-actions">
-                  <button className="button-secondary" type="button" onClick={() => beginAction('schedule')} disabled={busy !== null}>
+                  <button className="button-secondary" type="button" onClick={() => beginAction('schedule')} disabled={busy !== null || launchBlockedByPreflight}>
                     Schedule campaign
                   </button>
-                  <button className="button-primary" type="button" onClick={() => beginAction('activate')} disabled={busy !== null}>
+                  <button className="button-primary" type="button" onClick={() => beginAction('activate')} disabled={busy !== null || launchBlockedByPreflight}>
                     Start now
                   </button>
                 </div>
+                {launchBlockedByPreflight && (
+                  <p className="field-hint" role="note">
+                    Starting and scheduling stay unavailable until the readiness items above are
+                    resolved. The server re-checks pricing, wallet balance, and spending cap before
+                    accepting either action.
+                  </p>
+                )}
               </>
             )}
           </div>

@@ -233,4 +233,109 @@ describe('CampaignBuilder', () => {
     expect(alert?.textContent).toContain('Only drafts can be edited.');
     expect(onSaved).not.toHaveBeenCalled();
   });
+
+  it('displays the estimate nested in the preflight response', async () => {
+    // Regression: the builder cast the whole preflight view to PriceInfo, so
+    // `status` was undefined and an issued estimate never displayed.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        const body = (data: unknown) =>
+          new Response(JSON.stringify(data), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        if (url.includes('/wallet')) return body({ currency: 'UGX', amountMinor: '1000' });
+        if (url.endsWith('/preflight') && method === 'POST') {
+          return body({
+            valid: true,
+            eligibleContactCount: 2,
+            activation: { status: 'ready' },
+            pricing: {
+              status: 'estimated',
+              version: 'v1',
+              expiresAt: '2027-01-01T00:00:00.000Z',
+              currency: 'UGX',
+              charges: [{ label: 'Voice', amountMinor: '100' }],
+              totalMinor: '100',
+              shortfallMinor: '0',
+              spendingCapMinor: '1000',
+              exceedsSpendingCap: false,
+            },
+            issues: [],
+          });
+        }
+        return body({ ...baseCampaign, name: 'QA call' });
+      }),
+    );
+    await mount(baseCampaign);
+    async function click(label: string): Promise<void> {
+      const el = [...host!.querySelectorAll('button')].find(
+        (item) => item.textContent === label,
+      )!;
+      await act(async () => el.click());
+    }
+    await click('Continue');
+    await click('Continue');
+    await click('Continue');
+    await click('Continue');
+    await click('Calculate estimated cost');
+    for (let i = 0; i < 20; i += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(host!.textContent).toContain('Total: UGX 100');
+    expect(host!.textContent).toContain('Voice: UGX 100');
+  });
+
+  it('refuses to save an audience of more than 20 groups without sending', async () => {
+    const manyGroups = Array.from({ length: 21 }, (_, i) => ({
+      id: `group-${i + 1}`,
+      name: `Group ${i + 1}`,
+    }));
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(baseCampaign), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    document.cookie = 'tv_csrf=test-token';
+    host = document.createElement('div');
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => {
+      root?.render(
+        <CampaignBuilder
+          organizationId="org-id"
+          campaign={null}
+          groups={manyGroups}
+          assets={assets}
+          onSaved={onSaved}
+          onCancel={onCancel}
+        />,
+      );
+    });
+    const name = host!.querySelector<HTMLInputElement>('#campaign-name')!;
+    await act(async () => {
+      setInputValue(name, 'Big audience');
+    });
+    const checkedSetter = Object.getOwnPropertyDescriptor(
+      window.HTMLInputElement.prototype,
+      'checked',
+    )!.set!;
+    for (const box of host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
+      await act(async () => {
+        checkedSetter.call(box, true);
+        box.dispatchEvent(new Event('input', { bubbles: true }));
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+    const form = host!.querySelector('form')!;
+    await act(async () => {
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    const alert = host!.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('at most 20 contact groups');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+  });
 });

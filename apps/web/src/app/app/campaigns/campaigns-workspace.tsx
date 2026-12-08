@@ -490,7 +490,8 @@ export function CampaignsWorkspace({
             <li>Choose one or more contact groups as the intended audience.</li>
             <li>Run preflight to estimate currently eligible contacts.</li>
             <li>
-              Execution remains unavailable. Drafts, schedules and preflight never place a call.
+              Saving a draft and running preflight never place a call. Scheduling or starting sends
+              a server request that is accepted only when server safeguards pass.
             </li>
           </ol>
         </details>

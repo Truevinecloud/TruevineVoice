@@ -133,4 +133,86 @@ describe('billing-only customer screen', () => {
     expect(formatUgx('-1234')).toBe('UGX -1,234');
     expect(formatUgx('9007199254740993')).toBe('UGX 9,007,199,254,740,993');
   });
+  it('reports a malformed amount as unavailable instead of throwing during render', () => {
+    expect(formatUgx('12.5')).toBe('UGX unavailable');
+    expect(formatUgx('')).toBe('UGX unavailable');
+    expect(formatUgx('not-a-number')).toBe('UGX unavailable');
+  });
+  it('renders the loading state of every section without dereferencing missing data', () => {
+    // Regression: retry sets `{ data: null, error: null }`; the top-up and
+    // transaction sections used to fall through to `data!.topUps`/`data!.entries`.
+    const markup = renderToStaticMarkup(
+      <BillingView
+        organizationId="a"
+        canUpdate={true}
+        wallet={{ data: null, error: null }}
+        billing={{ data: null, error: null }}
+        transactions={{ data: null, error: null }}
+      />,
+    );
+    expect(markup).toContain('Loading wallet balance…');
+    expect(markup).toContain('Loading top-up requests…');
+    expect(markup).toContain('Loading transaction history…');
+    expect(markup).toContain('Loading billing details…');
+    // Unknown collection readiness must fail closed: no MTN payment form.
+    expect(markup).not.toContain('Pay with MTN Mobile Money');
+  });
+  it('shows a retry for each failed section instead of an empty success state', () => {
+    const failed = { data: null, error: 'Billing information could not be loaded.' };
+    const markup = renderToStaticMarkup(
+      <BillingView
+        organizationId="a"
+        canUpdate={true}
+        wallet={failed}
+        billing={failed}
+        transactions={failed}
+      />,
+    );
+    expect(markup).toContain('Retry');
+    expect(markup).not.toContain('Loading wallet balance…');
+    expect(markup).not.toContain('No top-up requests');
+    expect(markup).not.toContain('No transactions yet');
+    expect(markup).not.toContain('UGX 0');
+  });
+  it('offers MTN collection only when the server confirms it is available', () => {
+    const unavailable = renderToStaticMarkup(
+      <BillingView
+        organizationId="a"
+        canUpdate={true}
+        wallet={data.wallet}
+        billing={{
+          data: {
+            profile: null,
+            topUps: [],
+            collectionAvailable: false,
+            collectionMessage: 'MTN Mobile Money collection is not available right now.',
+          },
+          error: null,
+        }}
+        transactions={data.transactions}
+      />,
+    );
+    expect(unavailable).not.toContain('Pay with MTN Mobile Money');
+    expect(unavailable).toContain('MTN Mobile Money collection is not available right now.');
+    expect(unavailable).toContain('Request top-up');
+
+    const available = renderToStaticMarkup(
+      <BillingView
+        organizationId="a"
+        canUpdate={true}
+        wallet={data.wallet}
+        billing={{
+          data: {
+            profile: null,
+            topUps: [],
+            collectionAvailable: true,
+            collectionMessage: null,
+          },
+          error: null,
+        }}
+        transactions={data.transactions}
+      />,
+    );
+    expect(available).toContain('Pay with MTN Mobile Money');
+  });
 });

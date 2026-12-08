@@ -30,7 +30,7 @@ function button(label: string): HTMLButtonElement {
 async function click(label: string): Promise<void> {
   await act(async () => { button(label).dispatchEvent(new MouseEvent('click', { bubbles: true })); });
 }
-async function settle(): Promise<void> { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
+async function settle(): Promise<void> { for (let i = 0; i < 10; i += 1) { await act(async () => { await Promise.resolve(); }); } }
 async function mount(canLaunch = true, onUpdated = vi.fn()): Promise<{ onUpdated: ReturnType<typeof vi.fn> }> {
   await act(async () => {
     root.render(<CampaignDetail organizationId="org-a" campaign={campaign()} groups={[{ id: 'g1', name: 'Group 1' }]} assets={[{ id: 'aud-1', name: 'Audio 1' }]} canUpdate={true} canDelete={false} canLaunch={canLaunch} canReadReports={false} onEdit={vi.fn()} onUpdated={onUpdated} onDeleted={vi.fn()} onClose={vi.fn()} />);
@@ -76,6 +76,62 @@ describe('CampaignDetail activation/scheduling', () => {
     await mount(false);
     expect(host.textContent).toContain('Your role cannot launch or schedule campaigns.');
     expect([...host.querySelectorAll('button')].map((b) => b.textContent?.trim())).not.toContain('Start now');
+  });
+
+  it('disables launch controls when preflight says activation is unavailable', async () => {
+    respond = (url, method) =>
+      url.endsWith('/preflight') && method === 'POST'
+        ? json({
+            valid: true,
+            eligibleContactCount: 2,
+            activation: { status: 'unavailable' },
+            pricing: { status: 'unavailable' },
+            issues: [],
+          })
+        : undefined;
+    await mount(true);
+    await click('Run preflight');
+    await settle();
+    expect(host.textContent).toContain('Starting and scheduling are unavailable.');
+    expect(button('Start now').disabled).toBe(true);
+    expect(button('Schedule campaign').disabled).toBe(true);
+  });
+
+  it('disables launch controls when the estimate exceeds the spending cap', async () => {
+    respond = (url, method) =>
+      url.endsWith('/preflight') && method === 'POST'
+        ? json({
+            valid: true,
+            eligibleContactCount: 2,
+            activation: { status: 'ready' },
+            pricing: {
+              status: 'estimated',
+              version: 'v1',
+              expiresAt: '2027-01-01T00:00:00.000Z',
+              currency: 'UGX',
+              charges: [{ label: 'Voice', amountMinor: '100' }],
+              totalMinor: '100',
+              shortfallMinor: '0',
+              spendingCapMinor: '50',
+              exceedsSpendingCap: true,
+            },
+            issues: [],
+          })
+        : undefined;
+    await mount(true);
+    await click('Run preflight');
+    await settle();
+    expect(host.textContent).toContain('The estimated cost exceeds the spending cap.');
+    expect(button('Start now').disabled).toBe(true);
+    expect(button('Schedule campaign').disabled).toBe(true);
+  });
+
+  it('keeps launch controls enabled after a clean estimated preflight', async () => {
+    await mount(true);
+    await click('Run preflight');
+    await settle();
+    expect(button('Start now').disabled).toBe(false);
+    expect(button('Schedule campaign').disabled).toBe(false);
   });
 
   it('cancels confirmation without sending request', async () => {
