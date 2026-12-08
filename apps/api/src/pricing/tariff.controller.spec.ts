@@ -10,8 +10,9 @@ import { TariffController } from './tariff.controller.js';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
 const OTHER_ORG_ID = '22222222-2222-2222-2222-222222222222';
-// Service rows keep exact bigint minor units; the second charge exceeds
-// 2^53 so any Number() conversion would visibly lose precision.
+// Service rows keep exact bigint minor units; the second charge is the
+// PostgreSQL INT64_MAX ceiling, so any Number() conversion would visibly
+// lose precision (and any larger fixture would overflow the column type).
 const TARIFFS = [
   {
     id: 'tariff-1',
@@ -31,7 +32,7 @@ const TARIFFS = [
     provider: 'africas-talking',
     currency: 'UGX',
     ratePerSecondMinor: 25n,
-    customerChargeMinor: 9007199254740993n,
+    customerChargeMinor: 9223372036854775807n,
     effectiveFrom: new Date('2026-02-01T00:00:00Z'),
     effectiveUntil: new Date('2027-02-01T00:00:00Z'),
   },
@@ -39,7 +40,7 @@ const TARIFFS = [
 // Exact wire serialization: decimal strings for money, only permitted fields.
 const SERIALIZED_TARIFFS = [
   { ...TARIFFS[0], ratePerSecondMinor: '10', customerChargeMinor: '1000' },
-  { ...TARIFFS[1], ratePerSecondMinor: '25', customerChargeMinor: '9007199254740993' },
+  { ...TARIFFS[1], ratePerSecondMinor: '25', customerChargeMinor: '9223372036854775807' },
 ];
 
 function makePrincipal(overrides: Partial<Principal> = {}): Principal {
@@ -318,7 +319,7 @@ describe('TariffController listTariffs authorization', () => {
     const result = await controller.listTariffs(makePrincipal(), ORG_ID);
 
     expect(result).toHaveLength(1);
-    expect(result[0]?.customerChargeMinor).toBe('9007199254740993');
+    expect(result[0]?.customerChargeMinor).toBe('9223372036854775807');
     expect(Object.keys(result[0] ?? {}).sort()).toEqual(
       [
         'currency',
