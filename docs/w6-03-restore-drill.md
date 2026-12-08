@@ -1,6 +1,6 @@
 ﻿# W6-03 Backup Restore Drill
 
-**Status:** In Progress. Implementation and hosted CI verification are being completed; live production-backup acceptance has not been run.
+**Status:** In Progress. Production Approval 2 backup and Approval 3 isolated-restore drill completed 2026-12-08 (evidence below); W6-03 acceptance remains pending W1-10 encrypted off-site backup evidence, a dedicated recovery environment, authoritative Section 31/RTO/RPO requirements, and populated-data recovery evidence.
 
 ## Historical evidence and current production baseline
 
@@ -30,7 +30,7 @@ Restore duration is measured for `pg_restore`, integrity validation, decryption,
 
 ## Approval-gated manual acceptance plan
 
-No actual production backup restoration has been executed. After W1-10 evidence is available, provision or designate a dedicated recovery VM separate from the production VPS. Keep it out of the production private network, block inbound access except approved operator administration, allow only the approved object-store access from the host, and run the restored database container with no network. Do not install production application/worker services or provider credentials on it.
+An isolated restoration of an actual production backup has now been executed in a same-host throwaway cluster (Approval 3 evidence below); it is not a substitute for the dedicated recovery VM described here. After W1-10 evidence is available, provision or designate a dedicated recovery VM separate from the production VPS. Keep it out of the production private network, block inbound access except approved operator administration, allow only the approved object-store access from the host, and run the restored database container with no network. Do not install production application/worker services or provider credentials on it.
 
 Before restore, record the selected backup timestamp, manifest metadata, ciphertext size and checksum. Run verify-only first. Record recovery-host CPU/RAM/disk capacity and free space, plus the backup and decrypted archive sizes. Proceed only if the owner and operator confirm that the dedicated host has enough capacity for the restored PostgreSQL data, indexes, temporary ciphertext/archive and safety margin; current VPS resource figures and the production backup size are not available from the public health endpoint, so a numeric capacity claim is not made here.
 
@@ -78,6 +78,38 @@ Stop without reporting success if the backup or manifest is missing, the timesta
 
 After the run, independently verify that no resources bearing the reported `truevine.restore.run` label remain on the recovery host, securely remove the approved recovery working directory (including its Git checkout) according to owner policy, and retain or destroy key material only under the owner-approved key custody procedure. Recheck production portal/API health without writing data. Record measured timestamps and durations, selected backup creation timestamp, checksum result, integrity result, cleanup evidence and any production health change.
 
+## Production drill evidence — Approvals 2–3 (2026-12-08)
+
+- Backup (Approval 2): native PostgreSQL 18.7 custom-format dump of `truevine_voice` taken
+  2026-12-08T09:03:35Z from deployed release `97f1a7a7c2ec56205270af0515a40ab60cf0ec1d`;
+  424,798 bytes, root:0600 in a root:0700 directory, `PGDMP` magic, 411 archive entries,
+  SHA-256 `b949886dc3009bbdd8434dc4e57c3c2ec2ff4b3790d3496da0f085b3758af2ec`; dump elapsed 1s.
+  An independent terminal re-check (sidecar `sha256sum --check`, stat, magic, list count) passed.
+  The first scripted run exited 3 solely on a wrong admin health path (`3002/` instead of
+  `3002/admin`); supplementary verification recorded admin root 404 (expected basePath behaviour)
+  and `/admin` 200. Every backup-specific check passed.
+- Restore (Approval 3): a uniquely labelled throwaway PostgreSQL 18 cluster was created on the
+  production host with a private socket directory, port 55433, TCP listening disabled and
+  `max_connections=10`. Because the archive is correctly root:0600, the restore streamed a
+  checksum-verified protected copy inside the throwaway directory (removed with it during cleanup)
+  instead of changing the original permissions. `pg_restore` elapsed 1s; total drill 6s at the
+  current 12 MB database size — drill timings only, not an RTO claim. Restored evidence:
+  51 base tables; 39/39 migrations applied, none unfinished or rolled back (latest
+  `20261207120000_settlement_provider_duration_and_pricing_snapshot`); 623 constraints
+  (88 foreign keys, 0 unvalidated), 145 indexes (0 invalid/unready), 40 triggers; filtered
+  `restore-integrity` X/TI counts all zero. Restored aggregates matched backup-time evidence
+  (wallet entries 0, campaigns 3 DRAFT, executions/attempts/reservations/tariffs/payments/
+  reconciliations/quotes all 0; price-snapshot mismatch count 0 across 0 executions).
+  Cleanup stopped the throwaway cluster, removed only its labelled directory, and production
+  health/API uptime were unchanged.
+- Limitations: financial and operational tables were empty, so populated financial recovery
+  remains unproven. The drill used a same-host throwaway cluster, not a dedicated recovery VM
+  or the networkless container path above. The backup is a local plaintext PGDMP in a
+  root-only directory, not the W1-10 encrypted off-site backup. `--no-owner` restoration into a
+  throwaway superuser does not reproduce production roles, ownership or privileges (extensions
+  `citext` and `plpgsql` did restore). No Section 31 RTO/RPO target exists in-tree to measure
+  against; no recovery-time target is inferred from these timings.
+
 ## Acceptance status
 
-Implementation does not equal W6-03 acceptance. The task remains **In Progress** pending W1-10 dependency evidence, authoritative Section 31/RTO/RPO requirements, owner approval of the selected isolated recovery environment, and a successful approved isolated restoration of an actual encrypted production backup with wallet, campaign, tenant and foreign-key integrity evidence and measured recovery time.
+Implementation does not equal W6-03 acceptance. The task remains **In Progress** pending W1-10 dependency evidence, authoritative Section 31/RTO/RPO requirements, owner approval of the selected isolated recovery environment, and a successful approved isolated restoration of an actual encrypted production backup with wallet, campaign, tenant and foreign-key integrity evidence and measured recovery time. The 2026-12-08 Approval 3 drill (above) supplies an approved isolated restoration of an actual production backup with integrity evidence and measured timings at the current near-empty data volume; it does not satisfy the encrypted off-site (W1-10), dedicated recovery environment, Section 31, or populated-financial-recovery elements.
