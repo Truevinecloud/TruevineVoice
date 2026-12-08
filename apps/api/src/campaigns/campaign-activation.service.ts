@@ -129,6 +129,19 @@ export class CampaignActivationService {
         },
       });
     }
+    // The immutable snapshot below is taken from `approvedTariff`, while the
+    // reservation ceiling is rated separately. The pricing resolver versions
+    // its rating with the tariff id it resolved, so a mismatch means the
+    // approved tariff changed between the two reads; fail closed instead of
+    // snapshotting one tariff against another tariff's ceiling.
+    if (rated.version !== approvedTariff.id) {
+      throw new ConflictException({
+        error: {
+          code: 'pricing_unavailable',
+          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
+        },
+      });
+    }
     if (rated.exceedsSpendingCap) {
       throw new ConflictException({
         error: {

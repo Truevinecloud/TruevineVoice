@@ -28,8 +28,32 @@ export interface Billing {
   readonly collectionAvailable: boolean;
   readonly collectionMessage?: string | null;
 }
+/**
+ * Formats integer minor units for display without ever converting them to a
+ * JavaScript number. A malformed amount must never crash rendering (a
+ * `BigInt()` throw during render takes the whole screen down), so it is
+ * reported as unavailable instead — the same fail-closed convention as
+ * `formatAnalyticsMoney` in `./analytics`.
+ */
+export function formatMoneyMinor(amountMinor: string, currency: string): string {
+  // Strict shape first: `BigInt('')` is 0n and `BigInt('0x10')` parses hex,
+  // neither of which is a canonical integer minor-unit string from the API.
+  if (typeof amountMinor !== 'string' || !/^-?[0-9]+$/.test(amountMinor.trim())) {
+    return `${currency} unavailable`;
+  }
+  try {
+    const value = BigInt(amountMinor.trim());
+    if (currency === 'UGX') {
+      return `UGX ${value.toLocaleString('en-UG')}`;
+    }
+    return `${value.toString()} ${currency} minor units`;
+  } catch {
+    return `${currency} unavailable`;
+  }
+}
+
 export function formatUgx(amountMinor: string): string {
-  return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
+  return formatMoneyMinor(amountMinor, 'UGX');
 }
 
 

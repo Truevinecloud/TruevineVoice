@@ -90,11 +90,12 @@ export function BillingProfileForm({
       </div>
       <div className="field">
         <label htmlFor="billing-email">Billing email</label>
-        <input id="billing-email" name="email" type="email" defaultValue={profile?.email ?? ''} maxLength={320} required disabled={busy} />
+        {/* Limits mirror the billing API (email 254, address 500), not the other way round. */}
+        <input id="billing-email" name="email" type="email" defaultValue={profile?.email ?? ''} maxLength={254} required disabled={busy} />
       </div>
       <div className="field">
         <label htmlFor="billing-address">Billing address</label>
-        <textarea id="billing-address" name="address" defaultValue={profile?.address ?? ''} maxLength={1000} rows={4} required disabled={busy} />
+        <textarea id="billing-address" name="address" defaultValue={profile?.address ?? ''} maxLength={500} rows={4} required disabled={busy} />
       </div>
       <button type="submit" className="button-primary" disabled={busy}>
         {busy ? 'Saving...' : 'Save billing details'}
@@ -119,14 +120,15 @@ export function MtnTopUpForm({ organizationId }: { readonly organizationId: stri
     const form = event.currentTarget;
     const amount = String(new FormData(form).get('amount') ?? '').trim();
     const phoneNumber = String(new FormData(form).get('phoneNumber') ?? '').trim();
-    const idempotencyKey = crypto.randomUUID();
 
     setBusy(true);
     setMessage('');
     setResult(null);
 
     try {
-      const data = await submitMtnTopUp(organizationId, amount, phoneNumber, idempotencyKey);
+      // The idempotency key is persisted inside submitMtnTopUp and reused on
+      // retry; a fresh key per attempt could double-charge the customer.
+      const data = await submitMtnTopUp(organizationId, amount, phoneNumber, sessionStorage);
       setResult({
         intentId: data.intentId,
         status: data.status,

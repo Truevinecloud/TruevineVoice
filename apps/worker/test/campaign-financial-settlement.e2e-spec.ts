@@ -26,6 +26,10 @@ const AUDIO = randomUUID();
 const TARIFF = randomUUID();
 const EXECUTION = randomUUID();
 
+let settledAttemptId = '';
+let settledSessionId = '';
+let settledSource = '';
+
 const RESERVE_MINOR = 150n;
 const RATE_PER_SECOND_MINOR = 50n;
 const BILLED_SECONDS = 2;
@@ -129,6 +133,9 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     expect(bindingRows).toHaveLength(1);
     const sessionId = bindingRows[0]!.session_id;
     const source = bindingRows[0]!.source;
+    settledAttemptId = attemptId;
+    settledSessionId = sessionId;
+    settledSource = source;
 
     // No manual quote: the real callback processing path must auto-create the
     // trusted quote from the approved tariff snapshot and verified duration.
@@ -174,5 +181,88 @@ describe('PR225 positive campaign financial settlement (disposable DB/Redis/Bull
     const usageRows2 = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${ORG}::uuid`;
     expect(Number(debitRows2[0]?.count ?? 0)).toBe(1);
     expect(Number(usageRows2[0]?.count ?? 0)).toBe(1);
+  });
+
+  it('rejects a conflicting duplicate duration without a second debit', async () => {
+    const settlement = new UsageSettlement();
+    const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
+    const before = await walletBalance();
+    const conflictKey = createHash('sha256').update(`settle-conflict-${RUN}-${settledAttemptId}`).digest('hex');
+    const at = new Date('2026-01-01T10:05:00.000Z');
+    await receipts.receive({ source: settledSource, sessionId: settledSessionId, eventKey: conflictKey, state: 'COMPLETED' as const, receivedAt: at, occurredAt: at, providerDurationSeconds: BILLED_SECONDS + 1 });
+    const rows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${settledSource} AND event_key=${conflictKey}`;
+    for (const r of rows) await receipts.process(r.id);
+
+    const afterRows = await db.$queryRaw<Array<{ status: string; outcome: string | null }>>`SELECT status, outcome FROM voice_callback_receipts WHERE source=${settledSource} AND event_key=${conflictKey}`;
+    expect(afterRows[0]?.outcome).toBe('conflicting_evidence');
+    expect(afterRows[0]?.status).toBe('pending');
+    expect(await walletBalance()).toBe(before);
+    const usageRows = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${ORG}::uuid AND attempt_id=${settledAttemptId}::uuid`;
+    expect(Number(usageRows[0]?.count ?? 0)).toBe(1);
+  });
+
+  it('recovers missing duration evidence into a verified settlement exactly once', async () => {
+    const campaignId = randomUUID();
+    const executionId = randomUUID();
+    const recipientId = randomUUID();
+    const attemptId = randomUUID();
+    const sessionId = `sess-recovery-${RUN}`;
+    const source = 'fake';
+    await db.$transaction(async (tx) => {
+      await tx.$executeRaw`INSERT INTO campaigns (id, organization_id, name, status, dispatch_state, dispatch_epoch, created_by_user_id, updated_at) VALUES (${campaignId}::uuid, ${ORG}::uuid, ${`Recovery ${RUN}`}, 'DRAFT', 'RUNNING', 0, ${USER}::uuid, now())`;
+      await tx.$executeRaw`INSERT INTO campaign_executions (organization_id, id, campaign_id, status, dispatch_epoch, per_attempt_minor, policy_version, actor_user_id, tariff_id, tariff_currency, tariff_rate_per_second_minor, tariff_fixed_charge_minor, billing_increment_seconds, rounding_mode, tariff_provider, created_at, updated_at) VALUES (${ORG}::uuid, ${executionId}::uuid, ${campaignId}::uuid, 'ENQUEUED', 0, ${RESERVE_MINOR.toString()}::bigint, ${TARIFF}, ${USER}::uuid, ${TARIFF}::uuid, 'UGX', ${RATE_PER_SECOND_MINOR.toString()}::bigint, 0::bigint, 1, 'CEIL', 'fake', now(), now())`;
+      await tx.$executeRaw`INSERT INTO campaign_recipients (organization_id, id, campaign_id, contact_id, destination) VALUES (${ORG}::uuid, ${recipientId}::uuid, ${campaignId}::uuid, ${CONTACT}::uuid, '+256700000001')`;
+      await tx.$executeRaw`INSERT INTO call_attempts (organization_id, id, campaign_id, execution_id, recipient_id, destination, attempt_number, state, created_at) VALUES (${ORG}::uuid, ${attemptId}::uuid, ${campaignId}::uuid, ${executionId}::uuid, ${recipientId}::uuid, '+256700000001', 1, 'QUEUED'::"CallAttemptState", now())`;
+      await tx.$executeRaw`INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id) VALUES (${source}, ${sessionId}, ${ORG}::uuid, ${attemptId}::uuid)`;
+      await tx.$executeRaw`INSERT INTO campaign_dispatch_reservations (organization_id, id, attempt_id, amount_minor, currency, state, policy_version) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, ${attemptId}::uuid, ${RESERVE_MINOR.toString()}::bigint, 'UGX', 'HELD', ${TARIFF})`;
+    });
+
+    const settlement = new UsageSettlement();
+    const receipts = new CallbackReceipts(db as never, { settlement: settlement as never });
+    const balanceBefore = await walletBalance();
+
+    // Legal lifecycle from QUEUED: DIALING then ANSWERED before COMPLETED.
+    const drive = async (state: 'DIALING' | 'ANSWERED', label: string, at: Date): Promise<void> => {
+      const driveKey = createHash('sha256').update(`${label}-${RUN}-${attemptId}`).digest('hex');
+      await receipts.receive({ source, sessionId, eventKey: driveKey, state, receivedAt: at, occurredAt: at });
+      const driveRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${driveKey}`;
+      for (const r of driveRows) await receipts.process(r.id);
+    };
+    await drive('DIALING', 'recovery-dialing', new Date('2026-01-01T10:58:00.000Z'));
+    await drive('ANSWERED', 'recovery-answered', new Date('2026-01-01T10:59:00.000Z'));
+
+    // First delivery carries no verified duration: fail closed, keep the
+    // reservation HELD, and record durable reconciliation evidence.
+    const missingKey = createHash('sha256').update(`recovery-missing-${RUN}-${attemptId}`).digest('hex');
+    const missingAt = new Date('2026-01-01T11:00:00.000Z');
+    await receipts.receive({ source, sessionId, eventKey: missingKey, state: 'COMPLETED' as const, receivedAt: missingAt, occurredAt: missingAt });
+    const missingRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${missingKey}`;
+    for (const r of missingRows) await receipts.process(r.id);
+
+    const missingOutcome = await db.$queryRaw<Array<{ outcome: string | null }>>`SELECT outcome FROM voice_callback_receipts WHERE source=${source} AND event_key=${missingKey}`;
+    expect(missingOutcome[0]?.outcome).toBe('APPLIED:RECONCILIATION_PENDING');
+    const pendingRow = await db.$queryRaw<Array<{ status: string; reason_code: string }>>`SELECT status, reason_code FROM voice_settlement_reconciliations WHERE organization_id=${ORG}::uuid AND receipt_event_key=${missingKey}`;
+    expect(pendingRow[0]?.status).toBe('PENDING');
+    expect(pendingRow[0]?.reason_code).toBe('missing_or_invalid_duration');
+    expect(await walletBalance()).toBe(balanceBefore);
+
+    // Verified evidence arrives under its own receipt and settles once.
+    const verifiedKey = createHash('sha256').update(`recovery-verified-${RUN}-${attemptId}`).digest('hex');
+    const verifiedAt = new Date('2026-01-01T11:01:00.000Z');
+    await receipts.receive({ source, sessionId, eventKey: verifiedKey, state: 'COMPLETED' as const, receivedAt: verifiedAt, occurredAt: verifiedAt, providerDurationSeconds: BILLED_SECONDS });
+    const verifiedRows = await db.$queryRaw<Array<{ id: string }>>`SELECT id::text as id FROM voice_callback_receipts WHERE source=${source} AND event_key=${verifiedKey}`;
+    for (const r of verifiedRows) await receipts.process(r.id);
+
+    expect(await walletBalance()).toBe(balanceBefore - CHARGE_MINOR);
+    const reservation = await db.$queryRaw<Array<{ state: string }>>`SELECT state FROM campaign_dispatch_reservations WHERE organization_id=${ORG}::uuid AND attempt_id=${attemptId}::uuid`;
+    expect(reservation[0]?.state).toBe('SETTLED');
+    const usageRows = await db.$queryRaw<Array<{ count: bigint }>>`SELECT count(*)::bigint as count FROM voice_usage_events WHERE organization_id=${ORG}::uuid AND attempt_id=${attemptId}::uuid`;
+    expect(Number(usageRows[0]?.count ?? 0)).toBe(1);
+
+    // The durable reconciliation loop then closes the original missing row.
+    await receipts.processReconciliations();
+    const resolvedRow = await db.$queryRaw<Array<{ status: string }>>`SELECT status FROM voice_settlement_reconciliations WHERE organization_id=${ORG}::uuid AND receipt_event_key=${missingKey}`;
+    expect(resolvedRow[0]?.status).toBe('SETTLED');
+    expect(await walletBalance()).toBe(balanceBefore - CHARGE_MINOR);
   });
 });
