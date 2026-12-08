@@ -27,13 +27,13 @@ import {
 import {
   assertKnownAuditAction,
   canActAsPlatform,
-  effectiveOrganizationPermissions,
   type OrganizationPermission,
 } from '@truevine/auth';
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
 import { SessionGuard } from '../auth/session.guard.js';
+import { effectiveOrganizationPermissions } from '../auth/effective-organization-permissions.js';
 import {
   CurrentOrganization,
   CurrentPrincipal,

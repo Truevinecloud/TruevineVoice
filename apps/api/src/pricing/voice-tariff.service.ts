@@ -27,8 +27,8 @@ export interface ListedTariff {
   readonly status: string;
   readonly provider: string;
   readonly currency: string;
-  readonly ratePerSecondMinor: bigint;
-  readonly customerChargeMinor: bigint;
+  readonly ratePerSecondMinor: number;
+  readonly customerChargeMinor: number;
   readonly effectiveFrom: Date;
   readonly effectiveUntil: Date | null;
 }
