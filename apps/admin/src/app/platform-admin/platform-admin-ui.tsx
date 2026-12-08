@@ -81,9 +81,14 @@ const PERMISSION_GROUP_ORDER = [
   'Payment configuration',
 ] as const;
 
+type PermissionGroup = {
+  group: string;
+  items: Array<{ code: string; title: string; description: string }>;
+};
+
 /** Groups granted permission codes for display, preserving registry order. */
-export function groupPermissions(permissions: readonly string[]) {
-  const groups = new Map<string, Array<{ code: string; title: string; description: string }>>();
+export function groupPermissions(permissions: readonly string[]): PermissionGroup[] {
+  const groups = new Map<string, PermissionGroup['items']>();
   for (const code of permissions) {
     const presentation = PERMISSION_PRESENTATION[code];
     const group = presentation?.group ?? 'Other permissions';
@@ -95,11 +100,12 @@ export function groupPermissions(permissions: readonly string[]) {
     });
     groups.set(group, items);
   }
-  const ordered = PERMISSION_GROUP_ORDER.filter((group) => groups.has(group)).map((group) => ({
-    group,
-    items: groups.get(group)!,
-  }));
-  const rest = [...groups.keys()].filter((group) => !PERMISSION_GROUP_ORDER.includes(group as never));
+  const ordered: PermissionGroup[] = PERMISSION_GROUP_ORDER.filter((group) =>
+    groups.has(group),
+  ).map((group) => ({ group, items: groups.get(group)! }));
+  const rest = [...groups.keys()].filter(
+    (group) => !(PERMISSION_GROUP_ORDER as readonly string[]).includes(group),
+  );
   for (const group of rest) ordered.push({ group, items: groups.get(group)! });
   return ordered;
 }
