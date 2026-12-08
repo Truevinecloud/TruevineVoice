@@ -219,8 +219,12 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
                     ))}
               </td>
               <td>
+                {/* BasePath-relative href: Next prepends the /admin basePath
+                    (next.config.ts), so an /admin/... href would render as
+                    /admin/admin/... and 404. Same pattern as every other
+                    Link in this app (e.g. href="/billing"). */}
                 <Link
-                  href={`/admin/organizations/${encodeURIComponent(organization.id)}/tariffs`}
+                  href={`/organizations/${encodeURIComponent(organization.id)}/tariffs`}
                   className="quiet-button"
                 >
                   Manage
