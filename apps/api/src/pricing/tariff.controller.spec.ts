@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ForbiddenException } from '@nestjs/common';
 import { type Principal } from '../auth/principal.js';
-import { VoiceTariffService } from './voice-tariff.service.js';
 import { TariffController } from './tariff.controller.js';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
