@@ -4,9 +4,14 @@
  * Collects host resource metrics, evaluates them against alert rules, and
  * notifies on state changes. Runs as a NestJS injectable with lifecycle hooks.
  *
- * The API process does not have direct BullMQ access, so queue depth metrics
- * are not collected here (they are collected by the worker). Host resource
- * metrics, provider metrics, and payment metrics are collected locally.
+ * Queue depth is read through the API's own BullMQ queue client (the same
+ * client campaign activation enqueues with, connected to the same Redis
+ * queue the worker consumes). Reads are read-only: unavailable depth stays
+ * `undefined`/unknown and is never reported as a fabricated zero, while a
+ * healthy empty queue reports real zeroes. The worker additionally collects
+ * the same queue for its own alerting, but its in-memory state was never
+ * visible to this API — which is why the operations dashboard previously
+ * showed queue metrics as N/A with a permanent WARNING (W6-05 D6).
  *
  * Monitoring failures never interrupt API availability, authentication, or
  * payment processing. Collection is best-effort.
@@ -29,6 +34,7 @@ import {
   PaymentMetricsCollector,
   PaymentMonitor,
   ProviderFailureCounter,
+  QueueMetricCollector,
   StructuredLogNotifierWithDelivery,
   createAlertRulesFromEnv,
   createAlertTrackerStore,
@@ -38,11 +44,18 @@ import {
   paymentMonitor,
   type MetricCollector,
 } from '@truevine/shared';
+import {
+  CAMPAIGN_EXECUTION_QUEUE,
+  collectQueueDepth,
+  type ReadOnlyQueue,
+} from '@truevine/queue';
 
 import { APP_CONFIG } from '../config/app-config.module.js';
 import type { ApiConfig } from '../config/api.config.js';
+import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../campaigns/tokens.js';
 import { REDIS_CLIENT } from '../tokens.js';
 import type { Redis } from 'ioredis';
+import type { Queue } from 'bullmq';
 
 /** Default collection interval: 30 seconds. */
 const DEFAULT_COLLECTION_INTERVAL_MS = 30_000;
@@ -68,9 +81,21 @@ export class ObservabilityService
   constructor(
     @Inject(APP_CONFIG) private readonly config: ApiConfig,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Inject(CAMPAIGN_EXECUTION_QUEUE_CLIENT) private readonly campaignQueue: Queue,
   ) {
     const collectors: MetricCollector[] = [
       new HostResourceCollector(),
+      // Queue depth from the API's own BullMQ client (read-only reads via
+      // collectQueueDepth). An empty-but-readable queue yields real zeroes;
+      // a failed read yields unknown samples, never fabricated zeroes. The
+      // oldest-waiting age of an empty queue is genuinely 0 (no waiting job
+      // exists), so normalize that one case when the read itself succeeded.
+      new QueueMetricCollector(CAMPAIGN_EXECUTION_QUEUE, async () => {
+        const sample = await collectQueueDepth(this.campaignQueue as unknown as ReadOnlyQueue);
+        return sample.status === 'ok' && sample.waiting === 0 && sample.oldestWaitingAgeMs === undefined
+          ? { ...sample, oldestWaitingAgeMs: 0 }
+          : sample;
+      }),
     ];
 
     this.providerFailures = new ProviderFailureCounter();

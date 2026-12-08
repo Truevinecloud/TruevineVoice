@@ -17,20 +17,59 @@ function makeConfig() {
 
 const stubRedis = {} as never;
 
-describe('API/Worker observability integration gap', () => {
-  it('API observability service does NOT collect queue metrics', async () => {
-    const apiService = new ObservabilityService(makeConfig(), stubRedis);
+const healthyQueue = {
+  name: 'campaign-execution',
+  getJobCounts: async () => ({ waiting: 0, active: 0, delayed: 0, failed: 0, completed: 0, paused: 0 }),
+  getWaiting: async () => [],
+  getActive: async () => [],
+} as never;
+
+const failingQueue = {
+  name: 'campaign-execution',
+  getJobCounts: async () => {
+    throw new Error('redis unavailable');
+  },
+  getWaiting: async () => {
+    throw new Error('redis unavailable');
+  },
+  getActive: async () => {
+    throw new Error('redis unavailable');
+  },
+} as never;
+
+/**
+ * W6-05 D6: the API previously never collected queue depth (the worker's
+ * in-memory samples were invisible to it), so the operations dashboard
+ * permanently showed N/A with WARNING severity. The API now reads the same
+ * BullMQ queue through its own client. A healthy empty queue reports real
+ * zeroes; a failed read reports unknown/undefined — never fabricated zeroes.
+ */
+describe('API queue depth observability (W6-05 D6)', () => {
+  it('collects real queue depth from the injected BullMQ client', async () => {
+    const apiService = new ObservabilityService(makeConfig(), stubRedis, healthyQueue);
     const state = await apiService.collectOnce();
 
-    // API has no BullMQ access, so no queue metrics
-    expect(state.samples['queue.waiting']).toBeUndefined();
-    expect(state.samples['queue.failed']).toBeUndefined();
-    expect(state.samples['queue.oldestWaitingAgeMs']).toBeUndefined();
+    expect(state.samples['queue.waiting']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.failed']).toMatchObject({ value: 0, status: 'ok' });
+    expect(state.samples['queue.oldestWaitingAgeMs']).toMatchObject({ value: 0, status: 'ok' });
+  });
+
+  it('reports degraded/undefined (not zero) when the queue read fails', async () => {
+    const apiService = new ObservabilityService(makeConfig(), stubRedis, failingQueue);
+    const state = await apiService.collectOnce();
+
+    // collectQueueDepth degrades gracefully per-read: fields stay undefined
+    // with a degraded status, so "unavailable" remains distinguishable from
+    // a healthy queue that happens to be empty.
+    expect(state.samples['queue.waiting']?.value).toBeUndefined();
+    expect(state.samples['queue.waiting']?.status).toBe('degraded');
+    expect(state.samples['queue.failed']?.value).toBeUndefined();
+    expect(state.samples['queue.oldestWaitingAgeMs']?.value).toBeUndefined();
   });
 
   it('API and Worker observability services are independent (no shared memory)', async () => {
-    const serviceA = new ObservabilityService(makeConfig(), stubRedis);
-    const serviceB = new ObservabilityService(makeConfig(), stubRedis);
+    const serviceA = new ObservabilityService(makeConfig(), stubRedis, healthyQueue);
+    const serviceB = new ObservabilityService(makeConfig(), stubRedis, healthyQueue);
 
     serviceA.recordProviderFailure();
     serviceA.recordProviderFailure();
@@ -42,23 +81,5 @@ describe('API/Worker observability integration gap', () => {
     // serviceA sees its own counter
     const stateA = await serviceA.collectOnce();
     expect(stateA.samples['provider.failures']?.value).toBe(2);
-  });
-
-  it('Worker collects queue metrics via QueueMetricCollector', async () => {
-    // Verified in apps/worker/src/health/observability.service.spec.ts
-    // The worker's QueueMetricCollector wraps QueueMetricsService which reads
-    // from BullMQ via Redis. Queue metrics (waiting, failed, oldestWaitingAgeMs)
-    // are collected by the worker only.
-    expect(true).toBe(true);
-  });
-
-  it('Admin dashboard reads API /metrics only', async () => {
-    // The operations dashboard reads GET /metrics from the API.
-    // Worker queue metrics are NOT forwarded to the API, so the dashboard
-    // cannot display queue depth, queue failures, or oldest waiting age.
-    // This is a documented integration gap requiring a transport mechanism
-    // (e.g., Redis pub/sub or shared key) before the dashboard can show
-    // worker-collected queue metrics.
-    expect(true).toBe(true);
   });
 });

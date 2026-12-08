@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 
 import { api } from '../lib/api';
+import { ModalDialog } from './modal-dialog';
+import { reasonCodeLabel } from './reason-code-labels';
 
 type Organization = {
   id: string;
@@ -476,9 +478,9 @@ export default function OperationsDashboard() {
               <MetricCard label="CPU" value={observability?.samples['host.cpuPercent']?.value} formatter={formatPercentage} />
               <MetricCard label="Memory" value={observability?.samples['host.memoryUsedPercent']?.value} formatter={formatPercentage} />
               <MetricCard label="Disk Free" value={observability?.samples['host.diskFreePercent']?.value} formatter={formatPercentage} />
-              <MetricCard label="Queue Waiting" value={observability?.samples['queue.waiting']?.value} formatter={formatMetricValue} />
-              <MetricCard label="Queue Failed" value={observability?.samples['queue.failed']?.value} formatter={formatMetricValue} />
-              <MetricCard label="Oldest Waiting" value={observability?.samples['queue.oldestWaitingAgeMs']?.value} formatter={formatMs} />
+              <MetricCard label="Queue Waiting" value={observability?.samples['queue.waiting']?.value} formatter={formatMetricValue} unavailableHint={queueUnavailableHint(observability?.samples['queue.waiting'])} />
+              <MetricCard label="Queue Failed" value={observability?.samples['queue.failed']?.value} formatter={formatMetricValue} unavailableHint={queueUnavailableHint(observability?.samples['queue.failed'])} />
+              <MetricCard label="Oldest Waiting" value={observability?.samples['queue.oldestWaitingAgeMs']?.value} formatter={formatMs} unavailableHint={queueUnavailableHint(observability?.samples['queue.oldestWaitingAgeMs'])} />
             </div>
             {observability && observability.overallSeverity !== 'ok' && (
               <p className="notice form-error" role="alert">
@@ -788,23 +790,33 @@ export default function OperationsDashboard() {
           </section>
 
           <p className="footnote">
-            Emergency stop pauses the campaign record and prevents reactivation through customer campaign APIs. Voice dispatch and active calls are not supported in this release.
-            Organization suspension blocks all member access to that organization until an operator reactivates it; both actions require a reason and are recorded in the audit trail.
+            Customers can activate and schedule campaigns; activation queues execution for the worker.
+            Whether calls are actually placed depends on the worker execution mode (a separate
+            production authorization) and on voice-provider readiness shown in Service health above —
+            this console does not place calls. Emergency stop prevents reactivation through customer
+            campaign APIs and stops future dispatch; it does not cancel provider calls already placed.
+            Organization suspension blocks all member access (including campaign APIs) until an operator
+            reactivates it. Both actions require a reason and are recorded in the audit trail.
           </p>
         </>
       )}
 
       {stopTarget && (
-        <div className="inline-confirm" role="dialog" aria-modal="true" aria-labelledby="emergency-stop-title">
-          <p id="emergency-stop-title">
-            Emergency stop {stopTarget.name} for {stopTarget.organizationName}?
+        <ModalDialog
+          title={`Emergency stop ${stopTarget.name} for ${stopTarget.organizationName}?`}
+          onCancel={() => setStopTarget(null)}
+          busy={busy}
+        >
+          <p className="footnote">
+            The campaign record is stopped and cannot be reactivated through customer campaign APIs.
+            This does not cancel provider calls that have already been placed.
           </p>
           <label>
             Reason code
-            <select value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
+            <select value={reasonCode} onChange={(event) => setReasonCode(event.target.value)} disabled={busy}>
               {REASON_CODES.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {reasonCodeLabel(code)}
                 </option>
               ))}
             </select>
@@ -817,14 +829,23 @@ export default function OperationsDashboard() {
               Cancel
             </button>
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {suspendTarget && (
-        <div className="inline-confirm" role="dialog" aria-modal="true" aria-labelledby="org-suspension-title">
-          <p id="org-suspension-title">
-            {suspendTarget.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'} {suspendTarget.name} ({suspendTarget.slug})?
-          </p>
+        <ModalDialog
+          title={`${suspendTarget.status === 'SUSPENDED' ? 'Reactivate' : 'Suspend'} ${suspendTarget.name} (${suspendTarget.slug})?`}
+          onCancel={() => setSuspendTarget(null)}
+          busy={busy}
+        >
+          <dl>
+            <dt>Organization</dt>
+            <dd>{suspendTarget.name} ({suspendTarget.slug})</dd>
+            <dt>Current status</dt>
+            <dd>{suspendTarget.status === 'SUSPENDED' ? 'Suspended' : 'Active'}</dd>
+            <dt>Resulting status</dt>
+            <dd>{suspendTarget.status === 'SUSPENDED' ? 'Active' : 'Suspended'}</dd>
+          </dl>
           <p className="footnote">
             {suspendTarget.status === 'SUSPENDED'
               ? 'The organization becomes active again and its members regain access.'
@@ -833,10 +854,10 @@ export default function OperationsDashboard() {
           </p>
           <label>
             Reason code
-            <select value={suspendReasonCode} onChange={(event) => setSuspendReasonCode(event.target.value)}>
+            <select value={suspendReasonCode} onChange={(event) => setSuspendReasonCode(event.target.value)} disabled={busy}>
               {SUSPENSION_REASON_CODES.map((code) => (
                 <option key={code} value={code}>
-                  {code}
+                  {reasonCodeLabel(code)}
                 </option>
               ))}
             </select>
@@ -848,7 +869,7 @@ export default function OperationsDashboard() {
               onChange={(event) => setSuspendJustification(event.target.value)}
               placeholder="Why is this organization being suspended or reactivated?"
               maxLength={300}
-              rows={3}
+              rows={4}
               disabled={busy}
             />
           </label>
@@ -869,7 +890,7 @@ export default function OperationsDashboard() {
               Cancel
             </button>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </main>
   );
@@ -885,11 +906,22 @@ function HealthCard({ label, value, detail }: { label: string; value: string; de
   );
 }
 
-function MetricCard({ label, value, formatter }: { label: string; value: number | undefined; formatter: (v: number | undefined) => string }) {
+/**
+ * Distinguishes "metric could not be read" (sample present but value
+ * undefined with a degraded/unknown status) from a healthy zero and from
+ * "no sample collected yet" (undefined sample). Never fabricates a value.
+ */
+export function queueUnavailableHint(sample: MetricSample | undefined): string | undefined {
+  if (sample === undefined || sample.value !== undefined) return undefined;
+  return sample.status === 'ok' ? undefined : 'Unavailable — queue could not be read';
+}
+
+function MetricCard({ label, value, formatter, unavailableHint }: { label: string; value: number | undefined; formatter: (v: number | undefined) => string; unavailableHint?: string }) {
   return (
     <div className="health-card">
       <span>{label}</span>
-      <strong>{formatter(value)}</strong>
+      <strong>{unavailableHint ?? formatter(value)}</strong>
+      {unavailableHint && <small>Check Redis/worker connectivity; this is not a zero backlog.</small>}
     </div>
   );
 }

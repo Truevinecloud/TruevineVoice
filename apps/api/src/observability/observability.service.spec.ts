@@ -18,10 +18,16 @@ function makeConfig() {
 }
 
 const stubRedis = {} as never;
+const stubQueue = {
+  name: 'campaign-execution',
+  getJobCounts: async () => ({ waiting: 0, active: 0, delayed: 0, failed: 0, completed: 0, paused: 0 }),
+  getWaiting: async () => [],
+  getActive: async () => [],
+} as never;
 
 describe('ObservabilityService (API) failure counter wiring', () => {
   it('records provider failures and exposes them via collectOnce', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
 
     service.recordProviderFailure();
     service.recordProviderFailure();
@@ -37,7 +43,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('records payment failures and exposes them via collectOnce', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
 
     service.recordPaymentFailure();
 
@@ -50,7 +56,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('counter accumulates across multiple records before snapshot', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
 
     service.recordProviderFailure();
     service.recordProviderFailure();
@@ -61,7 +67,7 @@ describe('ObservabilityService (API) failure counter wiring', () => {
   });
 
   it('provider and payment failure counters are independent', async () => {
-    const service = new ObservabilityService(makeConfig(), stubRedis);
+    const service = new ObservabilityService(makeConfig(), stubRedis, stubQueue);
 
     service.recordProviderFailure();
     service.recordPaymentFailure();

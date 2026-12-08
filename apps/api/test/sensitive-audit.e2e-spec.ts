@@ -1095,6 +1095,33 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     });
   });
 
+  // W6-05 D1 regression: eligible-user search returned HTTP 500 in production
+  // because the Prisma where clause used a non-existent relation name. This
+  // exercises the actual store query against PostgreSQL (mocked service tests
+  // passed while production failed).
+  it('searches eligible administrator users against the real schema (D1 regression)', async () => {
+    const f = await fixture();
+    const store = new PrismaPlatformAdminStore(db);
+
+    // Matching: the member is ACTIVE with no platform assignment row.
+    const memberFragment = f.member.slice(0, 8);
+    const found = await store.searchEligibleUsers(memberFragment);
+    expect(found.map((user) => user.id)).toEqual([f.member]);
+
+    // Nonmatching query: empty result, not an error.
+    expect(await store.searchEligibleUsers('no-such-userfragment-zzz')).toEqual([]);
+
+    // An existing platform administrator is excluded.
+    await db.platformRoleAssignment.create({
+      data: { userId: f.member, role: 'AUDITOR' },
+    });
+    expect(await store.searchEligibleUsers(memberFragment)).toEqual([]);
+
+    // A suspended account is excluded even without a platform role.
+    await db.user.update({ where: { id: f.admin }, data: { status: 'SUSPENDED' } });
+    expect(await store.searchEligibleUsers(f.admin.slice(0, 8))).toEqual([]);
+  });
+
   it('rejects UPDATE, DELETE and TRUNCATE of both audit trails, retaining historical rows', async () => {
     const f = await fixture();
     await services().organization.updateProfile(f.org, f.owner, 'Audited');
