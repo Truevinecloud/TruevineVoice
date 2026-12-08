@@ -58,6 +58,8 @@ function settleInput(overrides: Record<string, unknown> = {}) {
     eventKey: key,
     state: 'COMPLETED',
     occurredAt,
+    // Matches the fixture quote's billed seconds (50).
+    providerDurationSeconds: 50,
     ...overrides,
   };
 }
@@ -277,7 +279,123 @@ describe('W5-01 usage settlement', () => {
       ],
     });
     await expect(settlement.settle(tx, settleInput())).resolves.toBe('INSUFFICIENT_FUNDS');
+    // No wallet write, but a durable reconciliation row is recorded so a
+    // later top-up can recover the settlement.
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0].join('?')).toContain(
+      'INSERT INTO voice_settlement_reconciliations',
+    );
+    expect(
+      execute.mock.calls.filter((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toHaveLength(0);
+  });
+
+  it('does not settle a pre-existing quote without provider duration evidence', async () => {
+    const { tx, execute, settlement } = fixture({
+      quote: [
+        {
+          id: quoteId,
+          attempt_id: attempt,
+          billed_seconds: 50,
+          rate_per_second_minor: '5',
+          customer_charge_minor: '250',
+          provider_cost_minor: null,
+          provider_cost_currency: null,
+          pricing_version: 'test-v1',
+        },
+      ],
+    });
+    await expect(
+      settlement.settle(tx, settleInput({ providerDurationSeconds: undefined })),
+    ).resolves.toBe('RECONCILIATION_PENDING');
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[0].join('?')).toContain(
+      'INSERT INTO voice_settlement_reconciliations',
+    );
+    expect(
+      execute.mock.calls.filter((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toHaveLength(0);
+  });
+
+  it('rejects provider duration evidence that conflicts with the quote', async () => {
+    const { tx, execute, settlement } = fixture({
+      quote: [
+        {
+          id: quoteId,
+          attempt_id: attempt,
+          billed_seconds: 50,
+          rate_per_second_minor: '5',
+          customer_charge_minor: '250',
+          provider_cost_minor: null,
+          provider_cost_currency: null,
+          pricing_version: 'test-v1',
+        },
+      ],
+    });
+    await expect(
+      settlement.settle(tx, settleInput({ providerDurationSeconds: 51 })),
+    ).rejects.toThrow('usage_settlement_conflict');
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('marks a conflicting reconciliation row exhausted with an audit error', async () => {
+    const otherKey = 'b'.repeat(64);
+    const query = vi.fn(async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      const statement = sql.join('?');
+      if (statement.includes('pg_advisory_xact_lock')) return [1];
+      if (statement.includes('FOR UPDATE')) return [{ status: 'PENDING', attempts: 7 }];
+      if (statement.includes('FROM voice_usage_events') && statement.includes('receipt_event_key'))
+        return [];
+      if (statement.includes('FROM voice_usage_events') && statement.includes('quote_id'))
+        return [
+          {
+            organization_id: org,
+            attempt_id: attempt,
+            source: 'synthetic',
+            session_id: 'different-session',
+          },
+        ];
+      if (statement.includes('FROM voice_usage_quotes'))
+        return [
+          {
+            id: quoteId,
+            attempt_id: attempt,
+            billed_seconds: 50,
+            rate_per_second_minor: '5',
+            customer_charge_minor: '250',
+            provider_cost_minor: null,
+            provider_cost_currency: null,
+            pricing_version: 'test-v1',
+          },
+        ];
+      if (statement.includes('AS blocked')) return [{ blocked: false }];
+      void values;
+      return [];
+    });
+    const execute = vi.fn(async (_sql: TemplateStringsArray, ..._values: unknown[]) => 1);
+    const tx = { $queryRaw: query, $executeRaw: execute } as unknown as CallSql;
+    const settlement = new UsageSettlement();
+
+    await expect(
+      settlement.reconcile(tx, {
+        organization_id: org,
+        attempt_id: attempt,
+        source: 'synthetic',
+        session_id: 'session-1',
+        receipt_event_key: otherKey,
+        requested_state: 'COMPLETED',
+        provider_duration_seconds: 50,
+      }),
+    ).resolves.toBe('EXHAUSTED');
+
+    const exhaustCall = execute.mock.calls.find((call) =>
+      call[0]?.join('?').includes("status = 'EXHAUSTED'"),
+    );
+    expect(exhaustCall).toBeDefined();
+    expect(exhaustCall?.[1]).toBe(8);
+    expect(exhaustCall?.[2]).toBe('usage_settlement_conflict');
+    expect(exhaustCall?.[3]).toBe(org);
+    expect(exhaustCall?.[4]).toBe(otherKey);
   });
 
   it('appends a compensating entry and immutable reversal evidence once', async () => {
