@@ -364,6 +364,24 @@ export class PrismaOrganizationStore implements OrganizationStore {
     return result.count === 1;
   }
 
+  async readSpendingCapMinor(organizationId: string): Promise<bigint> {
+    const row = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { spendingCapMinor: true },
+    });
+    if (!row) throw new Error('No such organization');
+    return row.spendingCapMinor;
+  }
+
+  async updateSpendingCapMinor(organizationId: string, spendingCapMinor: bigint): Promise<bigint> {
+    const row = await this.prisma.organization.update({
+      where: { id: organizationId },
+      data: { spendingCapMinor },
+      select: { spendingCapMinor: true },
+    });
+    return row.spendingCapMinor;
+  }
+
   async updateName(organizationId: string, name: string): Promise<OrganizationRecord> {
     // `id` comes from the validated guard context, never from a body field.
     // Select only the view fields: the full row carries BigInt money columns

@@ -12,6 +12,7 @@
  */
 
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -49,8 +50,39 @@ import {
   type InvitationView,
   type MemberView,
   type MembershipSummary,
+  type OrganizationSpendingCapView,
   type OrganizationView,
 } from './organizations.service.js';
+
+const MAX_SPENDING_CAP_MINOR = 9223372036854775807n;
+
+/**
+ * Parses a spending cap supplied as decimal text in integer UGX minor units.
+ *
+ * Strings avoid JSON number precision loss; floats, signs, decimals and
+ * exponents are rejected rather than rounded, because rounding money
+ * silently is how a cap of "100.5" becomes an unintended charge authority.
+ */
+function parseSpendingCapMinor(value: unknown): bigint {
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) {
+    throw new BadRequestException({
+      error: {
+        code: 'invalid_spending_cap',
+        message: 'Spending cap must be a whole UGX minor-unit amount as text.',
+      },
+    });
+  }
+  const parsed = BigInt(value);
+  if (parsed > MAX_SPENDING_CAP_MINOR) {
+    throw new BadRequestException({
+      error: {
+        code: 'invalid_spending_cap',
+        message: 'Spending cap exceeds the supported limit.',
+      },
+    });
+  }
+  return parsed;
+}
 
 /** Rejects a role value the registry does not define, rather than casting it. */
 function parseRole(value: unknown): OrganizationRole {
@@ -116,6 +148,33 @@ export class OrganizationsController {
       context.organizationId,
       principal.userId,
       typeof body.name === 'string' ? body.name : '',
+      body.reason,
+    );
+  }
+
+  /**
+   * `PATCH /organizations/:organizationId/spending-cap`
+   *
+   * A sub-resource of its own, like `members/:userId`, rather than another
+   * field on the profile `PATCH`: the profile route requires
+   * `organization:update`, but the BILLING role holds `billing:update`
+   * without it, and the spending cap is a billing control. Platform-only
+   * sessions hold no membership here, so the organization guard denies them
+   * regardless of platform role.
+   */
+  @Patch('organizations/:organizationId/spending-cap')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('billing:update')
+  async updateSpendingCap(
+    @CurrentOrganization() context: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Body() body: { readonly spendingCapMinor?: unknown; readonly reason?: unknown },
+  ): Promise<OrganizationSpendingCapView> {
+    return this.organizations.updateSpendingCap(
+      context.organizationId,
+      principal.userId,
+      parseSpendingCapMinor(body.spendingCapMinor),
       body.reason,
     );
   }

@@ -91,6 +91,7 @@ const MUTATING_AUTH_HANDLERS = new Set([
 const MUTATING_HANDLERS = new Set([
   ...MUTATING_AUTH_HANDLERS,
   'OrganizationsController.updateProfile',
+  'OrganizationsController.updateSpendingCap',
   'OrganizationsController.changeMemberRole',
   'OrganizationsController.removeMember',
   'OrganizationsController.invite',
@@ -233,6 +234,7 @@ describe('organization route permission declarations', () => {
     me: null,
     getProfile: 'organization:read',
     updateProfile: 'organization:update',
+    updateSpendingCap: 'billing:update',
     listMembers: 'member:read',
     changeMemberRole: 'member:update',
     removeMember: 'member:remove',

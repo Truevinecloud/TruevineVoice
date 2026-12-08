@@ -224,6 +224,17 @@ export class FakeOrganizationStoreForCustomRoles {
     return org;
   }
 
+  spendingCaps = new Map<string, bigint>();
+
+  async readSpendingCapMinor(organizationId: string): Promise<bigint> {
+    return this.spendingCaps.get(organizationId) ?? 0n;
+  }
+
+  async updateSpendingCapMinor(organizationId: string, spendingCapMinor: bigint): Promise<bigint> {
+    this.spendingCaps.set(organizationId, spendingCapMinor);
+    return spendingCapMinor;
+  }
+
   async listMembershipsForUser(
     userId: string,
   ): Promise<readonly (MembershipRecord & { readonly organization: OrganizationRecord })[]> {

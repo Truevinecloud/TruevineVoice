@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = [
 
   // Organization profile.
   'organization.profile_updated',
+  'organization.spending_cap_updated',
 
   // Campaigns (RBAC-003). Campaign rows are tenant-owned; every mutation is
   // recorded against the organization that performed it.
