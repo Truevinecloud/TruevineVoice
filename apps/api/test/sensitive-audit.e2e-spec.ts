@@ -809,7 +809,13 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
     ).toBe('reactivated');
 
     // Promote the member to the sole active platform owner: disabling them
-    // would strand the platform, so it is refused.
+    // would strand the platform, so it is refused. Earlier fixtures in this
+    // shared database left other owner assignments behind, so revoke those
+    // first to make the member genuinely sole.
+    await db.platformRoleAssignment.updateMany({
+      where: { role: 'PLATFORM_OWNER', userId: { not: f.member } },
+      data: { revokedAt: new Date() },
+    });
     await store.grantRole({
       userId: f.member,
       role: 'PLATFORM_OWNER',
