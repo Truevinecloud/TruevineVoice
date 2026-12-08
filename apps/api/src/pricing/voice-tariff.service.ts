@@ -81,8 +81,11 @@ export class VoiceTariffService {
       status: row.status,
       provider: row.provider,
       currency: row.currency,
-      ratePerSecondMinor: Number(row.ratePerSecondMinor),
-      customerChargeMinor: Number(row.customerChargeMinor),
+      // Money stays exact integer minor units end-to-end (AGENTS.md §6):
+      // never convert through Number, which would lose precision above 2^53.
+      // String serialization happens only at the HTTP boundary.
+      ratePerSecondMinor: row.ratePerSecondMinor,
+      customerChargeMinor: row.customerChargeMinor,
       effectiveFrom: row.effectiveFrom,
       effectiveUntil: row.effectiveUntil,
     }));
