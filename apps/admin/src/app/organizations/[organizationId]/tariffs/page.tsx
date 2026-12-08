@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'r
 import Link from 'next/link';
 
 import { api, ApiError } from '../../../../lib/api';
+import { validateTariffDraft } from '../../../../lib/tariff-draft';
 
 export type TariffRow = {
   readonly id: string;
@@ -80,11 +81,16 @@ export default function OrganizationTariffsPage({
     const requestId = ++latestRequest.current;
     return api<TariffRow[]>(`/admin/organizations/${organizationId}/tariffs`)
       .then((rows) => {
-        if (requestId === latestRequest.current) {
-          setTariffs(rows);
-          setState(rows.length === 0 ? 'empty' : 'populated');
-          setError('');
+        if (requestId !== latestRequest.current) return;
+        if (!Array.isArray(rows)) {
+          // A malformed payload is a load failure, never an empty tariff list.
+          setError('Failed to load tariffs.');
+          setState('error');
+          return;
         }
+        setTariffs(rows);
+        setState(rows.length === 0 ? 'empty' : 'populated');
+        setError('');
       })
       .catch((caught) => {
         if (requestId === latestRequest.current) {
@@ -101,12 +107,14 @@ export default function OrganizationTariffsPage({
       try {
         const me = await api<MeView>('/me');
         if (!active) return;
-        const membership = me.memberships.find(
+        const memberships = Array.isArray(me.memberships) ? me.memberships : [];
+        const membership = memberships.find(
           (m) => m.organizationId === organizationId,
         );
         if (membership) {
           setOrganizationName(membership.organizationName);
-          setCanUpdate(membership.permissions.includes('billing:update'));
+          const permissions = Array.isArray(membership.permissions) ? membership.permissions : [];
+          setCanUpdate(permissions.includes('billing:update'));
         } else {
           setCanUpdate(false);
         }
@@ -126,26 +134,20 @@ export default function OrganizationTariffsPage({
   async function submitCreateTariff(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
-    const rate = Number(createRate);
-    const customerCharge = Number(createCustomerCharge);
-    if (!createName.trim()) {
-      setCreateError('Tariff name is required.');
-      return;
-    }
-    if (!createCurrency.trim()) {
-      setCreateError('Currency is required.');
-      return;
-    }
-    if (!Number.isFinite(rate) || rate < 0) {
-      setCreateError('Rate per second must be a non-negative number.');
-      return;
-    }
-    if (!Number.isFinite(customerCharge) || customerCharge < 0) {
-      setCreateError('Customer charge must be a non-negative number.');
-      return;
-    }
-    if (!createEffectiveFrom) {
-      setCreateError('Effective from date is required.');
+    // Amounts are integer minor units end-to-end (see lib/tariff-draft):
+    // no floating-point conversion, and no x100 scaling — the operator
+    // enters minor units and those exact units are stored.
+    const validation = validateTariffDraft({
+      name: createName,
+      currency: createCurrency,
+      ratePerSecondMinor: createRate,
+      customerChargeMinor: createCustomerCharge,
+      effectiveFrom: createEffectiveFrom,
+      effectiveUntil: createEffectiveUntil,
+      provider: createProvider,
+    });
+    if (!validation.ok) {
+      setCreateError(validation.error);
       return;
     }
 
@@ -153,16 +155,7 @@ export default function OrganizationTariffsPage({
     try {
       await api(`/admin/organizations/${organizationId}/tariffs`, {
         method: 'POST',
-        body: JSON.stringify({
-          name: createName.trim(),
-          currency: createCurrency.trim().toUpperCase(),
-          ratePerSecondMinor: String(Math.round(rate * 100)),
-          customerChargeMinor:
-            createCustomerCharge.trim() === '' ? '0' : String(Math.round(customerCharge * 100)),
-          effectiveFrom: createEffectiveFrom,
-          effectiveUntil: createEffectiveUntil || null,
-          provider: createProvider.trim() || 'generic',
-        }),
+        body: JSON.stringify(validation.value),
       });
       setCreateName('');
       setCreateCurrency('UGX');
@@ -171,7 +164,7 @@ export default function OrganizationTariffsPage({
       setCreateEffectiveFrom('');
       setCreateEffectiveUntil('');
       setCreateProvider('');
-      setLoadingState('loading');
+      setState('loading');
       setError('');
       void load();
     } catch (caught) {
@@ -185,8 +178,10 @@ export default function OrganizationTariffsPage({
     }
   }
 
-  function setLoadingState(next: PageState): void {
-    setState(next);
+  function retryLoad(): void {
+    setState('loading');
+    setError('');
+    void load();
   }
 
   async function changeTariffStatus(tariffId: string, status: TariffStatus) {
@@ -230,13 +225,23 @@ export default function OrganizationTariffsPage({
       {state === 'loading' ? (
         <p>Loading tariffs…</p>
       ) : state === 'denied' ? (
-        <p className="notice form-error" role="alert">
-          {error || 'This account does not have billing access for this organization.'}
-        </p>
+        <>
+          <p className="notice form-error" role="alert">
+            {error || 'This account does not have billing access for this organization.'}
+          </p>
+          <button type="button" onClick={retryLoad}>
+            Retry
+          </button>
+        </>
       ) : state === 'error' ? (
-        <p className="notice form-error" role="alert">
-          {error}
-        </p>
+        <>
+          <p className="notice form-error" role="alert">
+            {error}
+          </p>
+          <button type="button" onClick={retryLoad}>
+            Retry
+          </button>
+        </>
       ) : (
         <>
           <section className="card">
@@ -269,8 +274,10 @@ export default function OrganizationTariffsPage({
                       <tr key={tariff.id}>
                         <td>{tariff.name}</td>
                         <td>
-                          <span className={`status status-${tariff.status.toLowerCase()}`}>
-                            {tariffStatusLabel(tariff.status)}
+                          <span
+                            className={`status status-${typeof tariff.status === 'string' ? tariff.status.toLowerCase() : ''}`}
+                          >
+                            {tariffStatusLabel(typeof tariff.status === 'string' ? tariff.status : '')}
                           </span>
                         </td>
                         <td>
@@ -322,6 +329,7 @@ export default function OrganizationTariffsPage({
                     value={createName}
                     onChange={(event) => setCreateName(event.target.value)}
                     placeholder="e.g. Standard UGX"
+                    maxLength={120}
                   />
                 </label>
                 <label>
@@ -339,8 +347,11 @@ export default function OrganizationTariffsPage({
                     value={createRate}
                     onChange={(event) => setCreateRate(event.target.value)}
                     placeholder="e.g. 100"
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={19}
+                    autoComplete="off"
                   />
                 </label>
                 <label>
@@ -349,8 +360,11 @@ export default function OrganizationTariffsPage({
                     value={createCustomerCharge}
                     onChange={(event) => setCreateCustomerCharge(event.target.value)}
                     placeholder="e.g. 0"
-                    type="number"
-                    min="0"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={19}
+                    autoComplete="off"
                   />
                 </label>
                 <label>
@@ -375,12 +389,18 @@ export default function OrganizationTariffsPage({
                     value={createProvider}
                     onChange={(event) => setCreateProvider(event.target.value)}
                     placeholder="e.g. generic"
+                    maxLength={32}
                   />
                 </label>
                 <button disabled={createBusy} type="submit">
                   {createBusy ? 'Creating…' : 'Create draft tariff'}
                 </button>
               </form>
+            ) : canUpdate === null ? (
+              // Permission not known yet: do not claim denial before /me resolves.
+              <p className="field-hint" role="status">
+                Checking your tariff permissions…
+              </p>
             ) : (
               <p className="field-hint">Your role cannot create or manage tariffs.</p>
             )}

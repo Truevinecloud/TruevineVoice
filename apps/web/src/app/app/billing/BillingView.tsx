@@ -18,10 +18,8 @@ interface BillingViewProps {
   readonly wallet: SectionResult<Wallet>;
   readonly billing: SectionResult<Billing>;
   readonly transactions: SectionResult<Transactions>;
-}
-
-function formatWallet(amountMinor: string): string {
-  return `UGX ${BigInt(amountMinor).toLocaleString('en-UG')}`;
+  /** Cursor the server-rendered page was loaded with, so a retry stays on the same page. */
+  readonly transactionsCursor?: string | null;
 }
 
 export function BillingView({
@@ -30,6 +28,7 @@ export function BillingView({
   wallet,
   billing,
   transactions,
+  transactionsCursor,
 }: BillingViewProps) {
   const [walletState, setWalletState] = useState<SectionResult<Wallet>>({
     data: wallet.data ?? null,
@@ -48,6 +47,8 @@ export function BillingView({
     path: string,
     setState: (value: SectionResult<T>) => void,
   ): Promise<void> {
+    // `{ data: null, error: null }` is the loading state; every section below
+    // must render it explicitly instead of dereferencing the missing data.
     setState({ data: null, error: null });
     try {
       const data = await request<T>(path);
@@ -72,11 +73,36 @@ export function BillingView({
   }
 
   function retryTransactions(): void {
+    const cursor = transactionsCursor ? `?cursor=${encodeURIComponent(transactionsCursor)}` : '';
     void retrySection<Transactions>(
-      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions`,
+      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${cursor}`,
       setTransactionsState,
     );
   }
+
+  // Fail closed on collection readiness: the MTN form is only offered when the
+  // server has positively confirmed collection is available. A loading,
+  // failed, or malformed billing read must never imply a payment can be
+  // submitted now.
+  const collectionAvailable = billingState.data?.collectionAvailable === true;
+  const collectionMessage =
+    billingState.data?.collectionMessage ??
+    'MTN Mobile Money collection is not available right now. No payment can be submitted.';
+  const topUps = Array.isArray(billingState.data?.topUps) ? billingState.data.topUps : null;
+  const entries = Array.isArray(transactionsState.data?.entries)
+    ? transactionsState.data.entries
+    : null;
+
+  const billingError = (
+    <>
+      <p className="notice form-error" role="alert">
+        {billingState.error}
+      </p>
+      <button type="button" onClick={retryBilling}>
+        Retry
+      </button>
+    </>
+  );
 
   return (
     <>
@@ -92,115 +118,124 @@ export function BillingView({
           </>
         ) : walletState.data !== null ? (
           <>
-            <p className="billing-balance">{formatWallet(walletState.data.amountMinor)}</p>
+            <p className="billing-balance">{formatUgx(walletState.data.amountMinor)}</p>
             <p>Only confirmed ledger entries affect this balance.</p>
           </>
         ) : (
-          <p>Loading wallet balance…</p>
+          <p role="status">Loading wallet balance…</p>
         )}
       </SectionCard>
       <SectionCard
         title="Top-ups"
-        description="Request wallet funding. MTN Mobile Money payments are initiated immediately."
+        description={
+          collectionAvailable
+            ? 'Request wallet funding. MTN Mobile Money payments are initiated immediately.'
+            : 'Request wallet funding. A request stays pending until it is confirmed; submitting it does not collect payment or credit the wallet.'
+        }
       >
         {canUpdate && <TopUpForm organizationId={organizationId} />}
-        {canUpdate && <MtnTopUpForm organizationId={organizationId} />}
+        {canUpdate && collectionAvailable && <MtnTopUpForm organizationId={organizationId} />}
+        {!collectionAvailable && (
+          <p className="field-hint" role="note">
+            {collectionMessage}
+          </p>
+        )}
         <h3 className="subsection-title">Recent requests</h3>
-        {
-          billingState.error !== null && billingState.data === null ? (
-            <>
-              <p className="notice form-error" role="alert">
-                {billingState.error}
-              </p>
-              <button type="button" onClick={retryBilling}>
-                Retry
-              </button>
-            </>
-          ) : billingState.data?.topUps.length === 0 ? (
-            <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>
+        {billingState.error !== null && billingState.data === null ? (
+          billingError
+        ) : topUps === null ? (
+          billingState.data === null ? (
+            <p role="status">Loading top-up requests…</p>
           ) : (
-            <ul>
-              {billingState.data!.topUps.map((entry) => (
-                <li key={entry.id}>
-                  {formatUgx(entry.amountMinor)} — <StatusBadge tone="warning">Pending</StatusBadge> —{' '}
-                  {entry.createdAt}
-                </li>
-              ))}
-            </ul>
+            <p className="notice form-error" role="alert">
+              Top-up requests could not be loaded.
+            </p>
           )
-        }
+        ) : topUps.length === 0 ? (
+          <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>
+        ) : (
+          <ul>
+            {topUps.map((entry) => (
+              <li key={entry.id}>
+                {formatUgx(entry.amountMinor)} — <StatusBadge tone="warning">Pending</StatusBadge>{' '}
+                — {entry.createdAt}
+              </li>
+            ))}
+          </ul>
+        )}
       </SectionCard>
       <SectionCard
         title="Transaction history"
         description="Confirmed wallet entries for this organization."
       >
-        {
-          transactionsState.error !== null && transactionsState.data === null ? (
-            <>
-              <p className="notice form-error" role="alert">
-                {transactionsState.error}
-              </p>
-              <button type="button" onClick={retryTransactions}>
-                Retry
-              </button>
-            </>
+        {transactionsState.error !== null && transactionsState.data === null ? (
+          <>
+            <p className="notice form-error" role="alert">
+              {transactionsState.error}
+            </p>
+            <button type="button" onClick={retryTransactions}>
+              Retry
+            </button>
+          </>
+        ) : entries === null ? (
+          transactionsState.data === null ? (
+            <p role="status">Loading transaction history…</p>
           ) : (
-            <>
-              {transactionsState.data?.entries.length === 0 ? (
-                <EmptyState title="No transactions yet">
-                  Confirmed wallet activity will appear here.
-                </EmptyState>
-              ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="table">
-                    <caption>Confirmed wallet entries</caption>
-                    <thead>
-                      <tr>
-                        <th>Date</th>
-                        <th>Description</th>
-                        <th>Amount</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {transactionsState.data!.entries.map((entry) => (
-                        <tr key={entry.id}>
-                          <td>{entry.createdAt}</td>
-                          <td>{entry.description}</td>
-                          <td>{formatUgx(entry.amountMinor)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {transactionsState.data?.nextCursor && (
-                <a
-                  href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}`}
-                >
-                  Older transactions
-                </a>
-              )}
-            </>
+            <p className="notice form-error" role="alert">
+              Transaction history could not be loaded.
+            </p>
           )
-        }
+        ) : (
+          <>
+            {entries.length === 0 ? (
+              <EmptyState title="No transactions yet">
+                Confirmed wallet activity will appear here.
+              </EmptyState>
+            ) : (
+              <div style={{ overflowX: 'auto' }}>
+                <table className="table">
+                  <caption>Confirmed wallet entries</caption>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Description</th>
+                      <th>Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {entries.map((entry) => (
+                      <tr key={entry.id}>
+                        <td>{entry.createdAt}</td>
+                        <td>{entry.description}</td>
+                        <td>{formatUgx(entry.amountMinor)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {transactionsState.data?.nextCursor && (
+              <a
+                href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}`}
+              >
+                Older transactions
+              </a>
+            )}
+          </>
+        )}
       </SectionCard>
       <SectionCard
         title="Billing details"
         description="Contact details associated with billing requests."
       >
         {billingState.error !== null && billingState.data === null ? (
-          <>
-            <p className="notice form-error" role="alert">
-              {billingState.error}
-            </p>
-            <button type="button" onClick={retryBilling}>
-              Retry
-            </button>
-          </>
+          billingError
+        ) : billingState.data === null ? (
+          <p role="status">Loading billing details…</p>
         ) : canUpdate ? (
-          <BillingProfileForm organizationId={organizationId} profile={billingState.data?.profile ?? null} />
+          <BillingProfileForm organizationId={organizationId} profile={billingState.data.profile ?? null} />
         ) : (
-          <p>{billingState.data?.profile?.name ?? 'No billing details saved.'}</p>
+          <p>{billingState.data.profile?.name ?? 'No billing details saved.'}</p>
         )}
         <p className="field-hint">Invoice generation is not available in this workspace yet. Payment collection availability is shown above based on the configured provider status.</p>
       </SectionCard>
