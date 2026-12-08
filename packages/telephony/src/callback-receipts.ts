@@ -271,7 +271,14 @@ export class CallbackReceipts {
       });
     } catch (error) {
       // The original transaction has rolled back, including any call mutation.
-      const outcome = error instanceof CallPersistenceError ? 'invalid_event' : 'processing_failed';
+      // Conflicting settlement evidence keeps its own durable outcome so the
+      // receipt distinguishes a rejected conflict from a transient failure.
+      const outcome =
+        error instanceof CallPersistenceError
+          ? 'invalid_event'
+          : error instanceof Error && error.message === 'usage_settlement_conflict'
+            ? 'conflicting_evidence'
+            : 'processing_failed';
       await this.retry(this.db, receiptId, outcome);
     }
   }

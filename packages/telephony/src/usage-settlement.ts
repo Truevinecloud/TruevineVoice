@@ -310,6 +310,34 @@ export class UsageSettlement {
       readonly providerDurationSeconds: number | null;
     },
   ): Promise<void> {
+    // Conflicting evidence for the same receipt key is rejected fail-closed
+    // instead of silently overwriting the durable record: the same event key
+    // must always describe the same attempt, session, state and duration.
+    const [existingRow] = await tx.$queryRaw<Array<{
+      attempt_id: string;
+      source: string;
+      session_id: string;
+      requested_state: string;
+      provider_duration_seconds: number | null;
+    }>>`
+      SELECT attempt_id::text AS attempt_id, source, session_id,
+             requested_state::text AS requested_state, provider_duration_seconds
+      FROM voice_settlement_reconciliations
+      WHERE organization_id = ${input.organizationId}::uuid
+        AND receipt_event_key = ${input.eventKey}`;
+    if (existingRow) {
+      if (
+        existingRow.attempt_id !== input.attemptId ||
+        existingRow.source !== input.source ||
+        existingRow.session_id !== input.sessionId ||
+        existingRow.requested_state !== input.state ||
+        (existingRow.provider_duration_seconds !== null &&
+          input.providerDurationSeconds !== null &&
+          existingRow.provider_duration_seconds !== input.providerDurationSeconds)
+      ) {
+        throw new Error('usage_settlement_conflict');
+      }
+    }
     const id = randomUUID();
     await tx.$executeRaw`
       INSERT INTO voice_settlement_reconciliations (
@@ -502,6 +530,7 @@ export class UsageSettlement {
       WHERE organization_id = ${organizationId}::uuid
         AND source = ${namespace} AND session_id = ${session}`;
 
+    let quoteFromAutoQuote = false;
     if (!quote) {
       const created = await this.autoQuote(tx, {
         organizationId,
@@ -525,6 +554,7 @@ export class UsageSettlement {
       }
       if (!created) return 'NO_QUOTE';
       quote = created;
+      quoteFromAutoQuote = true;
     }
     if (quote.attempt_id !== attemptId) throw new Error('usage_settlement_conflict');
 
@@ -549,7 +579,38 @@ export class UsageSettlement {
       WHERE organization_id = ${organizationId}::uuid AND quote_id = ${quote.id}::uuid`;
     if (alreadyCharged) {
       assertSameUsage(alreadyCharged, organizationId, attemptId, namespace, session);
+      // A replay may omit duration evidence (the charge was already made on
+      // verified evidence), but evidence that contradicts the charged quote
+      // is a conflict and is rejected fail-closed rather than acknowledged.
+      if (duration !== null && duration !== quote.billed_seconds) {
+        throw new Error('usage_settlement_conflict');
+      }
       return 'SETTLED';
+    }
+
+    // Provider-duration integrity for a pre-existing quote: the callback must
+    // carry verified duration evidence, and it must agree with the quote.
+    // A quote created by autoQuote in this call already derives its billed
+    // seconds from that same evidence (billing increment 1 is enforced
+    // there), so the check is skipped for it. Missing evidence is recorded
+    // durably for reconciliation instead of charging on unverified evidence.
+    if (!quoteFromAutoQuote) {
+      if (duration === null || duration <= 0) {
+        await this.upsertReconciliation(tx, {
+          organizationId,
+          attemptId,
+          source: namespace,
+          sessionId: session,
+          eventKey: key,
+          state: String(input.state),
+          reasonCode: 'missing_or_invalid_duration',
+          providerDurationSeconds: duration,
+        });
+        return 'RECONCILIATION_PENDING';
+      }
+      if (duration !== quote.billed_seconds) {
+        throw new Error('usage_settlement_conflict');
+      }
     }
 
     const charge = minor(quote.customer_charge_minor, false);
@@ -557,7 +618,21 @@ export class UsageSettlement {
       SELECT COALESCE(SUM(amount_minor), 0)::text AS balance
       FROM wallet_entries
       WHERE organization_id = ${organizationId}::uuid AND currency = 'UGX'`;
-    if (BigInt(balance?.balance ?? '0') - charge < 0n) return 'INSUFFICIENT_FUNDS';
+    if (BigInt(balance?.balance ?? '0') - charge < 0n) {
+      // Record durably so a later top-up can recover through reconciliation
+      // instead of depending solely on the receipt-seeding sweep.
+      await this.upsertReconciliation(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: String(input.state),
+        reasonCode: 'insufficient_funds',
+        providerDurationSeconds: duration,
+      });
+      return 'INSUFFICIENT_FUNDS';
+    }
 
     const debitEntryId = randomUUID();
     const eventId = randomUUID();
@@ -614,27 +689,60 @@ export class UsageSettlement {
     if (!current || current.status === 'SETTLED') return 'SETTLED';
     if (current.status === 'EXHAUSTED') return 'EXHAUSTED';
 
-    // If a usage event already exists, mark settled.
-    const [existing] = await tx.$queryRaw<ExistingUsageEvent[]>`
-      SELECT organization_id::text, attempt_id::text, source, session_id
-      FROM voice_usage_events
-      WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
-    if (existing) {
-      assertSameUsage(existing, organizationId, attemptId, namespace, session);
-      await markReconciliationSettled(tx, organizationId, key);
-      return 'SETTLED';
+    let outcome: UsageSettlementOutcome;
+    try {
+      // If a usage event already exists, mark settled.
+      const [existing] = await tx.$queryRaw<ExistingUsageEvent[]>`
+        SELECT organization_id::text, attempt_id::text, source, session_id
+        FROM voice_usage_events
+        WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+      if (existing) {
+        assertSameUsage(existing, organizationId, attemptId, namespace, session);
+        await markReconciliationSettled(tx, organizationId, key);
+        return 'SETTLED';
+      }
+      outcome = await this.settle(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: input.requested_state,
+        occurredAt: new Date(),
+        providerDurationSeconds: input.provider_duration_seconds,
+      });
+    } catch (error) {
+      // Known settlement rejections are thrown before any financial write in
+      // settle(), so recording the failure on this row in the same
+      // transaction is safe and gives conflicting/invalid evidence a durable
+      // audit trail with bounded retries instead of an unbounded hot loop.
+      // Unknown errors (for example a PostgreSQL failure that aborted the
+      // transaction) propagate and leave the row for the next sweep.
+      const code = error instanceof Error ? error.message : '';
+      if (
+        code !== 'usage_settlement_conflict' &&
+        code !== 'usage_settlement_legacy_execution_blocked' &&
+        code !== 'usage_settlement_invalid_request'
+      ) {
+        throw error;
+      }
+      const failedAttempts = (current.attempts ?? 0) + 1;
+      if (failedAttempts >= MAX_RECONCILIATION_ATTEMPTS) {
+        await tx.$executeRaw`
+          UPDATE voice_settlement_reconciliations
+          SET status = 'EXHAUSTED', attempts = ${failedAttempts}, updated_at = now(),
+              last_error = ${code}, next_run_at = now()
+          WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+        return 'EXHAUSTED';
+      }
+      await tx.$executeRaw`
+        UPDATE voice_settlement_reconciliations
+        SET status = 'RETRYING', attempts = ${failedAttempts}, updated_at = now(),
+            last_error = ${code},
+            next_run_at = now() + make_interval(secs => ${5 * Math.pow(2, Math.min(failedAttempts, 6))})
+        WHERE organization_id = ${organizationId}::uuid AND receipt_event_key = ${key}`;
+      return 'RECONCILIATION_PENDING';
     }
-
-    const outcome = await this.settle(tx, {
-      organizationId,
-      attemptId,
-      source: namespace,
-      sessionId: session,
-      eventKey: key,
-      state: input.requested_state,
-      occurredAt: new Date(),
-      providerDurationSeconds: input.provider_duration_seconds,
-    });
 
     if (outcome === 'SETTLED' || outcome === 'UNBILLABLE') {
       await markReconciliationSettled(tx, organizationId, key);
