@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 
 import { AuthModule } from '../auth/auth.module.js';
+import { SensitiveActionRateLimitGuard } from '../auth/sensitive-action-rate-limit.guard.js';
 import { HealthModule } from '../health/health.module.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 import { ObservabilityModule } from '../observability/observability.module.js';
@@ -16,6 +17,7 @@ import { OPERATIONS_STORE } from './tokens.js';
   controllers: [OperationsController],
   providers: [
     OperationsService,
+    SensitiveActionRateLimitGuard,
     PilotMetricsReportService,
     { provide: OPERATIONS_STORE, useClass: PrismaOperationsStore },
   ],

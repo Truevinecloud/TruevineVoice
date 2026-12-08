@@ -13,6 +13,7 @@ import {
 
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { PlatformGuard } from '../auth/organization.guard.js';
+import { SensitiveActionRateLimitGuard } from '../auth/sensitive-action-rate-limit.guard.js';
 import { CurrentPrincipal, RequirePlatformPermission } from '../auth/permission.decorators.js';
 import type { Principal } from '../auth/principal.js';
 import { SessionGuard } from '../auth/session.guard.js';
@@ -64,9 +65,45 @@ export class OperationsController {
     return this.operations.pilotMetricsReport(query);
   }
 
+  @Post('organizations/:organizationId/suspend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:tenant:suspend')
+  suspendOrganization(
+    @Param('organizationId') organizationId: string,
+    @Body() body: { readonly reasonCode?: unknown; readonly justification?: unknown },
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.operations.setOrganizationSuspended(
+      organizationId,
+      principal.userId,
+      true,
+      body?.reasonCode,
+      body?.justification,
+    );
+  }
+
+  @Post('organizations/:organizationId/reactivate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:tenant:suspend')
+  reactivateOrganization(
+    @Param('organizationId') organizationId: string,
+    @Body() body: { readonly reasonCode?: unknown; readonly justification?: unknown },
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.operations.setOrganizationSuspended(
+      organizationId,
+      principal.userId,
+      false,
+      body?.reasonCode,
+      body?.justification,
+    );
+  }
+
   @Post('organizations/:organizationId/campaigns/:campaignId/emergency-stop')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(SessionGuard, PlatformGuard, CsrfGuard)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
   @RequirePlatformPermission('platform:operations:write')
   emergencyStop(
     @Param('organizationId') organizationId: string,

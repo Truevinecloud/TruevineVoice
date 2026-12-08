@@ -159,6 +159,16 @@ export const AUDIT_ACTIONS = [
   'platform.admin.role_granted',
   'platform.admin.role_revoked',
   'platform.admin.users_searched',
+  // W6-05: disabling or reactivating a platform administrator account. The
+  // status change and this record commit in one transaction, exactly like a
+  // role grant/revoke above.
+  'platform.admin.user_suspended',
+  'platform.admin.user_reactivated',
+
+  // W6-05: organization suspension lifecycle (platform:tenant:suspend). The
+  // suspension column change and this record commit in one transaction.
+  'platform.organization.suspended',
+  'platform.organization.reactivated',
 
   // Platform billing administration (RBAC-008).
   'platform.billing.overview_viewed',

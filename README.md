@@ -930,6 +930,20 @@ included in ordinary E2E/security runs and fails loudly without infrastructure.
 The additive audit-integrity migration remains unapproved for production.
 No frontend, real financial operation, plan or provider execution is added.
 
+## W6-05 platform admin security
+
+`PLATFORM_OWNER` is the authoritative owner/super-admin role; Operations,
+Billing, Support, Technical and the read-only Auditor map to the existing
+platform permission registry (no separate identifiers). W6-05 consumes the
+previously unused `platform:tenant:suspend` permission with audited
+organization suspension/reactivation in the Operations console, adds
+audited administrator disable/reactivation to Platform Admins, requires a
+justification for platform role/account changes, refuses duplicate and
+last-owner-removing role grants, and rate-limits sensitive platform
+mutations. No migration is required. See
+[the W6-05 gap analysis, permission matrix, audit coverage and manual
+acceptance procedure](docs/w6-05-platform-admin-security.md).
+
 ## RBAC-012 tenant isolation QA
 
 The authenticated customer shell keeps organization context in the existing URL,

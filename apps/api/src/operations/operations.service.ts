@@ -6,7 +6,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { HealthReport } from '@truevine/shared';
-import { auditJustification, type PlatformRole } from '@truevine/auth';
+import {
+  auditJustification,
+  auditReason,
+  type PlatformRole,
+} from '@truevine/auth';
 
 import { HealthService } from '../health/health.service.js';
 import { ObservabilityService } from '../observability/observability.service.js';
@@ -136,6 +140,75 @@ export class OperationsService {
       ...this.toCampaignView(result.campaign),
       stopResult: result.kind,
       voiceDispatchStopped: false,
+    };
+  }
+
+  /**
+   * Suspends or reactivates an organization. A structured reason code and a
+   * justification are mandatory: unlike emergency stop's historical optional
+   * justification, a tenant-wide restriction must always be explainable from
+   * its audit record. Repeating the current state succeeds without a second
+   * transition or audit record, so retries are safe.
+   */
+  async setOrganizationSuspended(
+    rawOrganizationId: string,
+    actorUserId: string,
+    suspended: boolean,
+    rawReasonCode: unknown,
+    rawJustification: unknown,
+  ) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrganizationId)) {
+      throw new BadRequestException({
+        error: { code: 'invalid_organization_id', message: 'A valid organization id is required.' },
+      });
+    }
+    if (typeof rawJustification !== 'string' || !rawJustification.trim()) {
+      throw new BadRequestException({
+        error: {
+          code: 'invalid_reason',
+          message: 'A justification is required for an organization suspension change.',
+        },
+      });
+    }
+    let reason: ReturnType<typeof auditReason>;
+    try {
+      reason = auditReason(
+        { reasonCode: rawReasonCode, justification: rawJustification },
+        'routine_administration',
+      );
+    } catch {
+      throw new BadRequestException({
+        error: {
+          code: 'invalid_reason',
+          message: 'Choose a valid reason code and a justification of at most 300 characters.',
+        },
+      });
+    }
+    if (!reason.justification) {
+      throw new BadRequestException({
+        error: {
+          code: 'invalid_reason',
+          message: 'A justification is required for an organization suspension change.',
+        },
+      });
+    }
+
+    const result = await this.operations.setOrganizationSuspended({
+      organizationId: rawOrganizationId,
+      actorUserId,
+      suspended,
+      reasonCode: reason.reasonCode,
+      justification: reason.justification,
+      changedAt: new Date(),
+    });
+    if (result.kind === 'not_found') throw new NotFoundException();
+    return {
+      organizationId: result.organization.id,
+      name: result.organization.name,
+      slug: result.organization.slug,
+      status: result.organization.status,
+      suspendedAt: result.organization.suspendedAt?.toISOString() ?? null,
+      changeResult: result.kind,
     };
   }
 

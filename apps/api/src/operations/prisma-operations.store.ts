@@ -1,8 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { PrismaClient } from '@truevine/database';
 
-import { authorizeEmergencyWrite, type TenantWriteSql } from '../auth/tenant-write.js';
-import { mutationAudit, mutationRefused } from '../auth/sensitive-audit.js';
+import {
+  authorizeEmergencyWrite,
+  authorizePlatformWrite,
+  type TenantWriteSql,
+} from '../auth/tenant-write.js';
+import { mutationAudit, mutationRefused, writeMutationAudit } from '../auth/sensitive-audit.js';
 import { assertKnownAuditAction, isSafeAuditMetadata } from '@truevine/auth';
 import { DATABASE_CLIENT } from '../tokens.js';
 import type {
@@ -10,6 +14,9 @@ import type {
   EmergencyStopInput,
   EmergencyStopResult,
   OperationsStore,
+  OrganizationOperationRecord,
+  OrganizationSuspensionInput,
+  OrganizationSuspensionResult,
 } from './operations.store.js';
 
 type OperationsClient = Pick<PrismaClient, 'organization' | 'campaign' | 'securityAuditEvent'> &
@@ -175,6 +182,115 @@ export class PrismaOperationsStore implements OperationsStore {
           error,
         ),
       );
+  }
+
+  /**
+   * Suspends or reactivates one organization.
+   *
+   * The actor's `platform:tenant:suspend` grant is re-read inside the
+   * transaction after the organization row lock, so a revocation committed
+   * while waiting is honoured. The status change and its audit record commit
+   * together; repeating the current state is an idempotent no-op that writes
+   * no second audit record, mirroring emergency stop.
+   */
+  async setOrganizationSuspended(
+    input: OrganizationSuspensionInput,
+  ): Promise<OrganizationSuspensionResult> {
+    const action = input.suspended
+      ? 'platform.organization.suspended'
+      : 'platform.organization.reactivated';
+    assertKnownAuditAction(action);
+
+    return this.prisma
+      .$transaction<OrganizationSuspensionResult>(async (tx) => {
+        await authorizePlatformWrite(tx, input.actorUserId, 'platform:tenant:suspend');
+        const locked = await tx.$queryRaw<{ id: string; suspendedAt: Date | null }[]>`
+          SELECT id, suspended_at AS "suspendedAt" FROM organizations
+          WHERE id=${input.organizationId}::uuid FOR UPDATE`;
+        if (!locked[0]) return { kind: 'not_found' };
+
+        const current = await tx.organization.findUniqueOrThrow({
+          where: { id: input.organizationId },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            suspendedAt: true,
+            createdAt: true,
+            _count: { select: { campaigns: true } },
+          },
+        });
+        const organization = this.toOrganizationRecord(current);
+        const isSuspended = current.suspendedAt !== null;
+
+        if (isSuspended === input.suspended) {
+          return {
+            kind: input.suspended ? 'already_suspended' : 'already_active',
+            organization,
+          } as const;
+        }
+
+        const suspendedAt = input.suspended ? input.changedAt : null;
+        await tx.organization.update({
+          where: { id: input.organizationId },
+          data: { suspendedAt },
+        });
+
+        const beforeStatus = isSuspended ? 'SUSPENDED' : 'ACTIVE';
+        const afterStatus = input.suspended ? 'SUSPENDED' : 'ACTIVE';
+        await writeMutationAudit(tx, {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          action,
+          scope: 'PLATFORM',
+          targetType: 'organization',
+          targetId: input.organizationId,
+          before: { status: beforeStatus },
+          change: { status: afterStatus },
+          after: { status: afterStatus, suspendedAt: suspendedAt?.toISOString() ?? null },
+          reasonCode: input.reasonCode,
+          justification: input.justification,
+          reasonSource: 'caller',
+        });
+
+        return {
+          kind: input.suspended ? 'suspended' : 'reactivated',
+          organization: { ...organization, suspendedAt },
+        } as const;
+      })
+      .catch((error) =>
+        mutationRefused(
+          this.prisma,
+          {
+            organizationId: input.organizationId,
+            actorUserId: input.actorUserId,
+            action,
+            targetType: 'organization',
+            targetId: input.organizationId,
+            scope: 'PLATFORM',
+          },
+          error,
+        ),
+      );
+  }
+
+  private toOrganizationRecord(organization: {
+    id: string;
+    name: string;
+    slug: string;
+    suspendedAt: Date | null;
+    createdAt: Date;
+    _count: { campaigns: number };
+  }): OrganizationOperationRecord & { readonly suspendedAt: Date | null } {
+    return {
+      id: organization.id,
+      name: organization.name,
+      slug: organization.slug,
+      status: organization.suspendedAt ? 'SUSPENDED' : 'ACTIVE',
+      createdAt: organization.createdAt,
+      campaignCount: organization._count.campaigns,
+      suspendedAt: organization.suspendedAt,
+    };
   }
 
   private toCampaignRecord(campaign: {

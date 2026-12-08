@@ -1,6 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { PlatformAdminConfirmation, type RoleActionPreview } from './platform-admin-ui';
+import {
+  filterAssignments,
+  PlatformAdminConfirmation,
+  type RoleActionPreview,
+} from './platform-admin-ui';
 
 const grantPreview: RoleActionPreview = {
   action: 'grant',
@@ -130,6 +134,52 @@ describe('PlatformAdminConfirmation interactions', () => {
     expect(screen.getByText('Grant')).toBeInTheDocument();
     expect(screen.getByText('security_incident')).toBeInTheDocument();
     expect(screen.getByText('Incident response review')).toBeInTheDocument();
+  });
+
+  it('labels a disable preview with its intended account change', async () => {
+    const onConfirm = vi.fn();
+    render(
+      <PlatformAdminConfirmation
+        preview={{ ...grantPreview, action: 'disable' }}
+        busy={false}
+        error=""
+        onConfirm={onConfirm}
+        onCancel={() => {}}
+      />,
+    );
+
+    expect(screen.getByText('Disable')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm disable' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('filters assignments by email, role and status', () => {
+    const rows = [
+      {
+        userId: '1',
+        email: 'owner@example.com',
+        status: 'ACTIVE' as const,
+        role: 'PLATFORM_OWNER',
+        grantedByUserId: null,
+        grantedAt: '2026-12-08T00:00:00Z',
+        revokedAt: null,
+      },
+      {
+        userId: '2',
+        email: 'auditor@example.com',
+        status: 'SUSPENDED' as const,
+        role: 'AUDITOR',
+        grantedByUserId: null,
+        grantedAt: '2026-12-08T00:00:00Z',
+        revokedAt: null,
+      },
+    ];
+
+    expect(filterAssignments(rows, '')).toHaveLength(2);
+    expect(filterAssignments(rows, 'owner@')).toHaveLength(1);
+    expect(filterAssignments(rows, 'auditor')).toEqual([rows[1]]);
+    expect(filterAssignments(rows, 'suspended')).toEqual([rows[1]]);
+    expect(filterAssignments(rows, 'nobody')).toEqual([]);
   });
 
   it('displays preview details correctly for revoke', () => {

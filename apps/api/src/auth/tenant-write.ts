@@ -1,6 +1,7 @@
 import {
   can,
   canActAsPlatform,
+  type PlatformPermission,
   type PlatformRole,
   permissionDenied,
   type OrganizationPermission,
@@ -32,14 +33,22 @@ export async function authorizeTenantWrite(
 }
 
 /** A platform grant is re-read and locked, never replaced by a tenant role. */
-export async function authorizeEmergencyWrite(
+export async function authorizePlatformWrite(
   tx: TenantWriteSql,
   actorUserId: string,
+  permission: PlatformPermission,
 ): Promise<void> {
   const rows = await tx.$queryRaw<{ role: PlatformRole }[]>`
     SELECT p.role FROM platform_role_assignments p JOIN users u ON u.id=p.user_id
     WHERE p.user_id=${actorUserId}::uuid AND p.revoked_at IS NULL AND u.status='ACTIVE'
     FOR SHARE OF p,u`;
-  if (!rows[0] || !canActAsPlatform(rows[0].role, 'platform:operations:write'))
-    throw permissionDenied();
+  if (!rows[0] || !canActAsPlatform(rows[0].role, permission)) throw permissionDenied();
+}
+
+/** Emergency stop's historical entry point; the permission is fixed by its route. */
+export async function authorizeEmergencyWrite(
+  tx: TenantWriteSql,
+  actorUserId: string,
+): Promise<void> {
+  await authorizePlatformWrite(tx, actorUserId, 'platform:operations:write');
 }

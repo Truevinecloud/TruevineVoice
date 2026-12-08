@@ -44,13 +44,37 @@ function formatDate(value: string) {
 }
 
 export type RoleActionPreview = {
-  action: 'grant' | 'revoke';
+  action: 'grant' | 'revoke' | 'disable' | 'reactivate';
   userId: string;
   email: string;
   role: string;
   reasonCode: string;
   justification: string;
 };
+
+const ACTION_LABELS: Record<RoleActionPreview['action'], string> = {
+  grant: 'Grant',
+  revoke: 'Revoke',
+  disable: 'Disable',
+  reactivate: 'Reactivate',
+};
+
+/** Client-side filter for the assignments table (email, role or status text). */
+export function filterAssignments(
+  assignments: readonly Assignment[],
+  query: string,
+): Assignment[] {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return [...assignments];
+  return assignments.filter((assignment) => {
+    const status = assignment.revokedAt ? 'revoked' : assignment.status.toLowerCase();
+    return (
+      assignment.email.toLowerCase().includes(normalized) ||
+      assignment.role.toLowerCase().includes(normalized) ||
+      status.includes(normalized)
+    );
+  });
+}
 
 export function PlatformAdminConfirmation({
   preview,
@@ -67,7 +91,7 @@ export function PlatformAdminConfirmation({
 }) {
   const titleId = useId();
   const detailId = useId();
-  const actionLabel = preview.action === 'grant' ? 'Grant' : 'Revoke';
+  const actionLabel = ACTION_LABELS[preview.action];
   return (
     <div
       className="audit-confirm"
@@ -77,7 +101,7 @@ export function PlatformAdminConfirmation({
     >
       <h3 id={titleId}>Confirm platform role {actionLabel.toLowerCase()}</h3>
       <p id={detailId} className="footnote">
-        This changes a platform operator&apos;s role and records audit evidence. The reason and justification
+        This changes a platform operator&apos;s access and records audit evidence. The reason and justification
         become part of the permanent audit record.
       </p>
       <dl>
@@ -116,13 +140,18 @@ export default function PlatformAdminPage() {
   const [error, setError] = useState('');
   const [grantPreview, setGrantPreview] = useState<RoleActionPreview | null>(null);
   const [revokePreview, setRevokePreview] = useState<RoleActionPreview | null>(null);
+  const [statusPreview, setStatusPreview] = useState<RoleActionPreview | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [assignmentFilter, setAssignmentFilter] = useState('');
   const activeOwnerCount = assignments.filter((item) => item.role === 'PLATFORM_OWNER' && item.revokedAt === null).length;
+  const visibleAssignments = filterAssignments(assignments, assignmentFilter);
 
   async function load() {
     setLoading(true);
     setError('');
     try {
-      await api('/platform/admin/me');
+      const me = await api<{ platformRole: string | null; permissions?: string[] }>('/platform/admin/me');
+      setPermissions(me.permissions ?? []);
       const rows = await api<Assignment[]>('/platform/admin/roles');
       setAssignments(rows);
       setAccess(null);
@@ -163,11 +192,21 @@ export default function PlatformAdminPage() {
     }
   }
 
+  function requireJustification(): boolean {
+    if (!justification.trim()) {
+      setError('A justification is required: it becomes part of the permanent audit record.');
+      return false;
+    }
+    setError('');
+    return true;
+  }
+
   function prepareGrant() {
     if (!selectedUser) {
       setError('Select an eligible user before granting a role.');
       return;
     }
+    if (!requireJustification()) return;
     const preview: RoleActionPreview = {
       action: 'grant',
       userId: selectedUser.id,
@@ -214,7 +253,57 @@ export default function PlatformAdminPage() {
     setGrantPreview(null);
   }
 
+  function prepareStatus(assignment: Assignment, suspended: boolean) {
+    if (!requireJustification()) return;
+    setStatusPreview({
+      action: suspended ? 'disable' : 'reactivate',
+      userId: assignment.userId,
+      email: assignment.email,
+      role: assignment.role,
+      reasonCode,
+      justification,
+    });
+  }
+
+  function confirmStatus() {
+    if (!statusPreview) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    const preview = statusPreview;
+    setStatusPreview(null);
+    const suspended = preview.action === 'disable';
+    void (async () => {
+      try {
+        await api(`/platform/admin/users/${encodeURIComponent(preview.userId)}/${suspended ? 'suspend' : 'reactivate'}`, {
+          method: 'POST',
+          body: JSON.stringify({ reason: { reasonCode: preview.reasonCode, justification: preview.justification } }),
+        });
+        setMessage(
+          suspended
+            ? `Disabled administrator account for ${preview.email}. Existing sessions stop working immediately.`
+            : `Reactivated administrator account for ${preview.email}.`,
+        );
+        setJustification('');
+        await load();
+      } catch {
+        setError(
+          suspended
+            ? 'Disabling the account failed. The last active platform owner cannot be disabled.'
+            : 'Reactivating the account failed. Check the user and your permissions.',
+        );
+      } finally {
+        setBusy(false);
+      }
+    })();
+  }
+
+  function cancelStatus() {
+    setStatusPreview(null);
+  }
+
   function prepareRevoke(assignment: Assignment) {
+    if (!requireJustification()) return;
     const preview: RoleActionPreview = {
       action: 'revoke',
       userId: assignment.userId,
@@ -271,6 +360,23 @@ export default function PlatformAdminPage() {
 
       {access === null && (
         <>
+          {permissions.length > 0 && (
+            <section className="card">
+              <h2>Your effective permissions</h2>
+              <p className="footnote">
+                Granted by your platform role and enforced by the API on every request. Visibility here
+                is informational only; the server remains authoritative.
+              </p>
+              <ul>
+                {permissions.map((permission) => (
+                  <li key={permission}>
+                    <code>{permission}</code>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <section className="card">
             <h2>Grant platform role</h2>
             <form onSubmit={prepareGrant} className="credential-form">
@@ -329,16 +435,21 @@ export default function PlatformAdminPage() {
                 </select>
               </label>
               <label>
-                Justification (optional)
+                Justification (required)
                 <textarea
                   value={justification}
                   onChange={(event) => setJustification(event.target.value)}
-                  placeholder="Brief justification for the audit record"
+                  placeholder="Why is this change being made? Recorded permanently in the audit trail."
                   maxLength={300}
                   rows={3}
                   disabled={busy}
+                  required
                 />
               </label>
+              <p className="footnote">
+                A reason code and justification are mandatory for every role and account change on this
+                page; the action is recorded with both before it is confirmed.
+              </p>
               <div className="button-row">
                 <button type="submit" disabled={busy || !selectedUser}>
                   {busy ? 'Saving…' : 'Grant role'}
@@ -359,12 +470,25 @@ export default function PlatformAdminPage() {
           <section className="card">
             <div className="section-heading">
               <h2>Current assignments</h2>
-              <span>{assignments.length} shown</span>
+              <span>{visibleAssignments.length} shown</span>
+            </div>
+            <div className="search-bar">
+              <label>
+                Filter administrators
+                <input
+                  aria-label="Filter administrators"
+                  value={assignmentFilter}
+                  onChange={(event) => setAssignmentFilter(event.target.value)}
+                  placeholder="Email, role or status"
+                />
+              </label>
             </div>
             {loading ? (
               <p>Loading assignments…</p>
             ) : assignments.length === 0 ? (
               <p>No platform role assignments.</p>
+            ) : visibleAssignments.length === 0 ? (
+              <p>No administrators match the current filter.</p>
             ) : (
               <div className="table-wrap">
                 <table className="platform-admin-table">
@@ -378,7 +502,7 @@ export default function PlatformAdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {assignments.map((assignment) => (
+                    {visibleAssignments.map((assignment) => (
                       <tr key={assignment.userId}>
                         <td data-label="User" className="email-cell">
                           {assignment.email}
@@ -389,10 +513,10 @@ export default function PlatformAdminPage() {
                         </td>
                         <td data-label="Role">{PLATFORM_ROLES.find((item) => item.value === assignment.role)?.label ?? assignment.role}</td>
                         <td data-label="Status">
-                          <span className={`status ${assignment.revokedAt ? 'status-suspended' : 'status-active'}`}>
-                            {assignment.revokedAt ? 'Revoked' : 'Active'}
+                          <span className={`status ${assignment.revokedAt || assignment.status === 'SUSPENDED' ? 'status-suspended' : 'status-active'}`}>
+                            {assignment.revokedAt ? 'Revoked' : assignment.status === 'SUSPENDED' ? 'Disabled' : 'Active'}
                           </span>
-                          <small>{assignment.status}</small>
+                          <small>Account {assignment.status.toLowerCase()}</small>
                         </td>
                         <td data-label="Assignment">
                           <small>Granted {formatDate(assignment.grantedAt)}</small>
@@ -403,14 +527,35 @@ export default function PlatformAdminPage() {
                             assignment.role === 'PLATFORM_OWNER' && activeOwnerCount <= 1 ? (
                               <span className="status status-suspended">Protected</span>
                             ) : (
-                              <button
-                                type="button"
-                                className="danger-button platform-admin-action"
-                                disabled={busy}
-                                onClick={() => void prepareRevoke(assignment)}
-                              >
-                                Revoke
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="danger-button platform-admin-action"
+                                  disabled={busy}
+                                  onClick={() => void prepareRevoke(assignment)}
+                                >
+                                  Revoke
+                                </button>{' '}
+                                {assignment.status === 'ACTIVE' ? (
+                                  <button
+                                    type="button"
+                                    className="danger-button platform-admin-action"
+                                    disabled={busy}
+                                    onClick={() => prepareStatus(assignment, true)}
+                                  >
+                                    Disable
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="quiet-button platform-admin-action"
+                                    disabled={busy}
+                                    onClick={() => prepareStatus(assignment, false)}
+                                  >
+                                    Reactivate
+                                  </button>
+                                )}
+                              </>
                             )
                           ) : (
                             <span className="footnote">No action</span>
@@ -430,6 +575,15 @@ export default function PlatformAdminPage() {
               error={error}
               onConfirm={confirmRevoke}
               onCancel={cancelRevoke}
+            />
+          )}
+          {statusPreview && (
+            <PlatformAdminConfirmation
+              preview={statusPreview}
+              busy={busy}
+              error={error}
+              onConfirm={confirmStatus}
+              onCancel={cancelStatus}
             />
           )}
         </>

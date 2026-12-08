@@ -34,6 +34,7 @@ import { TechnicalRateLimitGuard } from '../src/technical/technical-rate-limit.g
 import { AuditController } from '../src/audit/audit.controller.js';
 import { AuditService } from '../src/audit/audit.service.js';
 import { AuditRateLimitGuard } from '../src/audit/audit-rate-limit.guard.js';
+import { SensitiveActionRateLimitGuard } from '../src/auth/sensitive-action-rate-limit.guard.js';
 import { SupportController } from '../src/support/support.controller.js';
 import { SupportService } from '../src/support/support.service.js';
 import { SupportAccessService } from '../src/support/support-access.service.js';
@@ -153,6 +154,7 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
         CsrfGuard,
         TechnicalRateLimitGuard,
         AuditRateLimitGuard,
+        SensitiveActionRateLimitGuard,
         SupportRateLimitGuard,
         SupportAccessGuard,
         ...[
