@@ -21,6 +21,7 @@ import {
   FakeSecurityTransaction,
   FakeAuthStore,
   FakeOrganizationStore,
+  FakeProvisioningStore,
   anInvitation,
   aMembership,
   aSession,
@@ -47,6 +48,10 @@ const CONTEXT = { ipPrefix: '203.0.113.0/24', userAgentHash: null } as const;
 function buildAuthService(limiter: RateLimiter = permissiveLimiter) {
   const auth = new FakeAuthStore();
   const audit = new FakeAuditStore();
+  const organizations = new FakeOrganizationStore();
+  const customRoles = new FakeCustomRoleStore();
+  const provisioningStore = new FakeProvisioningStore(auth, organizations);
+  const transactions = new FakeSecurityTransaction(auth, organizations, audit, customRoles);
 
   // Constructed directly rather than through Nest. Injecting a fake *token*
   // would only prove the test's own wiring; the real module graph is resolved in
@@ -60,10 +65,12 @@ function buildAuthService(limiter: RateLimiter = permissiveLimiter) {
     3,
     60_000,
     30_000,
-    new FakeSecurityTransaction(auth, new FakeOrganizationStore(), audit, new FakeCustomRoleStore()),
+    24 * 60 * 60 * 1000, // EMAIL_VERIFICATION_TTL_MS
+    provisioningStore,
+    transactions,
   );
 
-  return { auth, audit, service };
+  return { auth, audit, organizations, service };
 }
 
 describe('AuthService.acceptTerms', () => {
@@ -1040,11 +1047,13 @@ describe('OrganizationsService invitations', () => {
       auth,
       audit,
       permissiveLimiter,
-      email,
+      new NullEmailSender(),
       WEB_BASE,
       5,
       60_000,
       30_000,
+      24 * 60 * 60 * 1000,
+      new FakeProvisioningStore(auth, organizations),
       new FakeSecurityTransaction(auth, organizations, audit, new FakeCustomRoleStore()),
     );
     await expect(authService.signIn(created.email, GOOD_PASSWORD, CONTEXT)).resolves.toMatchObject({

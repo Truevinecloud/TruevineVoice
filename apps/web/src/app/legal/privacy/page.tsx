@@ -1,22 +1,28 @@
 /**
- * Privacy Policy page.
+ * Privacy Policy page — TEST FIXTURE.
  *
- * Static legal document. Updated independently of the version number that
- * the application enforces via `/auth/terms`.
+ * This is a fixture for development and testing only. The official Privacy Policy
+ * must be approved by the owner and deployed through the legal approval process.
+ * Do not use this fixture for production legal acceptance.
  */
 
 export const metadata = {
-  title: 'Privacy Policy | Truevine Voice',
-  description: 'Privacy Policy for Truevine Voice',
+  title: 'Privacy Policy (Fixture) | Truevine Voice',
+  description: 'Test fixture for Privacy Policy',
 };
 
 export default function PrivacyPolicyPage(): React.JSX.Element {
   return (
     <main className="legal-page">
+      <div className="notice notice-warning" role="alert">
+        <strong>TEST FIXTURE — NOT FOR PRODUCTION USE</strong>
+        <p>This document is a development fixture. The official Privacy Policy must be approved by the owner.</p>
+      </div>
+
       <article>
         <header>
-          <h1>Privacy Policy</h1>
-          <p className="legal-meta">Last updated: December 2026</p>
+          <h1>Privacy Policy (Fixture)</h1>
+          <p className="legal-meta">Fixture version — Last updated: December 2026</p>
         </header>
 
         <section>

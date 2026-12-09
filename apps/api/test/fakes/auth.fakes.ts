@@ -26,10 +26,13 @@ import type {
   NewInvitation,
   NewPasswordResetToken,
   NewSession,
+  NewUser,
+  NewOrganization,
   OrganizationRecord,
   OrganizationStore,
   PlatformRoleRecord,
   PlatformRoleStore,
+  ProvisioningStore,
   SessionRecord,
   UserRecord,
 } from '../../src/auth/auth.store.js';
@@ -56,6 +59,7 @@ export function aUser(overrides: Partial<UserRecord> = {}): Mutable<UserRecord> 
     failedLoginCount: 0,
     lockedUntil: null,
     passwordChangedAt: new Date('2026-01-01T00:00:00Z'),
+    emailVerified: true,
     ...overrides,
   };
 }
@@ -598,5 +602,37 @@ export class FakeSecurityTransaction implements SecurityTransaction {
       );
       throw error;
     }
+  }
+}
+
+export class FakeProvisioningStore implements ProvisioningStore {
+  constructor(private readonly auth: FakeAuthStore, private readonly organizations: FakeOrganizationStore) {}
+  async createUserWithOrganization(
+    user: NewUser,
+    organization: NewOrganization,
+  ): Promise<{ readonly user: UserRecord; readonly organization: OrganizationRecord }> {
+    const createdUser = {
+      id: user.id,
+      email: user.email,
+      status: 'ACTIVE' as const,
+      passwordHash: user.passwordHash,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      passwordChangedAt: new Date(),
+    };
+    const createdOrganization = {
+      id: organization.id,
+      slug: organization.slug,
+      name: organization.name,
+      suspendedAt: null,
+    };
+    this.auth.users.push(createdUser);
+    this.organizations.organizations.push(createdOrganization);
+    this.organizations.memberships.push({
+      organizationId: createdOrganization.id,
+      userId: createdUser.id,
+      role: 'OWNER',
+    });
+    return { user: createdUser, organization: createdOrganization };
   }
 }

@@ -678,6 +678,7 @@ export class PrismaOrganizationStore implements OrganizationStore {
           id: newUser.id,
           email: currentInvitation.email,
           passwordHash: newUser.passwordHash,
+          emailVerified: true,
         },
       });
       const claimed = await tx.invitation.updateMany({
@@ -775,7 +776,7 @@ export class PrismaProvisioningStore {
   ): Promise<{ readonly user: UserRecord; readonly organization: OrganizationRecord }> {
     return this.prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
-        data: { id: user.id, email: user.email, passwordHash: user.passwordHash },
+        data: { id: user.id, email: user.email, passwordHash: user.passwordHash, emailVerified: true },
       });
 
       const createdOrganization = await tx.organization.create({

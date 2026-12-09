@@ -16,7 +16,10 @@ export function VerifyEmail(): React.JSX.Element {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('Verifying your email...');
+  const [resendStatus, setResendStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [resendMessage, setResendMessage] = useState('');
   const token = searchParams.get('token');
+  const email = searchParams.get('email');
 
   useEffect(() => {
     let cancelled = false;
@@ -60,6 +63,35 @@ export function VerifyEmail(): React.JSX.Element {
     };
   }, [token]);
 
+  async function handleResend(): Promise<void> {
+    if (!email) {
+      setResendStatus('error');
+      setResendMessage('Unable to resend: email not found in link. Please sign up again.');
+      return;
+    }
+
+    setResendStatus('loading');
+    setResendMessage('');
+
+    try {
+      await ensureCsrfToken();
+      await request('/auth/resend-verification', {
+        method: 'POST',
+        body: { email },
+      });
+
+      setResendStatus('success');
+      setResendMessage('A new verification link has been sent. Please check your inbox.');
+    } catch (caught) {
+      setResendStatus('error');
+      if (caught instanceof ApiError) {
+        setResendMessage(caught.message);
+      } else {
+        setResendMessage(messageFor(caught));
+      }
+    }
+  }
+
   if (status === 'loading') {
     return (
       <div className="verify-email loading">
@@ -84,7 +116,19 @@ export function VerifyEmail(): React.JSX.Element {
 
       {status === 'error' && (
         <div className="auth-links">
-          <a href="/sign-up?resend=true">Request a new verification link</a>
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={handleResend}
+            disabled={resendStatus === 'loading'}
+          >
+            {resendStatus === 'loading' ? 'Sending...' : 'Resend verification link'}
+          </button>
+          {resendMessage && (
+            <p className={`notice ${resendStatus === 'success' ? 'notice-success' : 'notice-error'}`} role="status">
+              {resendMessage}
+            </p>
+          )}
         </div>
       )}
     </div>

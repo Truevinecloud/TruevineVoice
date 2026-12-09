@@ -37,15 +37,14 @@ describe('marketing homepage', () => {
     expect(markup).toContain('Sign In');
   });
 
-  it('keeps Start Free Trial and Book a Demo as disabled placeholders, not links', () => {
+  it('links Get Started to the sign-up route and keeps Book a Demo as a disabled placeholder', () => {
     const markup = renderToStaticMarkup(<HomePage />);
 
-    // There is no public sign-up and no demo-booking flow, so neither call to
-    // action may point at a route that does not exist.
-    expect(markup).not.toMatch(/<a[^>]*>\s*Start Free Trial\s*<\/a>/);
+    // Get Started now links to the public sign-up page
+    expect(markup).toMatch(/<a[^>]*href="\/sign-up"[^>]*>\s*Get Started\s*<\/a>/);
+    // Book a Demo remains a disabled placeholder
     expect(markup).not.toMatch(/<a[^>]*>\s*Book a Demo\s*<\/a>/);
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>\s*Start Free Trial\s*<\/button>/);
-    expect(markup).toContain('title="Self-serve sign-up is coming soon"');
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>\s*Book a Demo\s*<\/button>/);
     expect(markup).toContain('title="Demo scheduling is coming soon"');
   });
 

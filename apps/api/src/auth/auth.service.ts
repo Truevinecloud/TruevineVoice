@@ -49,7 +49,6 @@ import {
   SIGN_IN_FAILURE_LIMIT,
   SIGN_IN_LOCKOUT_MS,
   WEB_PUBLIC_URL,
-  EMAIL_VERIFICATION_TTL_MS,
 } from './tokens.js';
 
 /** Where a request came from, for rate limiting and audit. */
@@ -364,8 +363,8 @@ export class AuthService {
   }
 
   /** Builds the email verification link from configured public URLs. */
-  private verificationUrl(token: string): string {
-    return `${this.webPublicUrl.replace(/\/$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+  private verificationUrl(token: string, email: string): string {
+    return `${this.webPublicUrl.replace(/\/$/, '')}/verify-email?token=${encodeURIComponent(token)}&email=${encodeURIComponent(email)}`;
   }
 
   /**
@@ -403,7 +402,7 @@ export class AuthService {
       .send(
         emailVerificationMessage({
           to: user.email,
-          verificationUrl: this.verificationUrl(raw),
+          verificationUrl: this.verificationUrl(raw, user.email),
           expiresInHours: Math.round(this.emailVerificationTtlMs / 3600000),
         }),
       )

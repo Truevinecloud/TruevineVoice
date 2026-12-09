@@ -11,7 +11,7 @@
  *   callback-job, campaign-execution and read-only metrics primitives.
  */
 
-import type { RedisOptions } from 'bullmq';
+import type { RedisOptions } from 'ioredis';
 import { Redis } from 'ioredis';
 import { describeError, elapsedMs, withTimeout, type DependencyHealth } from '@truevine/shared';
 
@@ -32,6 +32,7 @@ export const BULLMQ_MAX_RETRIES_PER_REQUEST: null = null;
  */
 export interface BullConnectionOptions {
   readonly connection: RedisOptions | Redis;
+  [key: string]: unknown;
 }
 
 /** The minimal surface a health probe needs from a Redis client. */
@@ -85,7 +86,7 @@ export function createBullConnection(client: Redis): BullConnectionOptions {
  * its own client from these options. BullMQ reads `url` out of the options and
  * passes the remainder to ioredis.
  */
-export function createBullConnectionOptions(redisUrl: string): BullConnectionOptions & { connection: RedisOptions } {
+export function createBullConnectionOptions(redisUrl: string): BullConnectionOptions & { connection: RedisOptions & { url: string } } {
   return { connection: { ...createRedisConnectionOptions(), url: redisUrl } };
 }
 
