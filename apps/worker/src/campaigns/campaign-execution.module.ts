@@ -29,13 +29,12 @@ import { CallInitiationReconciliationService } from './call-initiation-reconcili
 export { CALLBACK_SOURCE, VOICE_PORT } from './campaign-execution.tokens.js';
 
 export function loadExecutionMode(env: NodeJS.ProcessEnv = process.env): CampaignExecutionMode {
-  // No approved tariff or live provider account exists in this repository.
-  // Production therefore never enters an execution mode, even if a test mode
-  // name is present in a mistaken configuration.
-  if (env['NODE_ENV'] === 'production') return 'disabled';
-
   const raw = env['CAMPAIGN_EXECUTION_MODE'];
-  if (raw === 'disabled' || raw === 'w402-test' || raw === 'w601-test' || raw === 'local') {
+  // Explicit opt-in only. Default remains disabled everywhere.
+  if (raw === 'local') return 'local';
+  // Isolated test modes are never allowed in production.
+  if (env['NODE_ENV'] === 'production') return 'disabled';
+  if (raw === 'disabled' || raw === 'w402-test' || raw === 'w601-test') {
     return raw;
   }
   return 'disabled';

@@ -48,7 +48,7 @@ describe('AppModule fail-closed registration', () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('REDIS_URL', 'redis://localhost:56379');
     vi.stubEnv('DATABASE_URL', 'postgresql://localhost:55432/truevine_voice');
-    vi.stubEnv('CAMPAIGN_EXECUTION_MODE', 'local');
+    vi.stubEnv('CAMPAIGN_EXECUTION_MODE', 'disabled');
     vi.stubEnv('CAMPAIGN_EXECUTION_QUEUE_NAME', 'campaign-execution');
     vi.stubEnv('AT_VOICE_PROVIDER', '');
     vi.stubEnv('VOICE_CALLBACK_DATABASE_URL', '');

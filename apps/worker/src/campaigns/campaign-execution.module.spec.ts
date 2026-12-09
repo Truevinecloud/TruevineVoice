@@ -63,13 +63,14 @@ describe('fail-closed campaign execution configuration', () => {
     expect(loadExecutionMode({})).toBe('disabled');
   });
 
-  it('disables every execution mode in production', () => {
+  it('allows only explicit local execution mode in production and blocks test modes', () => {
     expect(loadExecutionMode({ NODE_ENV: 'production', CAMPAIGN_EXECUTION_MODE: 'local' })).toBe(
-      'disabled',
+      'local',
     );
     expect(loadExecutionMode({ NODE_ENV: 'production', CAMPAIGN_EXECUTION_MODE: 'w601-test' })).toBe(
       'disabled',
     );
+    expect(loadExecutionMode({ NODE_ENV: 'production' })).toBe('disabled');
   });
 
   it('permits a synthetic reserve only for an explicitly isolated fake mode', () => {
@@ -196,11 +197,19 @@ describe('stored-config runtime integration', () => {
     expect(await voiceProvider.useFactory?.(true, runtime)).toBe(adapter);
   });
 
-  it('keeps production execution hard-disabled even when runtime is ready', () => {
+  it('allows explicit local mode in production only when configured, default remains disabled', () => {
     expect(
       loadExecutionMode({
         NODE_ENV: 'production',
         CAMPAIGN_EXECUTION_MODE: 'local',
+        VOICE_RUNTIME_CONFIG_ENABLED: 'true',
+        VOICE_PROVIDER_ENVIRONMENT: 'PRODUCTION',
+        VOICE_PRODUCTION_ACTIVATION_AUTHORIZED: 'true',
+      }),
+    ).toBe('local');
+    expect(
+      loadExecutionMode({
+        NODE_ENV: 'production',
         VOICE_RUNTIME_CONFIG_ENABLED: 'true',
         VOICE_PROVIDER_ENVIRONMENT: 'PRODUCTION',
         VOICE_PRODUCTION_ACTIVATION_AUTHORIZED: 'true',
