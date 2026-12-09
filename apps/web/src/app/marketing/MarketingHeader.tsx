@@ -1,16 +1,15 @@
 'use client';
 
 /**
- * Public marketing header (TV-WEB-001).
+ * Public marketing header (TV-WEB-001 / FE-002).
  *
  * A client component only because the mobile menu needs local open/closed
  * state. Everything else is presentational.
  *
- * Interaction honesty: there is no public sign-up and no demo-booking flow, so
- * "Book a Demo" is a disabled placeholder rather than a link to a route that
- * does not exist. "Sign In" points at the real `/sign-in` route. Product and
- * Solutions scroll to sections on this page; Pricing and Resources are disabled
- * placeholders with a visible "Soon" badge.
+ * "Get Started" links to the public registration page. "Book a Demo" is a
+ * disabled placeholder. "Sign In" points at the real `/sign-in` route.
+ * Product and Solutions scroll to sections on this page; Pricing and Resources
+ * are disabled placeholders with a visible "Soon" badge.
  */
 
 import { useState } from 'react';
@@ -62,6 +61,9 @@ export function MarketingHeader(): React.JSX.Element {
               </button>
             ),
           )}
+          <a className="mk-nav-link mk-nav-get-started" href="/sign-up">
+            Get Started
+          </a>
           <a className="mk-nav-link mk-nav-sign-in" href="/sign-in">
             Sign In
           </a>
@@ -130,6 +132,9 @@ export function MarketingHeader(): React.JSX.Element {
               </button>
             ),
           )}
+          <a className="mk-mobile-link" href="/sign-up" onClick={() => setMenuOpen(false)}>
+            Get Started
+          </a>
           <a className="mk-mobile-link" href="/sign-in" onClick={() => setMenuOpen(false)}>
             Sign In
           </a>

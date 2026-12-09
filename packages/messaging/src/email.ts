@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Templates the application sends. */
-export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation'] as const;
+export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation', 'email-verification'] as const;
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number];
 
 /** A message to deliver. */
@@ -265,6 +265,28 @@ export function invitationMessage(options: {
       options.acceptUrl,
       '',
       'If you were not expecting this invitation, ignore this message. You will not be added to the organization.',
+      'The link can be used only once.',
+    ].join('\n'),
+  };
+}
+
+/** Builds the email-verification message for public registration (FE-002). */
+export function emailVerificationMessage(options: {
+  readonly to: string;
+  readonly verificationUrl: string;
+  readonly expiresInHours: number;
+}): EmailMessage {
+  return {
+    template: 'email-verification',
+    to: options.to,
+    subject: 'Verify your email address for Truevine Voice',
+    body: [
+      'Welcome to Truevine Voice! Please verify your email address to activate your account.',
+      '',
+      `Open this link within ${options.expiresInHours} hours to verify your email:`,
+      options.verificationUrl,
+      '',
+      'If you did not create this account, you can ignore this message. Nothing has changed.',
       'The link can be used only once.',
     ].join('\n'),
   };

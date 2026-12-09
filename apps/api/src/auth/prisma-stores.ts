@@ -270,6 +270,37 @@ export class PrismaAuthStore implements AuthStore {
     });
   }
 
+  async createEmailVerificationToken(token: NewEmailVerificationToken): Promise<void> {
+    await this.prisma.emailVerificationToken.create({
+      data: {
+        id: token.id,
+        userId: token.userId,
+        tokenHash: token.tokenHash,
+        expiresAt: token.expiresAt,
+      },
+    });
+  }
+
+  async findEmailVerificationTokenByHash(tokenHash: string) {
+    return (await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash } })) ?? undefined;
+  }
+
+  async markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean> {
+    const result = await this.prisma.emailVerificationToken.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+
+    return result.count === 1;
+  }
+
+  async revokeAllEmailVerificationTokens(userId: string): Promise<void> {
+    await this.prisma.emailVerificationToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { expiresAt: new Date(0) },
+    });
+  }
+
   async setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void> {
     await this.prisma.user.update({
       where: { id: userId },
@@ -317,6 +348,7 @@ export class PrismaAuthStore implements AuthStore {
     id: string;
     email: string;
     status: string;
+    emailVerified: boolean;
     passwordHash: string;
     failedLoginCount: number;
     lockedUntil: Date | null;
@@ -326,6 +358,7 @@ export class PrismaAuthStore implements AuthStore {
       id: user.id,
       email: user.email,
       status: user.status as UserRecord['status'],
+      emailVerified: user.emailVerified,
       passwordHash: user.passwordHash,
       failedLoginCount: user.failedLoginCount,
       lockedUntil: user.lockedUntil,

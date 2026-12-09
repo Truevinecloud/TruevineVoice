@@ -6,10 +6,9 @@ import { MarketingHeader } from './marketing/MarketingHeader';
 /**
  * Public marketing homepage (TV-WEB-001).
  *
- * The live public surface for voice.truevinecloud.online. Marketing copy only:
- * there is still no public sign-up and no demo-booking flow, so those calls to
- * action are disabled placeholders rather than links to routes that do not
- * exist. Sign In points at the real `/sign-in` route.
+ * The live public surface for voice.truevinecloud.online. Marketing copy with
+ * functional Get Started button linking to public registration (FE-002).
+ * Demo booking is still a disabled placeholder.
  *
  * Capability wording (networks, local-language voice, AI) describes product
  * plans. The footer says so plainly so nothing on this page reads as a claim
@@ -91,14 +90,9 @@ export default function HomePage(): React.JSX.Element {
             </p>
 
             <div className="mk-cta-row">
-              <button
-                type="button"
-                className="mk-btn mk-btn-gold"
-                disabled
-                title="Self-serve sign-up is coming soon"
-              >
-                Start Free Trial
-              </button>
+              <a className="mk-btn mk-btn-gold" href="/sign-up">
+                Get Started
+              </a>
               <button
                 type="button"
                 className="mk-btn mk-btn-outline"
@@ -109,7 +103,7 @@ export default function HomePage(): React.JSX.Element {
               </button>
             </div>
             <p className="mk-cta-note">
-              Self-serve sign-up and demo booking are opening soon. Existing customers can{' '}
+              Demo booking is opening soon. Existing customers can{' '}
               <a href="/sign-in">sign in</a>.
             </p>
 

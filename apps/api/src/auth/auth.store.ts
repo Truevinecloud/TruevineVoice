@@ -18,6 +18,7 @@ export interface UserRecord {
   readonly id: string;
   readonly email: string;
   readonly status: 'ACTIVE' | 'SUSPENDED';
+  readonly emailVerified: boolean;
   readonly passwordHash: string;
   readonly failedLoginCount: number;
   readonly lockedUntil: Date | null;
@@ -83,6 +84,14 @@ export interface NewSession {
 
 /** What to create a password-reset token with. */
 export interface NewPasswordResetToken {
+  readonly id: string;
+  readonly userId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: Date;
+}
+
+/** What to create an email verification token with. */
+export interface NewEmailVerificationToken {
   readonly id: string;
   readonly userId: string;
   readonly tokenHash: string;
@@ -188,6 +197,21 @@ export interface AuthStore {
   markPasswordResetTokenUsed(id: string, now: Date): Promise<boolean>;
   /** Invalidates every outstanding reset token for a user. */
   revokeAllPasswordResetTokens(userId: string): Promise<void>;
+
+  createEmailVerificationToken(token: NewEmailVerificationToken): Promise<void>;
+  findEmailVerificationTokenByHash(tokenHash: string): Promise<
+    | {
+        readonly id: string;
+        readonly userId: string;
+        readonly expiresAt: Date;
+        readonly usedAt: Date | null;
+      }
+    | undefined
+  >;
+  /** Marks a verification token used. Returns false when it was already used. */
+  markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean>;
+  /** Invalidates every outstanding verification token for a user. */
+  revokeAllEmailVerificationTokens(userId: string): Promise<void>;
 
   setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void>;
 

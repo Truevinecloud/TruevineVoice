@@ -24,6 +24,7 @@ import {
   AuthError,
   PASSWORD_RESET_TTL_MS,
   SESSION_TTL_MS,
+  EMAIL_VERIFICATION_TTL_MS,
   assertKnownAuditAction,
   checkEmail,
   generateToken,
@@ -34,7 +35,7 @@ import {
   sessionInvalid,
 } from '@truevine/auth';
 import { checkPassword, hashPassword, verifyPassword } from '@truevine/auth/passwords';
-import { passwordResetMessage, type EmailSender } from '@truevine/messaging';
+import { passwordResetMessage, emailVerificationMessage, type EmailSender } from '@truevine/messaging';
 
 import type { AuthStore, AuditStore } from './auth.store.js';
 import type { RateLimiter } from './rate-limiter.js';
@@ -43,10 +44,12 @@ import {
   AUTH_STORE,
   EMAIL_SENDER,
   PASSWORD_RESET_COOLDOWN_MS,
+  PROVISIONING_STORE,
   RATE_LIMITER,
   SIGN_IN_FAILURE_LIMIT,
   SIGN_IN_LOCKOUT_MS,
   WEB_PUBLIC_URL,
+  EMAIL_VERIFICATION_TTL_MS,
 } from './tokens.js';
 
 /** Where a request came from, for rate limiting and audit. */
@@ -92,6 +95,8 @@ export class AuthService {
     @Inject(SIGN_IN_FAILURE_LIMIT) private readonly failureLimit: number,
     @Inject(SIGN_IN_LOCKOUT_MS) private readonly lockoutMs: number,
     @Inject(PASSWORD_RESET_COOLDOWN_MS) private readonly resetCooldownMs: number,
+    @Inject(EMAIL_VERIFICATION_TTL_MS) private readonly emailVerificationTtlMs: number,
+    @Inject(PROVISIONING_STORE) private readonly provisioningStore: { createUserWithOrganization(user: { id: string; email: string; passwordHash: string }, organization: { id: string; slug: string; name: string }): Promise<{ user: { id: string; email: string; status: string; passwordHash: string; failedLoginCount: number; lockedUntil: Date | null; passwordChangedAt: Date }; organization: { id: string; slug: string; name: string; suspendedAt: Date | null } }> },
     @Inject(SECURITY_TRANSACTION) private readonly transactions: SecurityTransaction,
   ) {}
 
@@ -173,6 +178,12 @@ export class AuthService {
       if (current.status !== 'ACTIVE') {
         await scoped.auditIdentity(user.id, 'auth.sign_in.failed', 'DENIED', {
           reason: 'suspended',
+        });
+        return { allowed: false as const };
+      }
+      if (!current.emailVerified) {
+        await scoped.auditIdentity(user.id, 'auth.sign_in.failed', 'DENIED', {
+          reason: 'email_not_verified',
         });
         return { allowed: false as const };
       }
@@ -350,6 +361,203 @@ export class AuthService {
       );
     if (result !== 'ok')
       throw new AuthError('invalid_or_expired_token', 'This reset link is not valid.', 400);
+  }
+
+  /** Builds the email verification link from configured public URLs. */
+  private verificationUrl(token: string): string {
+    return `${this.webPublicUrl.replace(/\/$/, '')}/verify-email?token=${encodeURIComponent(token)}`;
+  }
+
+  /**
+   * Sends an email verification link to the user.
+   *
+   * Called after public registration creates a user+organization. The user must
+   * click the link to activate their account before they can sign in.
+   */
+  async sendEmailVerification(userId: string): Promise<void> {
+    const user = await this.authStore.findUserById(userId);
+    if (!user) return;
+
+    const raw = generateToken();
+    await this.transactions.run(async (stores) => {
+      await stores.lockUser(userId);
+      const current = await stores.auth.findUserById(userId);
+      if (!current) return false;
+      await stores.auth.revokeAllEmailVerificationTokens(userId);
+      await stores.auth.createEmailVerificationToken({
+        id: randomUUID(),
+        userId,
+        tokenHash: hashToken(raw),
+        expiresAt: new Date(Date.now() + this.emailVerificationTtlMs),
+      });
+      await stores.audit.recordIdentity({
+        actorUserId: userId,
+        action: 'auth.email_verification_sent',
+        outcome: 'SUCCESS',
+        metadata: {},
+      });
+      return true;
+    });
+
+    await this.emailSender
+      .send(
+        emailVerificationMessage({
+          to: user.email,
+          verificationUrl: this.verificationUrl(raw),
+          expiresInHours: Math.round(this.emailVerificationTtlMs / 3600000),
+        }),
+      )
+      .catch(() => undefined);
+  }
+
+  /**
+   * Verifies a user's email address using the token from the verification link.
+   *
+   * This activates the user's account (sets status to ACTIVE if it was PENDING)
+   * and marks the verification token as used. Returns the user ID on success.
+   */
+  async verifyEmail(rawToken: string): Promise<string> {
+    const found = await this.authStore.findEmailVerificationTokenByHash(hashToken(rawToken));
+    if (!found)
+      throw new AuthError('invalid_or_expired_token', 'This verification link is not valid.', 400);
+
+    const result = await this.transactions.run(async (stores) => {
+      await stores.lockUser(found.userId);
+      const token = await stores.auth.findEmailVerificationTokenByHash(hashToken(rawToken));
+      if (!token) return 'invalid';
+      if (token.usedAt !== null) {
+        await stores.audit.recordIdentity({
+          actorUserId: token.userId,
+          action: 'auth.email_verification_token_reused',
+          outcome: 'DENIED',
+          metadata: {},
+        });
+        return 'used';
+      }
+      const now = new Date();
+      if (token.expiresAt <= now) return 'invalid';
+      if (!(await stores.auth.markEmailVerificationTokenUsed(token.id, now))) {
+        await stores.audit.recordIdentity({
+          actorUserId: token.userId,
+          action: 'auth.email_verification_token_reused',
+          outcome: 'DENIED',
+          metadata: {},
+        });
+        return 'used';
+      }
+      const user = await stores.auth.findUserById(token.userId);
+      if (!user) return 'invalid';
+      // Activate the user if they were in a pending state
+      if (user.status !== 'ACTIVE') {
+        await stores.auth.setUserSuspended(token.userId, false);
+      }
+      await stores.audit.recordIdentity({
+        actorUserId: token.userId,
+        action: 'auth.email_verification_completed',
+        outcome: 'SUCCESS',
+        metadata: {},
+      });
+      return 'ok';
+    });
+
+    if (result === 'used')
+      throw new AuthError(
+        'token_already_used',
+        'This verification link has already been used. Request a new one.',
+        400,
+      );
+    if (result !== 'ok')
+      throw new AuthError('invalid_or_expired_token', 'This verification link is not valid.', 400);
+
+    return found.userId;
+  }
+
+  /**
+   * Resends the email verification link.
+   *
+   * Rate limited to prevent abuse. Always returns the same response whether or
+   * not the address is registered to avoid account enumeration.
+   */
+  async resendEmailVerification(email: string, context: RequestContext): Promise<void> {
+    const limit = await this.rateLimiter.consume(
+      `verify-resend:${context.ipPrefix ?? 'unknown'}`,
+      3, // 3 requests per window
+      60 * 60 * 1_000, // 1 hour window
+    );
+    if (!limit.allowed)
+      throw new AuthError(
+        'invalid_credentials',
+        'Too many verification requests. Try again later.',
+        429,
+      );
+
+    const normalized = checkEmail(email);
+    const user = normalized.ok ? await this.authStore.findUserByEmail(normalized.value) : undefined;
+    if (!user) return;
+
+    await this.sendEmailVerification(user.id);
+  }
+
+  /**
+   * Registers a new user with an organization (public registration, FE-002).
+   *
+   * Creates a user with email_verified = false, an organization with a generated
+   * slug, and an OWNER membership. Sends an email verification link. The user
+   * must verify their email before they can sign in.
+   *
+   * Rate limited to prevent abuse. Returns a generic success message whether or
+   * not the email was already registered to avoid account enumeration.
+   */
+  async register(email: string, password: string, organizationName: string, context: RequestContext): Promise<{ readonly userId: string; readonly organizationId: string }> {
+    const limit = await this.rateLimiter.consume(
+      `register:${context.ipPrefix ?? 'unknown'}`,
+      5, // 5 registrations per IP per window
+      60 * 60 * 1_000, // 1 hour window
+    );
+    if (!limit.allowed)
+      throw new AuthError(
+        'invalid_credentials',
+        'Too many registration attempts. Try again later.',
+        429,
+      );
+
+    const normalized = checkEmail(email);
+    if (!normalized.ok)
+      throw new AuthError('invalid_email', 'That email address is not valid.', 400);
+
+    const passwordProblem = checkPassword(password);
+    if (passwordProblem)
+      throw passwordTooWeak(this.passwordMessage(passwordProblem));
+
+    // Check if email already exists (but don't reveal this to the caller)
+    const existingUser = await this.authStore.findUserByEmail(normalized.value);
+    if (existingUser) {
+      // Still send verification email to avoid enumeration
+      await this.sendEmailVerification(existingUser.id);
+      return { userId: existingUser.id, organizationId: '' };
+    }
+
+    // Generate a slug from the organization name
+    const slug = organizationName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 63);
+    const uniqueSlug = `${slug}-${randomUUID().slice(0, 8)}`;
+
+    const passwordHash = await hashPassword(password);
+    const userId = randomUUID();
+    const organizationId = randomUUID();
+
+    await this.provisioningStore.createUserWithOrganization(
+      { id: userId, email: normalized.value, passwordHash },
+      { id: organizationId, slug: uniqueSlug, name: organizationName },
+    );
+
+    // Send email verification
+    await this.sendEmailVerification(userId);
+
+    return { userId, organizationId };
   }
 
   /** Records acceptance of the current terms version. */

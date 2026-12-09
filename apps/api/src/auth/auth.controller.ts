@@ -1,12 +1,9 @@
 /**
- * Unauthenticated endpoints: sign in, sign out, password reset, terms.
+ * Unauthenticated endpoints: sign in, sign out, password reset, terms, registration.
  *
- * These are the only routes that do not require a session, which is why each one
- * carries an explicit note about what it does *not* leak. Together they are the
- * entire account-recovery surface, and it is small on purpose: there is no
- * public registration and no way to create an account from outside. The first
- * Organization Owner is provisioned by an operator script, because a public
- * sign-up endpoint would let anybody become the owner of a new tenant.
+ * These are the only routes that do not require a session. Public registration
+ * creates a user with an organization and sends an email verification link.
+ * The user must verify their email before they can sign in.
  *
  * Controllers here own HTTP only: routing, status codes, cookies and
  * serialisation. Every decision lives in `AuthService`.
@@ -63,6 +60,12 @@ interface PasswordResetBody {
 interface PasswordResetCompleteBody {
   readonly token?: unknown;
   readonly newPassword?: unknown;
+}
+
+interface RegisterBody {
+  readonly email?: unknown;
+  readonly password?: unknown;
+  readonly organizationName?: unknown;
 }
 
 /** Runs the same cheap checks the service needs, without leaking which failed. */
@@ -174,6 +177,68 @@ export class AuthController {
     response.clearCookie(SESSION_COOKIE, clearedCookieOptions(sessionCookieOptions(this.config.environment)));
 
     return { ok: true };
+  }
+
+  /**
+   * `POST /auth/register`
+   *
+   * Public registration endpoint (FE-002). Creates a user, an organization with
+   * OWNER membership, and sends an email verification link. The user must verify
+   * their email before they can sign in.
+   *
+   * Always returns 201 with a generic message to avoid account enumeration.
+   * The response does not reveal whether the email was already registered.
+   */
+  @Post('register')
+  @HttpCode(HttpStatus.CREATED)
+  @UseGuards(CsrfGuard)
+  async register(
+    @Body() body: RegisterBody,
+    @Req() request: Request,
+  ): Promise<{ readonly message: string }> {
+    await this.authService.register(
+      readString(body as Record<string, unknown>, 'email'),
+      readString(body as Record<string, unknown>, 'password'),
+      readString(body as Record<string, unknown>, 'organizationName'),
+      { ipPrefix: ipPrefixOf(request.ip), userAgentHash: hashUserAgent(request.headers['user-agent']) },
+    );
+
+    return { message: 'If the email is valid, a verification link has been sent. Please check your inbox.' };
+  }
+
+  /**
+   * `POST /auth/verify-email`
+   *
+   * Verifies a user's email address using the token from the verification link.
+   * This activates the user's account so they can sign in.
+   */
+  @Post('verify-email')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CsrfGuard)
+  async verifyEmail(
+    @Body() body: { readonly token?: unknown },
+  ): Promise<{ readonly ok: true }> {
+    await this.authService.verifyEmail(readString(body as Record<string, unknown>, 'token'));
+    return { ok: true };
+  }
+
+  /**
+   * `POST /auth/resend-verification`
+   *
+   * Resends the email verification link. Rate limited.
+   */
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @UseGuards(CsrfGuard)
+  async resendVerification(
+    @Body() body: { readonly email?: unknown },
+    @Req() request: Request,
+  ): Promise<{ readonly accepted: true }> {
+    await this.authService.resendEmailVerification(
+      readString(body as Record<string, unknown>, 'email'),
+      { ipPrefix: ipPrefixOf(request.ip), userAgentHash: null },
+    );
+    return { accepted: true };
   }
 
   /**

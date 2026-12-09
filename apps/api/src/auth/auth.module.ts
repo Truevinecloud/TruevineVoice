@@ -48,6 +48,7 @@ import {
   SIGN_IN_LOCKOUT_MS,
   TERMS_VERSION,
   WEB_PUBLIC_URL,
+  EMAIL_VERIFICATION_TTL_MS,
 } from './tokens.js';
 
 /**
@@ -60,6 +61,7 @@ import {
 const DEFAULT_SIGN_IN_FAILURE_LIMIT = 5;
 const DEFAULT_SIGN_IN_LOCKOUT_MS = 15 * 60 * 1_000;
 const DEFAULT_PASSWORD_RESET_COOLDOWN_MS = 60 * 1_000;
+const DEFAULT_EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1_000; // 24 hours
 
 /**
  * The terms version a user must have accepted.
@@ -126,6 +128,7 @@ function emailSender(): EmailSender {
     { provide: SIGN_IN_FAILURE_LIMIT, useValue: DEFAULT_SIGN_IN_FAILURE_LIMIT },
     { provide: SIGN_IN_LOCKOUT_MS, useValue: DEFAULT_SIGN_IN_LOCKOUT_MS },
     { provide: PASSWORD_RESET_COOLDOWN_MS, useValue: DEFAULT_PASSWORD_RESET_COOLDOWN_MS },
+    { provide: EMAIL_VERIFICATION_TTL_MS, useValue: DEFAULT_EMAIL_VERIFICATION_TTL_MS },
     { provide: TERMS_VERSION, useValue: CURRENT_TERMS_VERSION },
 
     AuthService,
@@ -160,6 +163,7 @@ function emailSender(): EmailSender {
     // re-declaring its own copies.
     EMAIL_SENDER,
     WEB_PUBLIC_URL,
+    EMAIL_VERIFICATION_TTL_MS,
     // Same reasoning as above: `SupportRateLimitGuard` (RBAC-009) reuses the
     // one fixed-window limiter rather than instantiating a second Redis-backed
     // counter with its own configuration.
