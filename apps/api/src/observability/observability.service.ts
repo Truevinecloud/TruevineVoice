@@ -34,7 +34,6 @@ import {
   PaymentMetricsCollector,
   PaymentMonitor,
   ProviderFailureCounter,
-  QueueMetricCollector,
   StructuredLogNotifierWithDelivery,
   createAlertRulesFromEnv,
   createAlertTrackerStore,
@@ -43,12 +42,9 @@ import {
   createNotificationServiceFromEnv,
   paymentMonitor,
   type MetricCollector,
+  type MetricSamplePoint,
 } from '@truevine/shared';
-import {
-  CAMPAIGN_EXECUTION_QUEUE,
-  collectQueueDepth,
-  type ReadOnlyQueue,
-} from '@truevine/queue';
+import { collectQueueDepth, type ReadOnlyQueue } from '@truevine/queue';
 
 import { APP_CONFIG } from '../config/app-config.module.js';
 import type { ApiConfig } from '../config/api.config.js';
@@ -86,16 +82,52 @@ export class ObservabilityService
     const collectors: MetricCollector[] = [
       new HostResourceCollector(),
       // Queue depth from the API's own BullMQ client (read-only reads via
-      // collectQueueDepth). An empty-but-readable queue yields real zeroes;
-      // a failed read yields unknown samples, never fabricated zeroes. The
-      // oldest-waiting age of an empty queue is genuinely 0 (no waiting job
-      // exists), so normalize that one case when the read itself succeeded.
-      new QueueMetricCollector(CAMPAIGN_EXECUTION_QUEUE, async () => {
-        const sample = await collectQueueDepth(this.campaignQueue as unknown as ReadOnlyQueue);
-        return sample.status === 'ok' && sample.waiting === 0 && sample.oldestWaitingAgeMs === undefined
-          ? { ...sample, oldestWaitingAgeMs: 0 }
-          : sample;
-      }),
+      // collectQueueDepth), emitting the same unqualified sample names the
+      // worker emits so every queue alert rule evaluates against real data.
+      // An empty-but-readable queue yields real zeroes; a failed read yields
+      // unknown samples, never fabricated zeroes. The oldest-waiting age of
+      // an empty queue is genuinely 0 (no waiting job exists), so normalize
+      // that one case when the read itself succeeded.
+      {
+        name: 'queue-metrics',
+        collect: async (): Promise<Record<string, MetricSamplePoint>> => {
+          try {
+            const sample = await collectQueueDepth(
+              this.campaignQueue as unknown as ReadOnlyQueue,
+            );
+            const status = sample.status as MetricSamplePoint['status'];
+            const oldestWaitingAgeMs =
+              sample.status === 'ok' &&
+              sample.waiting === 0 &&
+              sample.oldestWaitingAgeMs === undefined
+                ? 0
+                : sample.oldestWaitingAgeMs;
+            return {
+              'queue.waiting': { value: sample.waiting, status },
+              'queue.active': { value: sample.active, status },
+              'queue.delayed': { value: sample.delayed, status },
+              'queue.failed': { value: sample.failed, status },
+              'queue.oldestWaitingAgeMs': { value: oldestWaitingAgeMs, status },
+              'queue.stalled': { value: sample.stalled, status },
+              'queue.retried': { value: sample.retried, status },
+              'queue.totalRetryAttempts': {
+                value: sample.totalRetryAttempts,
+                status,
+              },
+            };
+          } catch {
+            const unknown = { value: undefined, status: 'unknown' as const };
+            return {
+              'queue.waiting': unknown,
+              'queue.failed': unknown,
+              'queue.oldestWaitingAgeMs': unknown,
+              'queue.stalled': unknown,
+              'queue.retried': unknown,
+              'queue.totalRetryAttempts': unknown,
+            };
+          }
+        },
+      },
     ];
 
     this.providerFailures = new ProviderFailureCounter();
