@@ -1,4 +1,4 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { hashToken } from '@truevine/auth';
@@ -37,7 +37,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
   const tokens = new Map<string, string>();
   const sessionIds = new Map<string, string>();
 
-  type CustomerRole = 'OWNER' | 'ADMIN' | 'CAMPAIGN_MANAGER' | 'BILLING' | 'VIEWER' | 'CUSTOM';
+  type CustomerRole = 'OWNER' | 'ADMIN' | 'CAMPAIGN_MANAGER' | 'BILLING' | 'VIEWER';
   type PlatformRole =
     | 'PLATFORM_OWNER'
     | 'OPERATIONS_ADMIN'
@@ -408,7 +408,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
     ];
 
     it('denies every customer role access to all platform admin endpoints', async () => {
-      for (const [role, userId] of Object.entries(customer) as [CustomerRole, string][]) {
+      for (const [role, userId] of Object.entries(customer) as [string, string][]) {
         for (const endpoint of platformAdminEndpoints) {
           const res = await http(userId, endpoint.method, endpoint.path, endpoint.body);
           expect([401, 403], `customer ${role} ${endpoint.method.toUpperCase()} ${endpoint.path}`).toContain(
@@ -574,7 +574,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
     };
 
     it('grants read access according to the customer role matrix', async () => {
-      for (const [role, userId] of Object.entries(customer) as [CustomerRole, string][]) {
+      for (const [role, userId] of Object.entries(customer) as [string, string][]) {
         const allowed = new Set(expectedReadAccess[role]);
         for (const path of orgReadPaths) {
           const res = await http(userId, 'get', path);
@@ -597,7 +597,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         { method: 'post', path: `/organizations/${orgB}/audio-assets/recordings`, body: { name: 'x' } },
       ];
       // orgA non-OWNER customer roles are not members of orgB
-      const orgANonOwner: [CustomerRole, string][] = [
+      const orgANonOwner: [string, string][] = [
         ['ADMIN', customer.ADMIN],
         ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
         ['BILLING', customer.BILLING],
@@ -717,7 +717,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
 
   describe('cross-tenant isolation - reads and mutations both directions', () => {
     // orgA non-OWNER actors are not members of orgB => must be denied orgB access.
-    const orgANonOwner: [CustomerRole, string][] = [
+    const orgANonOwner: [string, string][] = [
       ['ADMIN', customer.ADMIN],
       ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
       ['BILLING', customer.BILLING],
@@ -725,7 +725,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
       ['CUSTOM', customRoleUser],
     ];
     // orgBOnly actors are not members of orgA => must be denied orgA access.
-    const orgBOnlyActors: [CustomerRole, string][] = [
+    const orgBOnlyActors: [string, string][] = [
       ['OWNER', orgBOnly.OWNER],
       ['ADMIN', orgBOnly.ADMIN],
       ['CAMPAIGN_MANAGER', orgBOnly.CAMPAIGN_MANAGER],
@@ -858,7 +858,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         `/organizations/${orgB}/payment-intents/${paymentIntentB}`,
       ];
       // orgA non-OWNER customer roles are not members of orgB
-      const orgANonOwner: [CustomerRole, string][] = [
+      const orgANonOwner: [string, string][] = [
         ['ADMIN', customer.ADMIN],
         ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
         ['BILLING', customer.BILLING],
@@ -892,7 +892,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         `/organizations/${orgA}/analytics/summary`,
         `/organizations/${orgA}/analytics/calls`,
       ];
-      for (const [role, userId] of Object.entries(customer) as [CustomerRole, string][]) {
+      for (const [role, userId] of Object.entries(customer) as [string, string][]) {
         const canRead = role === 'OWNER' || role === 'ADMIN' || role === 'CAMPAIGN_MANAGER' || role === 'VIEWER';
         for (const path of exportPaths) {
           const res = await http(userId, 'get', path);
@@ -905,7 +905,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
       }
 
       // Cross-org export denied using non-member actors.
-      const orgAReaders: [CustomerRole, string][] = [
+      const orgAReaders: [string, string][] = [
         ['ADMIN', orgBOnly.ADMIN],
         ['CAMPAIGN_MANAGER', orgBOnly.CAMPAIGN_MANAGER],
         ['BILLING', orgBOnly.BILLING],
@@ -915,7 +915,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         const res = await http(userId, 'get', `/organizations/${orgA}/analytics/campaigns`);
         expect([401, 403], `${role} (orgB) cross-org analytics denied`).toContain(res.status);
       }
-      const orgBReaders: [CustomerRole, string][] = [
+      const orgBReaders: [string, string][] = [
         ['ADMIN', customer.ADMIN],
         ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
         ['BILLING', customer.BILLING],
@@ -937,7 +937,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         { method: 'delete' as Method, path: `/organizations/${orgB}/campaigns/${campaignB}`, body: undefined },
       ];
       // orgA non-OWNER actors are not members of orgB
-      const orgANonOwner: [CustomerRole, string][] = [
+      const orgANonOwner: [string, string][] = [
         ['ADMIN', customer.ADMIN],
         ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
         ['BILLING', customer.BILLING],
@@ -971,7 +971,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
         `/organizations/${orgB}/audio-assets/${assetB}`,
       ];
       // orgA non-OWNER actors are not members of orgB
-      const orgANonOwner: [CustomerRole, string][] = [
+      const orgANonOwner: [string, string][] = [
         ['ADMIN', customer.ADMIN],
         ['CAMPAIGN_MANAGER', customer.CAMPAIGN_MANAGER],
         ['BILLING', customer.BILLING],
@@ -996,7 +996,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
   describe('audit access and immutability', () => {
     it('denies customer roles from reading platform audit records', async () => {
       const auditPaths = ['/platform/audit/organizations', '/platform/technical/audit'];
-      for (const [role, userId] of Object.entries(customer) as [CustomerRole, string][]) {
+      for (const [role, userId] of Object.entries(customer) as [string, string][]) {
         for (const path of auditPaths) {
           const res = await http(userId, 'get', path);
           expect([401, 403], `${role} GET ${path} denied`).toContain(res.status);
