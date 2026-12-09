@@ -37,7 +37,7 @@ describe('W7-03 RBAC role matrix and tenant isolation', () => {
   const tokens = new Map<string, string>();
   const sessionIds = new Map<string, string>();
 
-  type CustomerRole = 'OWNER' | 'ADMIN' | 'CAMPAIGN_MANAGER' | 'BILLING' | 'VIEWER';
+  type CustomerRole = 'OWNER' | 'ADMIN' | 'CAMPAIGN_MANAGER' | 'BILLING' | 'VIEWER' | 'CUSTOM';
   type PlatformRole =
     | 'PLATFORM_OWNER'
     | 'OPERATIONS_ADMIN'
