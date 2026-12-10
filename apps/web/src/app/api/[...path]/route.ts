@@ -32,8 +32,8 @@ import { apiRequest } from '../../../lib/api-target';
 import {
   FORWARDED_REQUEST_HEADERS,
   isAllowed,
-} from './allowlist.js';
-import { buildUpstreamResponse } from './proxy-test-utils.js';
+} from './allowlist';
+import { buildUpstreamResponse } from './proxy-test-utils';
 
 async function proxy(request: NextRequest): Promise<NextResponse> {
   const path = request.nextUrl.pathname.replace(/^\/api/, '') || '/';
