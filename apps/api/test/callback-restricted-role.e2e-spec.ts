@@ -52,7 +52,6 @@ describe('callback processing with staged restricted DB role (billing disabled)'
   afterAll(async () => {
     await restricted?.$disconnect().catch(() => undefined);
     if (admin) {
-      await admin.$executeRawUnsafe(`REASSIGN OWNED BY "${RESTRICTED_ROLE}" TO CURRENT_USER`).catch(() => undefined);
       await admin.$executeRawUnsafe(`DROP OWNED BY "${RESTRICTED_ROLE}"`).catch(() => undefined);
       await admin.$executeRawUnsafe(`DROP ROLE IF EXISTS "${RESTRICTED_ROLE}"`).catch(() => undefined);
       await admin.$disconnect().catch(() => undefined);
