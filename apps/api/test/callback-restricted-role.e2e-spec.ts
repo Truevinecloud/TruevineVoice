@@ -69,8 +69,8 @@ describe('callback processing with staged restricted DB role (billing disabled)'
     expect(who?.current_user).toBe(RESTRICTED_ROLE);
 
     await admin.$executeRaw`
-      INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id, created_at)
-      VALUES ('africastalking', ${sessionId}, ${f.org}::uuid, ${f.attemptId}::uuid, ${now})`;
+      INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id)
+      VALUES ('africastalking', ${sessionId}, ${f.org}::uuid, ${f.attemptId}::uuid)`;
 
     // Billing disabled: no settlement dependency injected.
     const receipts = new CallbackReceipts(restricted as unknown as ConstructorParameters<typeof CallbackReceipts>[0]);
