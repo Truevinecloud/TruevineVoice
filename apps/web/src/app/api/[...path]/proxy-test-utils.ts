@@ -9,7 +9,7 @@ import { NextResponse } from 'next/server';
 
 import {
   FORWARDED_RESPONSE_HEADERS,
-} from './allowlist.js';
+} from './allowlist';
 
 /**
  * Translates an upstream API response into one this proxy can return.
