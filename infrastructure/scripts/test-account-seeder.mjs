@@ -92,7 +92,7 @@ export async function runTestAccountSeeder(config, dependencies = {}) {
         }
         if (!user) {
           const userId = randomUUID();
-          await tx.user.create({ data: { id: userId, email: account.email, passwordHash: await hashPassword(config.passwords[account.email]) } });
+          await tx.user.create({ data: { id: userId, email: account.email, passwordHash: await hashPassword(config.passwords[account.email]), emailVerified: true } });
           if (account.scope === 'organization') {
             await tx.membership.create({ data: { userId, organizationId: organization.id, role: account.role } });
           } else {

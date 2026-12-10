@@ -298,7 +298,7 @@ export async function bootstrapPlatformOwner(options, dependencies = {}) {
         // Recheck approval expiration after hashing and acquiring the transaction.
         if (Date.parse(approval.expiresAt) <= (dependencies.now ?? (() => new Date()))().getTime())
           refuse('bootstrap_approval_expired');
-        await tx.user.create({ data: { id: userId, email: target.email, passwordHash } });
+        await tx.user.create({ data: { id: userId, email: target.email, passwordHash, emailVerified: true } });
         // No existing database principal can be the first owner's grantor.
         await tx.platformRoleAssignment.create({ data: { userId, role: 'PLATFORM_OWNER' } });
         await tx.passwordResetToken.create({

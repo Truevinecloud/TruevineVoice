@@ -43,6 +43,12 @@ export interface ApiConfig {
    * than falling back to a hard-coded key.
    */
   readonly paymentCredentialEncryptionKey?: string | null;
+  /**
+   * Whether public self-registration is switched on. Defaults to false:
+   * registration stays closed until approved legal documents are published
+   * and production email delivery is verified. Existing sign-in is unaffected.
+   */
+  readonly publicRegistrationEnabled: boolean;
 }
 
 export const API_SERVICE_NAME = 'truevine-voice-api';
@@ -179,5 +185,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     audioTtsRegion: audioTtsRegion || null,
     localSyntheticCallback: null,
     paymentCredentialEncryptionKey: readPaymentCredentialEncryptionKey(environment, env),
+    publicRegistrationEnabled:
+      optionalEnv('PUBLIC_REGISTRATION_ENABLED', '', env).trim().toLowerCase() === 'true',
   });
 }

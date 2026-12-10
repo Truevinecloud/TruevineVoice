@@ -67,7 +67,7 @@ export async function provisionRoleKit(options, dependencies = {}) {
           kit: SLUG, email: account.email, role: account.role, expiresAt: expiresAt.toISOString(),
           activationUrl: `${target.origin}/set-password?token=${encodeURIComponent(raw)}`,
         });
-        await tx.user.create({ data: { id: userId, email: account.email,
+        await tx.user.create({ data: { id: userId, email: account.email, emailVerified: true,
           passwordHash: await (dependencies.hashPassword ?? hashPassword)(randomBytes(32).toString('base64url')) } });
         if (account.scope === 'organization') {
           await tx.membership.create({ data: { organizationId: org.id, userId, role: account.role } });

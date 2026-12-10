@@ -11,7 +11,7 @@ import Audio from './audio/page';
 import Campaigns from './campaigns/page';
 import Reports from './reports/page';
 import Billing from './billing/page';
-import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth/client';
 const mocks = vi.hoisted(() => ({ session: vi.fn(), read: vi.fn() }));
 vi.mock('../../lib/session', async (original) => ({
   ...(await original<typeof import('../../lib/session')>()),

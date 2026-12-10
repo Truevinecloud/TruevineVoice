@@ -109,11 +109,14 @@ export interface NewInvitation {
   readonly expiresAt: Date;
 }
 
-/** Input for creating a user. */
+/** Input for creating a user. `emailVerified` is explicit: public registration
+ * passes false until the verification link is redeemed, while operator
+ * provisioning and invitation activation pass true. */
 export interface NewUser {
   readonly id: string;
   readonly email: string;
   readonly passwordHash: string;
+  readonly emailVerified: boolean;
 }
 
 /** Outcome of atomically activating an invitation for a new identity. */
@@ -212,6 +215,8 @@ export interface AuthStore {
   markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean>;
   /** Invalidates every outstanding verification token for a user. */
   revokeAllEmailVerificationTokens(userId: string): Promise<void>;
+  /** Marks the user's email address verified. Called when a verification token is redeemed. */
+  markEmailVerified(userId: string): Promise<void>;
 
   setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void>;
 

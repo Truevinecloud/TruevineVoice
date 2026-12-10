@@ -161,7 +161,7 @@ export async function provisionOperationsAdmin(options, dependencies = {}) {
         );
       }
       await tx.user.create({
-        data: { id, email: email.value, passwordHash },
+        data: { id, email: email.value, passwordHash, emailVerified: true },
       });
       await tx.platformRoleAssignment.create({
         data: { userId: id, role: 'OPERATIONS_ADMIN', grantedByUserId: options.actorUserId },

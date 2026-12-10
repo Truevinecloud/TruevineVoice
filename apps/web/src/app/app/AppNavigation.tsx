@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
-import type { OrganizationPermission } from '@truevine/auth';
+import type { OrganizationPermission } from '@truevine/auth/client';
 import type { MembershipSummary } from '../../lib/session';
 import { SignOutButton } from './SignOutButton';
 import { selectMembership } from '../../lib/organization-context';

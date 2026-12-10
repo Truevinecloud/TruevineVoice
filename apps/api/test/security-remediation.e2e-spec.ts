@@ -121,7 +121,7 @@ async function tenant(accepted = true) {
       data: { id: organizationId, slug: 'security-' + organizationId, name: 'Security fixture' },
     });
     for (const [index, id] of ids.entries()) {
-      await tx.user.create({ data: { id, email: `${id}@example.invalid`, passwordHash: hash } });
+      await tx.user.create({ data: { id, email: `${id}@example.invalid`, passwordHash: hash, emailVerified: true } });
       await tx.membership.create({
         data: { organizationId, userId: id, role: index === 0 ? 'OWNER' : 'VIEWER' },
       });

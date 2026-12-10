@@ -13,6 +13,8 @@ import { NullEmailSender } from '@truevine/messaging';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service.js';
+import { AuthController } from '../src/auth/auth.controller.js';
+import type { ApiConfig } from '../src/config/api.config.js';
 import { OrganizationsService } from '../src/organizations/organizations.service.js';
 import type { RateLimiter } from '../src/auth/rate-limiter.js';
 import type { ProvisioningStore } from '../src/auth/auth.store.js';
@@ -591,6 +593,36 @@ describe('AuthService registration', () => {
     expect(sentEmails[0]!.to).toBe('newuser@example.invalid');
   });
 
+  it('denies sign-in until the verification link is redeemed, then allows it', async () => {
+    const result = await service.register(
+      'pending@example.invalid',
+      GOOD_PASSWORD,
+      'Pending Org',
+      CONTEXT,
+    );
+
+    await expect(
+      service.signIn('pending@example.invalid', GOOD_PASSWORD, CONTEXT),
+    ).rejects.toMatchObject({ code: 'invalid_credentials', status: 401 });
+    expect(auth.sessions).toHaveLength(0);
+
+    const message = sentEmails.find((m) => m.to === 'pending@example.invalid');
+    expect(message).toBeDefined();
+    const tokenMatch = /[?&]token=([^&\s]+)/.exec(
+      (message as unknown as { body: string }).body,
+    );
+    expect(tokenMatch).not.toBeNull();
+    const rawToken = decodeURIComponent(tokenMatch![1]!);
+
+    await service.verifyEmail(rawToken);
+
+    const user = auth.users.find((u) => u.id === result.userId);
+    expect(user!.emailVerified).toBe(true);
+
+    const signedIn = await service.signIn('pending@example.invalid', GOOD_PASSWORD, CONTEXT);
+    expect(signedIn.sessionToken).toBeTruthy();
+  });
+
   it('returns generic success for duplicate email to avoid enumeration', async () => {
     // First registration
     const first = await service.register('existing@example.invalid', GOOD_PASSWORD, 'Org One', CONTEXT);
@@ -798,8 +830,9 @@ describe('AuthService email verification', () => {
       usedAt: null,
     });
 
-    // First verification should succeed
+    // First verification should succeed and mark the address verified
     await service.verifyEmail(rawToken);
+    expect(auth.users.find((u) => u.id === userId)!.emailVerified).toBe(true);
 
     // Second verification with same token should fail with token_already_used
     await expect(service.verifyEmail(rawToken)).rejects.toMatchObject({
@@ -1624,5 +1657,46 @@ describe('OrganizationsService ownership transfer', () => {
     });
 
     expect(organizations.memberships.find((m) => m.userId === 'user-1')?.role).toBe('OWNER');
+  });
+});
+
+describe('AuthController public registration gate', () => {
+  const request = { ip: '203.0.113.10', headers: {} } as unknown as Parameters<
+    AuthController['register']
+  >[1];
+
+  function controllerWith(publicRegistrationEnabled: boolean) {
+    const { service } = buildAuthService();
+    const config: ApiConfig = {
+      host: '127.0.0.1',
+      port: 3001,
+      environment: 'test',
+      version: '0.1.0',
+      databaseUrl: 'postgresql://localhost/db',
+      redisUrl: 'redis://localhost:6379',
+      healthTimeoutMs: 2_000,
+      serviceName: 'truevine-voice-api',
+      publicRegistrationEnabled,
+    };
+    return new AuthController(service, TERMS, config);
+  }
+
+  it('refuses registration with 503 while public registration is disabled', async () => {
+    const controller = controllerWith(false);
+    await expect(
+      controller.register(
+        { email: 'new@example.invalid', password: GOOD_PASSWORD, organizationName: 'Org' },
+        request,
+      ),
+    ).rejects.toMatchObject({ code: 'registration_unavailable', status: 503 });
+  });
+
+  it('delegates to the service while public registration is enabled', async () => {
+    const controller = controllerWith(true);
+    const result = await controller.register(
+      { email: 'open@example.invalid', password: GOOD_PASSWORD, organizationName: 'Org' },
+      request,
+    );
+    expect(result.message).toMatch(/verification link/);
   });
 });

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole } from '@truevine/auth/client';
 import TeamPage from './page';
 import InvitePage from './invite/page';
 

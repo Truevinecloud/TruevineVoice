@@ -71,7 +71,7 @@ beforeAll(async () => {
   const preservedPasswordHash = await hashPassword(randomBytes(24).toString('base64url'));
   await database.$transaction(async tx => {
     await tx.organization.create({ data: { id: adminOrganizationId, name: 'Preserved synthetic owner fixture', slug: 'truevoice-testing-isolation' } });
-    await tx.user.create({ data: { id: adminUserId, email: 'admin@truevoice.com', passwordHash: preservedPasswordHash } });
+    await tx.user.create({ data: { id: adminUserId, email: 'admin@truevoice.com', passwordHash: preservedPasswordHash, emailVerified: true } });
     await tx.membership.create({ data: { organizationId: adminOrganizationId, userId: adminUserId, role: 'OWNER' } });
   });
   if (process.env['ROLLOUT_E2E_HTTPS'] === '1') {

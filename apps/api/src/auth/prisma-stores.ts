@@ -304,6 +304,13 @@ export class PrismaAuthStore implements AuthStore {
     });
   }
 
+  async markEmailVerified(userId: string): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { emailVerified: true },
+    });
+  }
+
   async setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void> {
     await this.prisma.user.update({
       where: { id: userId },
@@ -779,7 +786,7 @@ export class PrismaProvisioningStore {
   ): Promise<{ readonly user: UserRecord; readonly organization: OrganizationRecord }> {
     return this.prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
-        data: { id: user.id, email: user.email, passwordHash: user.passwordHash, emailVerified: true },
+        data: { id: user.id, email: user.email, passwordHash: user.passwordHash, emailVerified: user.emailVerified },
       });
 
       const createdOrganization = await tx.organization.create({

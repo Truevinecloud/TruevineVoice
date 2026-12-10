@@ -58,6 +58,7 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   databaseUrl: 'postgresql://stub/stub',
   redisUrl: 'redis://stub:6379',
   healthTimeoutMs: 50,
+  publicRegistrationEnabled: false,
   serviceName: 'truevine-voice-api',
 });
 
@@ -175,7 +176,7 @@ beforeAll(async () => {
     });
 
     for (const [organizationId, userId, role] of FIXTURES) {
-      await tx.user.create({ data: { id: userId, email: emailOf(userId), passwordHash } });
+      await tx.user.create({ data: { id: userId, email: emailOf(userId), passwordHash, emailVerified: true } });
       await tx.membership.create({ data: { organizationId, userId, role } });
     }
   });

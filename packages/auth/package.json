@@ -15,6 +15,10 @@
     "./passwords": {
       "types": "./dist/passwords.d.ts",
       "default": "./dist/passwords.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "default": "./dist/client.js"
     }
   },
   "files": [

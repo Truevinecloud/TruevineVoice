@@ -1,7 +1,7 @@
 import { OrganizationAccessDenied } from '../AppUI';
 import { selectMembership } from '../../../lib/organization-context';
 import { redirect } from 'next/navigation';
-import { canDelegate, ORGANIZATION_ROLES } from '@truevine/auth';
+import { canDelegate, ORGANIZATION_ROLES } from '@truevine/auth/client';
 
 import { fetchMembers } from '../../../lib/org-api';
 import { currentSession, hasPermission } from '../../../lib/session';

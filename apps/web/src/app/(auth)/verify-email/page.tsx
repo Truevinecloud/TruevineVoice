@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+
 import { VerifyEmail } from './VerifyEmail';
 
 /**
@@ -10,7 +12,9 @@ export default function VerifyEmailPage(): React.JSX.Element {
   return (
     <main className="auth-shell">
       <h1>Verify your email</h1>
-      <VerifyEmail />
+      <Suspense fallback={<p>Verifying your email...</p>}>
+        <VerifyEmail />
+      </Suspense>
     </main>
   );
 }

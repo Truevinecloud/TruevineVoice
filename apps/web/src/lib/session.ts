@@ -13,7 +13,7 @@
 import { cookies } from 'next/headers';
 
 import { apiRequest } from './api-target';
-import type { OrganizationPermission, OrganizationRole } from '@truevine/auth';
+import type { OrganizationPermission, OrganizationRole } from '@truevine/auth/client';
 
 /** Name of the API's session cookie. Mirrors `apps/api/src/auth/cookies.ts`. */
 const SESSION_COOKIE = 'tv_session';
@@ -110,6 +110,6 @@ export function hasPermission(
 }
 
 // Re-exported so a component imports one module rather than two. The registry in
-// `@truevine/auth` is the single source of truth; duplicating the ladder here
+// `@truevine/auth/client` is the single source of truth; duplicating the ladder here
 // would be exactly the drift this project is built to avoid.
-export { delegableRoles } from '@truevine/auth';
+export { delegableRoles } from '@truevine/auth/client';

@@ -1,7 +1,7 @@
 ﻿import { currentSession, hasPermission } from '../../../../lib/session';
 import { selectMembership } from '../../../../lib/organization-context';
 import { redirect } from 'next/navigation';
-import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth/client';
 import { PageHeader } from '../../AppUI';
 import { CreateRoleForm } from './CreateRoleForm';
 

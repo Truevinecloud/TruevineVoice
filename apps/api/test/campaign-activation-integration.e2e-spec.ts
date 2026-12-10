@@ -30,7 +30,7 @@ const EMAIL = `act-${RUN}@example.invalid`;
 const TEST_CONFIG: ApiConfig = Object.freeze({
   host: '127.0.0.1', port: 0, environment: 'test', version: '0.1.0-test',
   databaseUrl: 'postgresql://stub/stub', redisUrl: 'redis://stub:6379',
-  healthTimeoutMs: 50, serviceName: 'truevine-voice-api',
+  healthTimeoutMs: 50, publicRegistrationEnabled: false, serviceName: 'truevine-voice-api',
 });
 
 let app: INestApplication;
