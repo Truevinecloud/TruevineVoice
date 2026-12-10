@@ -70,13 +70,13 @@ describe('callback processing with staged restricted DB role (billing disabled)'
 
     await admin.$executeRaw`
       INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id)
-      VALUES ('africastalking', ${sessionId}, ${f.org}::uuid, ${f.attemptId}::uuid)`;
+      VALUES ('africas-talking', ${sessionId}, ${f.org}::uuid, ${f.attemptId}::uuid)`;
 
     // Billing disabled: no settlement dependency injected.
     const receipts = new CallbackReceipts(restricted as unknown as ConstructorParameters<typeof CallbackReceipts>[0]);
 
     await receipts.receive({
-      source: 'africastalking',
+      source: 'africas-talking',
       sessionId,
       eventKey,
       state: 'COMPLETED',
@@ -87,7 +87,7 @@ describe('callback processing with staged restricted DB role (billing disabled)'
 
     const pending = await admin.$queryRaw<Array<{ id: string }>>`
       SELECT id::text AS id FROM voice_callback_receipts
-      WHERE source='africastalking' AND session_id=${sessionId} AND status='pending'
+      WHERE source='africas-talking' AND session_id=${sessionId} AND status='pending'
       ORDER BY received_at DESC LIMIT 1`;
     expect(pending).toHaveLength(1);
 
@@ -108,7 +108,7 @@ describe('callback processing with staged restricted DB role (billing disabled)'
 
     // Duplicate receive (same source+event key) is ignored by unique constraint.
     await receipts.receive({
-      source: 'africastalking',
+      source: 'africas-talking',
       sessionId,
       eventKey,
       state: 'COMPLETED',
@@ -118,7 +118,7 @@ describe('callback processing with staged restricted DB role (billing disabled)'
     } as never);
     const receiptCount = await admin.$queryRaw<Array<{ count: bigint }>>`
       SELECT count(*)::bigint AS count FROM voice_callback_receipts
-      WHERE source='africastalking' AND event_key=${eventKey}`;
+      WHERE source='africas-talking' AND event_key=${eventKey}`;
     expect(Number(receiptCount[0]?.count ?? 0)).toBe(1);
 
     // Re-processing should not duplicate applied events.
@@ -163,4 +163,5 @@ function withUser(url: string, user: string, password: string): string {
   u.password = encodeURIComponent(password);
   return u.toString();
 }
+
 
