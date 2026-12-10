@@ -1,8 +1,10 @@
 import { redirect } from 'next/navigation';
 
 import { currentSession } from '../../../lib/session';
+import { AuthLayout } from '../shared/AuthLayout';
+import { infoAlertClass } from '../shared/styling';
 
-import { SignInForm } from './SignInForm';
+import { CreateAccountSection, SignInForm } from './SignInForm';
 
 /**
  * `/sign-in`
@@ -34,26 +36,23 @@ export default async function SignInPage({
   const invitation = Array.isArray(invitationRaw) ? invitationRaw[0] : invitationRaw;
 
   return (
-    <main className="auth-shell">
-      <h1>Sign in</h1>
-      <p className="auth-subtitle">Truevine Voice customer portal.</p>
+    <AuthLayout title="Welcome back" description="Sign in to your Truevine Voice account.">
+      <div className="grid gap-3">
+        {reason === 'session-ended' && (
+          <p className={infoAlertClass} role="status">
+            Your session ended. Sign in again to continue.
+          </p>
+        )}
+        {invitation === 'activated' && (
+          <p className={infoAlertClass} role="status">
+            Your account is active. Sign in with the password you just set.
+          </p>
+        )}
 
-      {reason === 'session-ended' && (
-        <p className="notice notice-info" role="status">
-          Your session ended. Sign in again to continue.
-        </p>
-      )}
-      {invitation === 'activated' && (
-        <p className="notice notice-info" role="status">
-          Your account is active. Sign in with the password you just set.
-        </p>
-      )}
+        <SignInForm />
 
-      <SignInForm />
-
-      <div className="auth-links">
-        <a href="/forgot-password">Forgot your password?</a>
+        <CreateAccountSection />
       </div>
-    </main>
+    </AuthLayout>
   );
 }

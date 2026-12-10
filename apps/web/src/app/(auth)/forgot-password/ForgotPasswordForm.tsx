@@ -12,6 +12,15 @@
 import { useState, type FormEvent } from 'react';
 
 import { ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import {
+  errorAlertClass,
+  hintClass,
+  inputClass,
+  labelClass,
+  primaryButtonClass,
+  secondaryButtonClass,
+  successAlertClass,
+} from '../shared/styling';
 
 export function ForgotPasswordForm(): React.JSX.Element {
   const [email, setEmail] = useState('');
@@ -37,43 +46,54 @@ export function ForgotPasswordForm(): React.JSX.Element {
 
   if (sent) {
     return (
-      <div>
-        <p className="notice notice-success" role="status">
+      <div className="grid gap-5">
+        <p className={successAlertClass} role="status">
           If that address has a Truevine Voice account, a reset link is on its way. The link can be
           used once and expires in one hour.
         </p>
-        <div className="auth-links">
-          <a href="/sign-in">Back to sign in</a>
-        </div>
+        <a href="/sign-in" className={secondaryButtonClass}>
+          Back to sign in
+        </a>
       </div>
     );
   }
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      {error !== null && (
-        <p className="notice notice-error" role="alert">
-          {error}
-        </p>
-      )}
+      <div className="grid gap-5">
+        {error !== null && (
+          <p className={errorAlertClass} role="alert">
+            {error}
+          </p>
+        )}
 
-      <div className="field">
-        <label htmlFor="email">Email</label>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="username"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-        <p className="field-hint">We will send a link that lets you choose a new password.</p>
+        <div>
+          <label htmlFor="email" className={labelClass}>
+            Email
+          </label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className={inputClass}
+          />
+          <p className={hintClass}>
+            We will send a link that lets you choose a new password.
+          </p>
+        </div>
+
+        <button type="submit" className={primaryButtonClass} disabled={busy}>
+          {busy ? 'Sending...' : 'Send reset link'}
+        </button>
+
+        <a href="/sign-in" className={secondaryButtonClass}>
+          Back to sign in
+        </a>
       </div>
-
-      <button type="submit" className="button-primary" disabled={busy}>
-        {busy ? 'Sending...' : 'Send reset link'}
-      </button>
     </form>
   );
 }

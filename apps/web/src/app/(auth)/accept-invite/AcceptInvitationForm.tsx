@@ -13,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import { errorAlertClass, primaryButtonClass } from '../shared/styling';
 
 export function AcceptInvitationForm({ token }: { readonly token: string }): React.JSX.Element {
   const router = useRouter();
@@ -40,14 +41,14 @@ export function AcceptInvitationForm({ token }: { readonly token: string }): Rea
   }
 
   return (
-    <div>
+    <div className="grid gap-5">
       {error !== null && (
-        <p className="notice notice-error" role="alert">
+        <p className={errorAlertClass} role="alert">
           {error}
         </p>
       )}
 
-      <button type="button" className="button-primary" onClick={accept} disabled={busy}>
+      <button type="button" className={primaryButtonClass} onClick={accept} disabled={busy}>
         {busy ? 'Joining...' : 'Accept invitation'}
       </button>
     </div>

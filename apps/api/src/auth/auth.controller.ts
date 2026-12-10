@@ -180,6 +180,19 @@ export class AuthController {
   }
 
   /**
+   * `GET /auth/registration-availability`
+   *
+   * Public, unauthenticated read of the registration gate so the sign-up page
+   * can show a registration-unavailable state instead of a form that would be
+   * rejected. Exposes only the boolean gate, nothing about any account.
+   */
+  @Get('registration-availability')
+  @HttpCode(HttpStatus.OK)
+  registrationAvailability(): { readonly registrationEnabled: boolean } {
+    return { registrationEnabled: this.config.publicRegistrationEnabled };
+  }
+
+  /**
    * `POST /auth/register`
    *
    * Public registration endpoint (FE-002). Creates a user, an organization with

@@ -1,4 +1,6 @@
+import { AuthLayout } from '../shared/AuthLayout';
 import { SetPasswordForm } from '../shared/SetPasswordForm';
+import { secondaryButtonClass } from '../shared/styling';
 
 /**
  * `/set-password`
@@ -18,25 +20,23 @@ export default async function SetPasswordPage({
 
   if (token === undefined || token.length === 0) {
     return (
-      <main className="auth-shell">
-        <h1>Set your password</h1>
-        <p className="auth-subtitle">
-          This activation link is incomplete. Ask whoever provisioned your account for a new one.
-        </p>
-        <div className="auth-links">
-          <a href="/sign-in">Go to sign in</a>
-        </div>
-      </main>
+      <AuthLayout
+        title="Set your password"
+        description="This activation link is incomplete. Ask whoever provisioned your account for a new one."
+      >
+        <a href="/sign-in" className={secondaryButtonClass}>
+          Go to sign in
+        </a>
+      </AuthLayout>
     );
   }
 
   return (
-    <main className="auth-shell">
-      <SetPasswordForm
-        token={token}
-        title="Set your password"
-        description="Your account has no password yet. Choose one now to finish activation."
-      />
-    </main>
+    <AuthLayout
+      title="Set your password"
+      description="Your account has no password yet. Choose one now to finish activation."
+    >
+      <SetPasswordForm token={token} />
+    </AuthLayout>
   );
 }

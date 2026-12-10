@@ -63,7 +63,7 @@ async function renderSignedOut() {
     throw new Error(`Unexpected API path: ${path}`);
   });
   render(<OperationsDashboard />);
-  await screen.findByRole('heading', { name: 'Platform sign in' });
+  await screen.findByRole('heading', { name: 'Platform Administration' });
 }
 
 async function submitSignIn() {
@@ -86,7 +86,7 @@ describe('operations dashboard session state', () => {
     await submitSignIn();
 
     await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: 'Platform sign in' })).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Platform Administration' })).toBeNull();
     });
     expect(screen.queryByText('Signing in…')).toBeNull();
     expect(screen.getByRole('heading', { name: 'System Metrics' })).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('operations dashboard session state', () => {
     await submitSignIn();
 
     expect(await screen.findByText('Sign-in failed. Check the credentials and try again.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Platform sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Platform Administration' })).toBeInTheDocument();
     expect(screen.queryByText('Signing in…')).toBeNull();
   });
 
@@ -122,7 +122,7 @@ describe('operations dashboard session state', () => {
     render(<OperationsDashboard />);
 
     expect(await screen.findByText('Sign in with an approved platform account.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Platform sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Platform Administration' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'System Metrics' })).toBeNull();
   });
 
@@ -133,7 +133,7 @@ describe('operations dashboard session state', () => {
     render(<OperationsDashboard />);
 
     expect(await screen.findByText('This account does not have Operations Admin access.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Platform sign in' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Platform Administration' })).toBeInTheDocument();
     expect(router.push).not.toHaveBeenCalled();
   });
 
@@ -143,7 +143,7 @@ describe('operations dashboard session state', () => {
 
     expect(await screen.findByText('Operations data is temporarily unavailable.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'System Metrics' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Platform sign in' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Platform Administration' })).toBeNull();
   });
 
   it('keeps a valid session visible when the metrics endpoint fails', async () => {
@@ -154,6 +154,6 @@ describe('operations dashboard session state', () => {
       await screen.findByText('System metrics endpoint not available. Dashboard data loaded.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'System Metrics' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Platform sign in' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Platform Administration' })).toBeNull();
   });
 });

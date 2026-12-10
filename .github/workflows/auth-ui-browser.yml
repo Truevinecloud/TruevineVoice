@@ -1,0 +1,44 @@
+name: Auth UI Browser Regression
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  auth-ui-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm run ci:setup-npm
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm run build:packages
+      - run: npm run build --workspace @truevine/web
+      - run: npm run build --workspace @truevine/admin
+      - name: Install pinned browser runtime
+        run: npm exec --yes --package=playwright@1.58.2 -- playwright install --with-deps chromium
+      - name: Run auth UI browser scenarios
+        run: |
+          npm exec --yes --package=playwright@1.58.2 -c '
+            export PLAYWRIGHT_MODULE="$(dirname "$(readlink -f "$(command -v playwright)")")/index.mjs"
+            npm run test:auth-ui:browser
+          '
+      - name: Upload auth UI screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: auth-ui-browser-artifacts
+          path: auth-ui-artifacts/*.png
+          if-no-files-found: warn

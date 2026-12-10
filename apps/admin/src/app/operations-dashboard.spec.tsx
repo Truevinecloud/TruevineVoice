@@ -38,15 +38,16 @@ const campaigns = [
 ];
 
 describe('OperationsDashboard', () => {
-  it('renders the operations workspace shell', () => {
+  it('renders the dedicated platform sign-in without the operations workspace before authentication', () => {
     const markup = renderToStaticMarkup(<OperationsDashboard />);
-    expect(markup).toContain('PLATFORM OPERATIONS');
-    expect(markup).toContain('Operations');
+    expect(markup).toContain('Platform Administration');
+    expect(markup).toContain('Truevine Voice');
+    expect(markup).not.toContain('PLATFORM OPERATIONS');
   });
 
   it('renders an unauthenticated sign-in state', () => {
     const markup = renderToStaticMarkup(<OperationsDashboard />);
-    expect(markup).toContain('Platform sign in');
+    expect(markup).toContain('Platform Administration');
     // Initial discovery issues the CSRF cookie before a sign-in can be submitted.
     expect(markup).toMatch(/<button\b(?=[^>]*type="submit")(?=[^>]*\bdisabled)[^>]*>/);
   });

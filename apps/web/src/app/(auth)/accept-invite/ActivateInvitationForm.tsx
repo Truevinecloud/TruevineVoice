@@ -4,7 +4,9 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
 import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import { PasswordField } from '../shared/PasswordField';
 import { MIN_PASSWORD_LENGTH } from '../shared/policy';
+import { errorAlertClass, infoAlertClass, primaryButtonClass } from '../shared/styling';
 
 export function ActivateInvitationForm({ token }: { readonly token: string }): React.JSX.Element {
   const router = useRouter();
@@ -41,40 +43,36 @@ export function ActivateInvitationForm({ token }: { readonly token: string }): R
 
   return (
     <form onSubmit={submit} noValidate>
-      <p className="notice notice-info">
-        Set a password to activate the account invited to this organization. Your organization and
-        role come from the invitation.
-      </p>
-      {error !== null && (
-        <p className="notice notice-error" role="alert">
-          {error}
+      <div className="grid gap-5">
+        <p className={infoAlertClass}>
+          Set a password to activate the account invited to this organization. Your organization and
+          role come from the invitation.
         </p>
-      )}
-      <div className="field">
-        <label htmlFor="activation-password">New password</label>
-        <input
+        {error !== null && (
+          <p className={errorAlertClass} role="alert">
+            {error}
+          </p>
+        )}
+        <PasswordField
           id="activation-password"
-          type="password"
+          name="activation-password"
+          label="New password"
           autoComplete="new-password"
-          required
           value={password}
-          onChange={(event) => setPassword(event.target.value)}
+          onChange={setPassword}
         />
-      </div>
-      <div className="field">
-        <label htmlFor="activation-confirmation">Confirm password</label>
-        <input
+        <PasswordField
           id="activation-confirmation"
-          type="password"
+          name="activation-confirmation"
+          label="Confirm password"
           autoComplete="new-password"
-          required
           value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
+          onChange={setConfirmation}
         />
+        <button type="submit" className={primaryButtonClass} disabled={busy}>
+          {busy ? 'Activating...' : 'Set password and activate'}
+        </button>
       </div>
-      <button type="submit" className="button-primary" disabled={busy}>
-        {busy ? 'Activating...' : 'Set password and activate'}
-      </button>
     </form>
   );
 }
