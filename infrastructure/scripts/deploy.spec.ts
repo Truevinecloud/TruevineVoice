@@ -273,17 +273,19 @@ const healthy = {
 };
 
 /**
- * Operations Admin page as React renders it before authentication.
+ * Admin page as React renders it before authentication: the dedicated
+ * Platform Administration sign-in (PlatformSignIn), not the operations shell.
  *
- * The platform screen is public at the HTML layer so operators can sign in;
+ * The sign-in screen is public at the HTML layer so operators can sign in;
  * authorization is enforced by the API. Keep this fixture aligned with the
- * implemented dashboard instead of the retired foundation placeholder.
+ * implemented sign-in screen and with the markers in verify-deployment.mjs.
  */
 const SSR_ADMIN_BODY =
   '<html><head><title>Truevine Voice - Admin</title></head><body>' +
-  '<main class="operations-shell"><header><h1>Operations</h1></header>' +
-  '<p role="status">Checking platform access…</p>' +
-  '<form><h2>Platform sign in</h2></form></main></body></html>';
+  '<main><div>Truevine Voice <span>Platform</span></div>' +
+  '<h1>Platform Administration</h1>' +
+  '<p>Authorized personnel only. Sign in with a platform administrator account to continue.</p>' +
+  '<form><label>Email</label><label>Password</label><button>Sign in</button></form></main></body></html>';
 
 const SSR_WEB_BODY =
   '<div class="mk-page"><header class="mk-header"><a class="mk-brand">' +
@@ -656,8 +658,8 @@ describe('deployment HTTP checks', () => {
       })),
     ).rejects.toThrow('web foundation page check failed');
   });
-  it('accepts the Operations Admin page in its pre-auth SSR state', async () => {
-    // This matches the implemented Operations Dashboard rendered before sign-in.
+  it('accepts the Platform Administration sign-in page in its pre-auth SSR state', async () => {
+    // This matches the dedicated PlatformSignIn screen rendered before sign-in.
     await expect(
       checkHttp('https://example.test/admin', 'admin', sha, async () => response('admin')),
     ).resolves.toBeUndefined();
@@ -676,7 +678,8 @@ describe('deployment HTTP checks', () => {
     await expect(
       checkHttp('https://example.test/admin', 'admin', sha, async () => ({
         status: 200,
-        text: async () => '<title>Truevine Voice - Admin</title><main><h1>Operations</h1></main>',
+        text: async () =>
+          '<title>Truevine Voice - Admin</title><main><h1>Platform Administration</h1></main>',
       })),
     ).rejects.toThrow('admin foundation page check failed');
   });

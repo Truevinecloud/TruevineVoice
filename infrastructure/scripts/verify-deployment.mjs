@@ -269,10 +269,10 @@ export async function checkHttp(url, kind, sha, fetcher = fetch) {
             'is in development',
             'product plans',
           ]
-        : // This is the current Operations Dashboard, rendered before sign-in.
-          // These markers identify its actual server-rendered screen rather than a
-          // retired foundation placeholder that disappeared when Operations Admin shipped.
-          ['Truevine Voice', 'Operations', 'Platform sign in'];
+        : // This is the dedicated, unauthenticated Platform Administration
+          // sign-in, rendered instead of the operations shell before sign-in.
+          // These markers identify its actual server-rendered screen.
+          ['Truevine Voice', 'Platform Administration', 'Authorized personnel only'];
     if (!markers.every((marker) => body.includes(marker)))
       throw new Error(`${kind} foundation page check failed`);
   }
