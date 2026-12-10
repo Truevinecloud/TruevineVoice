@@ -65,6 +65,10 @@ describe('callback processing with staged restricted DB role (billing disabled)'
     const now = new Date('2026-12-10T12:00:00Z');
     const eventKey = 'e'.repeat(64);
 
+    // Prove we are using the restricted DB identity (not admin).
+    const [who] = await restricted.$queryRaw<Array<{ current_user: string }>>`SELECT current_user`;
+    expect(who?.current_user).toBe(RESTRICTED_ROLE);
+
     await admin.$executeRaw`
       INSERT INTO voice_callback_bindings (source, session_id, organization_id, attempt_id, created_at)
       VALUES ('africastalking', ${sessionId}, ${f.org}::uuid, ${f.attemptId}::uuid, ${now})`;
@@ -124,17 +128,12 @@ describe('callback processing with staged restricted DB role (billing disabled)'
       SELECT count(*)::bigint AS count FROM call_events WHERE attempt_id=${f.attemptId}::uuid`;
     expect(Number(eventsAfter[0]?.count ?? 0)).toBe(eventCount);
 
-    // Financial writes remain prohibited under the exact staged matrix.
-    await expect(
-      restricted.$executeRawUnsafe(
-        `INSERT INTO wallet_entries (organization_id) VALUES ('${f.org}'::uuid)`,
-      ),
-    ).rejects.toBeTruthy();
-    await expect(
-      restricted.$executeRawUnsafe(
-        `INSERT INTO voice_usage_events (organization_id) VALUES ('${f.org}'::uuid)`,
-      ),
-    ).rejects.toBeTruthy();
+    // Financial writes remain prohibited under the exact staged matrix (all 4).
+    for (const table of ['wallet_entries', 'voice_usage_events', 'voice_usage_reversals', 'voice_usage_quotes'] as const) {
+      await expect(
+        restricted.$executeRawUnsafe(`INSERT INTO ${table} (organization_id) VALUES ('${f.org}'::uuid)`),
+      ).rejects.toBeTruthy();
+    }
   });
 });
 
