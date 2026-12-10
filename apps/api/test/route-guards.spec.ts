@@ -60,6 +60,9 @@ const INHERITED = new Set(['constructor']);
 const PUBLIC_ROUTES = new Set([
   'AuthController.currentTerms',
   'AuthController.signIn',
+  'AuthController.register',
+  'AuthController.verifyEmail',
+  'AuthController.resendVerification',
   'AuthController.requestPasswordReset',
   'AuthController.completePasswordReset',
   'OrganizationsController.activateInvitation',
@@ -74,6 +77,8 @@ const PUBLIC_ROUTES = new Set([
 const MUTATING_AUTH_HANDLERS = new Set([
   'AuthController.signIn',
   'AuthController.signOut',
+  'AuthController.register',
+  'AuthController.verifyEmail',
   'AuthController.requestPasswordReset',
   'AuthController.completePasswordReset',
   'AuthController.acceptTerms',

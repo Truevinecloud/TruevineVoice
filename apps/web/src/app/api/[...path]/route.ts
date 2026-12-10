@@ -30,9 +30,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { apiRequest } from '../../../lib/api-target';
 import {
-  ALLOWED_ROUTES,
   FORWARDED_REQUEST_HEADERS,
-  FORWARDED_RESPONSE_HEADERS,
   isAllowed,
 } from './allowlist.js';
 import { buildUpstreamResponse } from './proxy-test-utils.js';
