@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import { overallStatusFrom, type DependencyHealth } from '@truevine/shared';
 import { WORKER_CONFIG } from '../config/worker-config.module.js';
 import type { WorkerConfig } from '../config/worker.config.js';
 import { REDIS_CLIENT } from '../tokens.js';
+import { VoiceRuntimeService } from '../voice-providers/voice-runtime.service.js';
 
 /**
  * Startup readiness for the worker.
@@ -33,6 +35,7 @@ export class WorkerReadinessService implements OnApplicationBootstrap, OnModuleD
   constructor(
     @Inject(WORKER_CONFIG) private readonly config: WorkerConfig,
     @Inject(REDIS_CLIENT) private readonly redis: PingableClient,
+    @Optional() @Inject(VoiceRuntimeService) private readonly voiceRuntime?: VoiceRuntimeService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -40,7 +43,24 @@ export class WorkerReadinessService implements OnApplicationBootstrap, OnModuleD
     this.logger.log(
       `redis reachable=${report.dependencies.redis?.status} latencyMs=${report.dependencies.redis?.latencyMs}`,
     );
+    await this.logVoiceRuntimeReadiness();
     this.startPeriodicProbe();
+  }
+
+  private async logVoiceRuntimeReadiness(): Promise<void> {
+    if (!this.voiceRuntime) return;
+    try {
+      const readiness = await this.voiceRuntime.readiness();
+      if (readiness.ready) {
+        this.logger.log('voice runtime ready=true');
+      } else {
+        // Not a crash: unavailable provider config blocks outbound execution only.
+        this.logger.warn(`voice runtime ready=false reason=${readiness.reason ?? 'unknown'}`);
+      }
+    } catch {
+      // Defensive: readiness() is expected to be non-throwing.
+      this.logger.warn('voice runtime readiness=unknown reason=readiness_check_failed');
+    }
   }
 
   onModuleDestroy(): void {
