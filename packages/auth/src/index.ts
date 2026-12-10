@@ -74,7 +74,6 @@ export {
   sessionInvalid,
   termsAcceptanceRequired,
   unauthenticated,
-  InvitationActivationConflict,
   type AuthErrorCode,
 } from './errors.js';
 
@@ -84,6 +83,10 @@ export {
   sensitiveAudit,
   type AuditReason,
 } from './sensitive-audit.js';
+
+export {
+  InvitationActivationConflict,
+} from './auth.store.js';
 
 export type {
   AuthStore,
