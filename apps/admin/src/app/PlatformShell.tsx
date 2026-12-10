@@ -88,6 +88,12 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     }
   }
 
+  if (checked && !role) {
+    // No platform session: no sidebar, no mobile header, no empty shell
+    // space. The page (usually the dedicated sign-in) owns the full width.
+    return <main className="platform-main platform-main--unauthenticated">{children}</main>;
+  }
+
   return (
     <div className="platform-app-shell">
       <header className="platform-mobile-header">

@@ -1,3 +1,6 @@
+import { AuthLayout } from '../shared/AuthLayout';
+import { infoAlertClass, linkClass } from '../shared/styling';
+
 import { AcceptTermsForm } from './AcceptTermsForm';
 
 /** `/accept-terms` */
@@ -17,17 +20,24 @@ export default async function AcceptTermsPage(): Promise<React.JSX.Element> {
   }
 
   return (
-    <main className="auth-shell">
-      <h1>Accept the terms</h1>
-      <p className="auth-subtitle">One step before you can use Truevine Voice.</p>
+    <AuthLayout title="Accept the terms" description="One step before you can use Truevine Voice.">
+      <div className="grid gap-5">
+        <div className={infoAlertClass}>
+          <p>
+            By accepting, you agree to our{' '}
+            <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Terms of Service
+            </a>{' '}
+            and{' '}
+            <a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Privacy Policy
+            </a>
+            .
+          </p>
+        </div>
 
-      <div className="notice notice-info">
-        <p style={{ margin: 0 }}>
-          By accepting, you agree to our <a href="/legal/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a> and <a href="/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
-        </p>
+        <AcceptTermsForm version={version} />
       </div>
-
-      <AcceptTermsForm version={version} />
-    </main>
+    </AuthLayout>
   );
 }

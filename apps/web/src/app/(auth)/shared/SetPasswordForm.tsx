@@ -5,7 +5,8 @@
  *
  * Used by both `/reset-password` (forgot password) and `/set-password` (operator
  * activation of the first Owner). The two flows differ only in where the token
- * comes from and in the wording, not in what happens once it is presented.
+ * comes from and in the wording (supplied by the page through AuthLayout),
+ * not in what happens once it is presented.
  *
  * The token is read from the URL and sent in the request body. It is never
  * persisted anywhere, and is removed from the address bar as soon as it is
@@ -16,23 +17,17 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 
 import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import { PasswordField } from './PasswordField';
 import { MIN_PASSWORD_LENGTH } from './policy';
+import { errorAlertClass, primaryButtonClass } from './styling';
 
 /** Props. */
 export interface SetPasswordFormProps {
   /** Raw token from the link. */
   readonly token: string;
-  /** Heading shown above the form. */
-  readonly title: string;
-  /** Explanation shown under the heading. */
-  readonly description: string;
 }
 
-export function SetPasswordForm({
-  token,
-  title,
-  description,
-}: SetPasswordFormProps): React.JSX.Element {
+export function SetPasswordForm({ token }: SetPasswordFormProps): React.JSX.Element {
   const router = useRouter();
 
   const [password, setPassword] = useState('');
@@ -88,55 +83,58 @@ export function SetPasswordForm({
 
   return (
     <form onSubmit={onSubmit} noValidate>
-      <h1>{title}</h1>
-      <p className="auth-subtitle">{description}</p>
-
-      {error !== null && (
-        <p className="notice notice-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="field">
-        <label htmlFor="password">New password</label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="new-password"
-          required
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-        <p className="field-hint">
-          At least {MIN_PASSWORD_LENGTH} characters. A long passphrase is stronger than a short one
-          with symbols forced into it.
-        </p>
-        {tooShort && (
-          <p className="notice notice-error">
-            {MIN_PASSWORD_LENGTH - password.length} more character
-            {MIN_PASSWORD_LENGTH - password.length === 1 ? '' : 's'} needed.
+      <div className="grid gap-5">
+        {error !== null && (
+          <p className={errorAlertClass} role="alert">
+            {error}
           </p>
         )}
-      </div>
 
-      <div className="field">
-        <label htmlFor="confirmation">Confirm new password</label>
-        <input
-          id="confirmation"
-          name="confirmation"
-          type="password"
-          autoComplete="new-password"
-          required
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.target.value)}
-        />
-        {mismatch && <p className="notice notice-error">The two passwords do not match.</p>}
-      </div>
+        <div>
+          <PasswordField
+            id="password"
+            name="password"
+            label="New password"
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+            hint={
+              <>
+                At least {MIN_PASSWORD_LENGTH} characters. A long passphrase is stronger than a
+                short one with symbols forced into it.
+              </>
+            }
+          />
+          {tooShort && (
+            <p className={`${errorAlertClass} mt-2`}>
+              {MIN_PASSWORD_LENGTH - password.length} more character
+              {MIN_PASSWORD_LENGTH - password.length === 1 ? '' : 's'} needed.
+            </p>
+          )}
+        </div>
 
-      <button type="submit" className="button-primary" disabled={busy || tooShort || mismatch}>
-        {busy ? 'Saving...' : 'Set password'}
-      </button>
+        <div>
+          <PasswordField
+            id="confirmation"
+            name="confirmation"
+            label="Confirm new password"
+            autoComplete="new-password"
+            value={confirmation}
+            onChange={setConfirmation}
+          />
+          {mismatch && (
+            <p className={`${errorAlertClass} mt-2`}>The two passwords do not match.</p>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          className={primaryButtonClass}
+          disabled={busy || tooShort || mismatch}
+        >
+          {busy ? 'Saving...' : 'Set password'}
+        </button>
+      </div>
     </form>
   );
 }

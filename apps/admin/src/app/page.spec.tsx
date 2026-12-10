@@ -8,17 +8,18 @@ vi.mock('next/navigation', () => ({
 import AdminHomePage from './page';
 
 describe('Operations Admin page', () => {
-  it('renders the operations console', () => {
+  it('renders the dedicated platform sign-in before authentication', () => {
     const markup = renderToStaticMarkup(<AdminHomePage />);
 
-    expect(markup).toContain('Operations');
-    expect(markup).toContain('Platform sign in');
+    expect(markup).toContain('Platform Administration');
+    expect(markup).toContain('Authorized personnel only');
+    expect(markup).not.toContain('PLATFORM OPERATIONS');
   });
 
-  it('retains the platform-admin audience metadata', () => {
+  it('does not render the operations console to an unauthenticated visitor', () => {
     const markup = renderToStaticMarkup(<AdminHomePage />);
 
-    expect(markup).toContain('Operations');
-    expect(markup).toContain('Platform sign in');
+    expect(markup).toContain('Platform Administration');
+    expect(markup).not.toContain('Monitor service health');
   });
 });

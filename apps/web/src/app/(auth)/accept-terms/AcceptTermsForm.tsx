@@ -14,6 +14,10 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import { errorAlertClass, infoAlertClass, linkClass, primaryButtonClass } from '../shared/styling';
+
+const warningAlertClass =
+  'rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-100';
 
 export function AcceptTermsForm({ version }: { readonly version: string }): React.JSX.Element {
   const router = useRouter();
@@ -41,57 +45,63 @@ export function AcceptTermsForm({ version }: { readonly version: string }): Reac
   const canAccept = agreedTerms && agreedPrivacy;
 
   return (
-    <div>
+    <div className="grid gap-5">
       {error !== null && (
-        <p className="notice notice-error" role="alert">
+        <p className={errorAlertClass} role="alert">
           {error}
         </p>
       )}
 
-      <div className="notice notice-info">
-        <p style={{ margin: 0 }}>
+      <div className={infoAlertClass}>
+        <p>
           You must accept version <strong>{version}</strong> of the terms and the privacy policy before you can use the
           application.
         </p>
       </div>
 
-      <div className="notice notice-error">
+      <div className={warningAlertClass}>
         <strong>Not yet published.</strong> The terms document itself has not been written. This
         screen records acceptance of a version number with no text behind it. That is a known gap,
         tracked in ADR 0009, and no commercial terms are being agreed to by clicking the box below.
       </div>
 
-      <div className="field">
-        <label htmlFor="agree-terms" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+      <div className="grid gap-4">
+        <label htmlFor="agree-terms" className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-200">
           <input
             id="agree-terms"
             type="checkbox"
             checked={agreedTerms}
             onChange={(event) => setAgreedTerms(event.target.checked)}
-            style={{ width: 'auto', marginTop: '0.2rem' }}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-brand-600"
           />
           <span>
-            I accept version {version} of the <a href="/legal/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>.
+            I accept version {version} of the{' '}
+            <a href="/legal/terms" target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Terms of Service
+            </a>
+            .
           </span>
         </label>
-      </div>
 
-      <div className="field">
-        <label htmlFor="agree-privacy" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+        <label htmlFor="agree-privacy" className="flex items-start gap-3 text-sm text-slate-700 dark:text-slate-200">
           <input
             id="agree-privacy"
             type="checkbox"
             checked={agreedPrivacy}
             onChange={(event) => setAgreedPrivacy(event.target.checked)}
-            style={{ width: 'auto', marginTop: '0.2rem' }}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-brand-600"
           />
           <span>
-            I have read and accept the <a href="/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+            I have read and accept the{' '}
+            <a href="/legal/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>
+              Privacy Policy
+            </a>
+            .
           </span>
         </label>
       </div>
 
-      <button type="button" className="button-primary" onClick={accept} disabled={busy || !canAccept}>
+      <button type="button" className={primaryButtonClass} onClick={accept} disabled={busy || !canAccept}>
         {busy ? 'Saving...' : 'Accept and continue'}
       </button>
     </div>

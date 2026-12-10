@@ -11,6 +11,12 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+import {
+  errorAlertClass,
+  infoAlertClass,
+  secondaryButtonClass,
+  successAlertClass,
+} from '../shared/styling';
 
 export function VerifyEmail(): React.JSX.Element {
   const searchParams = useSearchParams();
@@ -94,38 +100,42 @@ export function VerifyEmail(): React.JSX.Element {
 
   if (status === 'loading') {
     return (
-      <div className="verify-email loading">
-        <p className="notice notice-info" role="status">
-          Verifying your email...
-        </p>
-      </div>
+      <p className={infoAlertClass} role="status">
+        Verifying your email...
+      </p>
     );
   }
 
   return (
-    <div className="verify-email">
-      <p className={`notice ${status === 'success' ? 'notice-success' : 'notice-error'}`} role="status">
+    <div className="grid gap-5">
+      <p
+        className={status === 'success' ? successAlertClass : errorAlertClass}
+        role="status"
+      >
         {message}
       </p>
 
       {status === 'success' && (
-        <div className="auth-links">
-          <a href="/sign-in">Sign in to your account</a>
-        </div>
+        <a href="/sign-in" className={secondaryButtonClass}>
+          Sign in to your account
+        </a>
       )}
 
       {status === 'error' && (
-        <div className="auth-links">
+        <div className="grid gap-3">
           <button
             type="button"
-            className="button-secondary"
+            className={secondaryButtonClass}
             onClick={handleResend}
             disabled={resendStatus === 'loading'}
           >
             {resendStatus === 'loading' ? 'Sending...' : 'Resend verification link'}
           </button>
           {resendMessage && (
-            <p className={`notice ${resendStatus === 'success' ? 'notice-success' : 'notice-error'}`} role="status">
+            <p
+              className={resendStatus === 'success' ? successAlertClass : errorAlertClass}
+              role="status"
+            >
               {resendMessage}
             </p>
           )}

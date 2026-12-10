@@ -1,3 +1,26 @@
+@import "tailwindcss";
+
+/*
+ * Tailwind CSS v4 (CSS-first configuration). Utilities are generated from the
+ * class names used in this app's sources; the hand-written rules below remain
+ * the design system for the existing dashboard surfaces and, being unlayered,
+ * keep precedence over Tailwind's layered preflight where they conflict. The
+ * authentication screens are built with utilities (see (auth)/shared).
+ */
+@theme {
+  --color-brand-50: #eef7f3;
+  --color-brand-100: #d9eee3;
+  --color-brand-200: #b3dcc9;
+  --color-brand-300: #84c3a9;
+  --color-brand-400: #4da384;
+  --color-brand-500: #278568;
+  --color-brand-600: #0f6757;
+  --color-brand-700: #0c5346;
+  --color-brand-800: #0a443b;
+  --color-brand-900: #07332c;
+  --color-brand-950: #04211c;
+}
+
 :root {
   color-scheme: light dark;
 
@@ -134,6 +157,22 @@ code {
   margin-top: 0;
   margin-bottom: 2rem;
   line-height: 1.5;
+}
+
+/*
+ * Authentication screens (FE-002 UI correction) are laid out with Tailwind
+ * utilities. The global `main`/`h1` element rules above are for simple pages,
+ * so the auth screen opts out of them here and lets utilities govern spacing.
+ */
+.auth-main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.auth-main h1,
+.auth-main h2,
+.auth-main p {
+  margin: 0;
 }
 
 .field {

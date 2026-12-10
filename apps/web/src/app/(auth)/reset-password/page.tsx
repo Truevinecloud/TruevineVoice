@@ -1,4 +1,6 @@
+import { AuthLayout } from '../shared/AuthLayout';
 import { SetPasswordForm } from '../shared/SetPasswordForm';
+import { secondaryButtonClass } from '../shared/styling';
 
 /**
  * `/reset-password`
@@ -20,26 +22,28 @@ export default async function ResetPasswordPage({
 
   if (token === undefined || token.length === 0) {
     return (
-      <main className="auth-shell">
-        <h1>Reset your password</h1>
-        <p className="auth-subtitle">
-          This link is incomplete. Request a new one from the sign-in page.
-        </p>
-        <div className="auth-links">
-          <a href="/forgot-password">Request a new link</a>
-          <a href="/sign-in">Back to sign in</a>
+      <AuthLayout
+        title="Reset your password"
+        description="This link is incomplete. Request a new one from the sign-in page."
+      >
+        <div className="grid gap-3">
+          <a href="/forgot-password" className={secondaryButtonClass}>
+            Request a new link
+          </a>
+          <a href="/sign-in" className={secondaryButtonClass}>
+            Back to sign in
+          </a>
         </div>
-      </main>
+      </AuthLayout>
     );
   }
 
   return (
-    <main className="auth-shell">
-      <SetPasswordForm
-        token={token}
-        title="Choose a new password"
-        description="This link can be used once. Setting a new password signs out every other session."
-      />
-    </main>
+    <AuthLayout
+      title="Choose a new password"
+      description="This link can be used once. Setting a new password signs out every other session."
+    >
+      <SetPasswordForm token={token} />
+    </AuthLayout>
   );
 }

@@ -1,6 +1,8 @@
 import Link from 'next/link';
 
 import { currentSession } from '../../../lib/session';
+import { AuthLayout } from '../shared/AuthLayout';
+import { linkClass, secondaryButtonClass } from '../shared/styling';
 
 import { AcceptInvitationForm } from './AcceptInvitationForm';
 import { ActivateInvitationForm } from './ActivateInvitationForm';
@@ -21,38 +23,36 @@ export default async function AcceptInvitePage({
 
   if (token === undefined || token.length === 0) {
     return (
-      <main className="auth-shell">
-        <h1>Invitation</h1>
-        <p className="auth-subtitle">
-          This invitation link is incomplete. Ask whoever invited you to send it again.
-        </p>
-        <div className="auth-links">
-          <Link href="/sign-in">Go to sign in</Link>
-        </div>
-      </main>
+      <AuthLayout
+        title="Invitation"
+        description="This invitation link is incomplete. Ask whoever invited you to send it again."
+      >
+        <Link href="/sign-in" className={secondaryButtonClass}>
+          Go to sign in
+        </Link>
+      </AuthLayout>
     );
   }
 
   const session = await currentSession();
 
   return (
-    <main className="auth-shell">
-      <h1>You have been invited</h1>
-      <p className="auth-subtitle">
-        Accepting adds you to the organization that invited you, with the role they chose. You can
-        leave at any time by asking an owner.
-      </p>
-
+    <AuthLayout
+      title="You have been invited"
+      description="Accepting adds you to the organization that invited you, with the role they chose. You can leave at any time by asking an owner."
+    >
       {session.ok ? (
         <AcceptInvitationForm token={token} />
       ) : (
-        <>
+        <div className="grid gap-5">
           <ActivateInvitationForm token={token} />
-          <div className="auth-links">
-            <Link href="/sign-in">Already have an account? Sign in to accept</Link>
-          </div>
-        </>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            <Link href="/sign-in" className={linkClass}>
+              Already have an account? Sign in to accept
+            </Link>
+          </p>
+        </div>
       )}
-    </main>
+    </AuthLayout>
   );
 }

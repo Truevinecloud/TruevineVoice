@@ -1,5 +1,8 @@
 import { Suspense } from 'react';
 
+import { AuthLayout } from '../shared/AuthLayout';
+import { infoAlertClass } from '../shared/styling';
+
 import { VerifyEmail } from './VerifyEmail';
 
 /**
@@ -10,11 +13,10 @@ import { VerifyEmail } from './VerifyEmail';
  */
 export default function VerifyEmailPage(): React.JSX.Element {
   return (
-    <main className="auth-shell">
-      <h1>Verify your email</h1>
-      <Suspense fallback={<p>Verifying your email...</p>}>
+    <AuthLayout title="Verify your email">
+      <Suspense fallback={<p className={infoAlertClass}>Verifying your email...</p>}>
         <VerifyEmail />
       </Suspense>
-    </main>
+    </AuthLayout>
   );
 }

@@ -1,4 +1,11 @@
-﻿:root {
+﻿@import "tailwindcss";
+
+/*
+ * Tailwind CSS v4 (CSS-first). The hand-written rules below remain the design
+ * system for the existing operations surfaces; the unauthenticated platform
+ * sign-in additionally uses utilities for layout (see PlatformSignIn).
+ */
+:root {
   color-scheme: light dark;
 
   --page-bg: #14161a;

@@ -1,10 +1,11 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { api } from '../lib/api';
 import { ModalDialog } from './modal-dialog';
+import { PlatformSignIn } from './PlatformSignIn';
 import { reasonCodeLabel } from './reason-code-labels';
 
 type Organization = {
@@ -150,8 +151,6 @@ export default function OperationsDashboard() {
   const [observability, setObservability] = useState<ObservabilityState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [lastUpdated, setLastUpdated] = useState('');
   const [busy, setBusy] = useState(false);
@@ -253,15 +252,16 @@ export default function OperationsDashboard() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function signIn(signInEmail: string, signInPassword: string) {
     setBusy(true);
     // The submit button carries the in-progress label. Do not put it in
     // `message`: load() intentionally preserves metrics-failure messages, so
     // a stale "Signing in…" notice would survive a successful sign-in.
     try {
-      await api('/auth/sign-in', { method: 'POST', body: JSON.stringify({ email, password }) });
-      setPassword('');
+      await api('/auth/sign-in', {
+        method: 'POST',
+        body: JSON.stringify({ email: signInEmail, password: signInPassword }),
+      });
       window.dispatchEvent(new Event('truevine:session-changed'));
       await load();
     } catch {
@@ -426,6 +426,18 @@ export default function OperationsDashboard() {
   const canSuspendTenant =
     operator?.platformRole === 'OPERATIONS_ADMIN' || operator?.platformRole === 'PLATFORM_OWNER';
 
+  if (!operator) {
+    return (
+      <PlatformSignIn
+        busy={busy}
+        loading={loading}
+        message={message}
+        error={error}
+        onSignIn={(signInEmail, signInPassword) => void signIn(signInEmail, signInPassword)}
+      />
+    );
+  }
+
   return (
     <main className="operations-shell platform-admin-shell">
       <header className="topbar">
@@ -444,23 +456,7 @@ export default function OperationsDashboard() {
       {message && <p className="notice" role="status">{message}</p>}
       {error && <p className="notice form-error" role="alert">{error}</p>}
 
-      {!operator ? (
-        <form className="card sign-in" onSubmit={(event) => void signIn(event)}>
-          <h2>Platform sign in</h2>
-          <label>
-            Email
-            <input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required />
-          </label>
-          <label>
-            Password
-            <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
-          </label>
-          <button disabled={busy || loading} type="submit">
-            {busy ? 'Signing in…' : 'Sign in'}
-          </button>
-        </form>
-      ) : (
-        <>
+      <>
           <section className="health-grid" aria-label="Service health">
             <HealthCard label="API" value={health?.application.status ?? 'unknown'} />
             <HealthCard label="PostgreSQL" value={health?.application.dependencies.postgres?.status ?? 'unknown'} />
@@ -798,8 +794,7 @@ export default function OperationsDashboard() {
             Organization suspension blocks all member access (including campaign APIs) until an operator
             reactivates it. Both actions require a reason and are recorded in the audit trail.
           </p>
-        </>
-      )}
+      </>
 
       {stopTarget && (
         <ModalDialog
