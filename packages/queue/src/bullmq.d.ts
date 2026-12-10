@@ -21,16 +21,10 @@ declare module 'bullmq' {
   }
 
   export interface QueueOptions {
-    connection: RedisOptions | Redis | RedisConnectionClient | Record<string, unknown>;
+    connection: RedisOptions | Redis | Record<string, unknown>;
     defaultJobOptions?: JobOptions;
     limiter?: RateLimiterOptions;
     prefix?: string;
-    [key: string]: unknown;
-  }
-
-  export interface RedisConnectionClient {
-    connect(): Promise<void>;
-    duplicate(): Redis;
     [key: string]: unknown;
   }
 
@@ -40,7 +34,7 @@ declare module 'bullmq' {
   }
 
   export interface WorkerOptions {
-    connection: RedisOptions | Redis | RedisConnectionClient | Record<string, unknown>;
+    connection: RedisOptions | Redis | Record<string, unknown>;
     concurrency?: number;
     limiter?: RateLimiterOptions;
     prefix?: string;
@@ -48,7 +42,7 @@ declare module 'bullmq' {
   }
 
   export interface FlowProducerOptions {
-    connection: RedisOptions | Redis | RedisConnectionClient;
+    connection: RedisOptions | Redis | Record<string, unknown>;
   }
 
   export interface FlowJobOptions {

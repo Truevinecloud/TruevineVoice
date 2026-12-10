@@ -138,6 +138,8 @@ export class AuthService {
         this.failureLimit,
         this.lockoutMs,
         this.resetCooldownMs,
+        this.emailVerificationTtlMs,
+        this.provisioningStore,
         this.transactions,
       );
       const locked = current.lockedUntil !== null && current.lockedUntil > now;
@@ -208,6 +210,8 @@ export class AuthService {
         this.failureLimit,
         this.lockoutMs,
         this.resetCooldownMs,
+        this.emailVerificationTtlMs,
+        this.provisioningStore,
         this.transactions,
       );
 
@@ -575,6 +579,8 @@ export class AuthService {
         this.failureLimit,
         this.lockoutMs,
         this.resetCooldownMs,
+        this.emailVerificationTtlMs,
+        this.provisioningStore,
         this.transactions,
       );
 
@@ -605,11 +611,11 @@ export class AuthService {
    * would be reversible by the user rather than by us, which is the opposite of
    * the point.
    *
-   * Reactivation requires an operator-reviewed recovery policy. Password reset
-   * must not automatically undo a security suspension. There is deliberately no "reactivate me" button: an
-   * account a user could switch off and on at will would make suspension
-   * meaningless as a response to abuse.
-   */
+    * Reactivation requires an operator-reviewed recovery policy. Password reset
+    * must not automatically undo a security suspension. There is deliberately no "reactivate me" button: an
+    * account a user could switch off and on at will would make suspension
+    * meaningless as a response to abuse.
+    */
   async deactivateAccount(userId: string): Promise<void> {
     return this.transactions.run(async (stores) => {
       const scoped = new AuthService(
@@ -621,6 +627,8 @@ export class AuthService {
         this.failureLimit,
         this.lockoutMs,
         this.resetCooldownMs,
+        this.emailVerificationTtlMs,
+        this.provisioningStore,
         this.transactions,
       );
       await stores.lockUser(userId);

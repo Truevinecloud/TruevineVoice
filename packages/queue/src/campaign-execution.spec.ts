@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueueOptions } from 'bullmq';
 import { CAMPAIGN_EXECUTION_QUEUE, createCampaignExecutionQueue } from './campaign-execution.js';

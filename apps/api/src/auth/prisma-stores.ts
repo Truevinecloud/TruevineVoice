@@ -101,6 +101,7 @@ export class PrismaSecurityTransaction implements SecurityTransaction {
         customRole: tx.customRole,
         rolePermission: tx.rolePermission,
         roleAssignment: tx.roleAssignment,
+        emailVerificationToken: tx.emailVerificationToken,
         $queryRaw: tx.$queryRaw.bind(tx),
         $transaction: (callback) => callback(tx),
       };
