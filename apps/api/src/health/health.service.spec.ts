@@ -16,6 +16,7 @@ function buildService(overrides: {
     databaseUrl: 'postgresql://unused/unused',
     redisUrl: 'redis://unused:6379',
     healthTimeoutMs: 50,
+    publicRegistrationEnabled: false,
     serviceName: 'truevine-voice-api',
   };
 

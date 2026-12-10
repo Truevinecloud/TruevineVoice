@@ -28,6 +28,7 @@ const TEST_CONFIG: ApiConfig = Object.freeze({
   databaseUrl: 'postgresql://stub/stub',
   redisUrl: 'redis://stub:6379',
   healthTimeoutMs: 50,
+  publicRegistrationEnabled: false,
   serviceName: 'truevine-voice-api',
 });
 

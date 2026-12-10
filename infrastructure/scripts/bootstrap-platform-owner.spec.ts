@@ -225,6 +225,7 @@ describe('first-owner orchestration and private handoff', () => {
         id: result.userId,
         email: f.options.email,
         passwordHash: 'synthetic-unusable-hash',
+        emailVerified: true,
       },
     });
     expect(f.transaction.platformRoleAssignment.create).toHaveBeenCalledWith({

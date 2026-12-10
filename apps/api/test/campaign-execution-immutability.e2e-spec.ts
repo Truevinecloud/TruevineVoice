@@ -17,7 +17,7 @@ import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
 
-const TEST_CONFIG: ApiConfig = Object.freeze({ host: '127.0.0.1', port: 0, environment: 'test', version: '0.1.0-test', databaseUrl: 'postgresql://stub/stub', redisUrl: 'redis://stub:6379', healthTimeoutMs: 50, serviceName: 'truevine-voice-api' });
+const TEST_CONFIG: ApiConfig = Object.freeze({ host: '127.0.0.1', port: 0, environment: 'test', version: '0.1.0-test', databaseUrl: 'postgresql://stub/stub', redisUrl: 'redis://stub:6379', healthTimeoutMs: 50, publicRegistrationEnabled: false, serviceName: 'truevine-voice-api' });
 const mockCampaignExecutionQueue = { add: vi.fn(async () => ({ id: 'mock-job' })) };
 const PASSWORD = 'a-long-enough-passphrase';
 let app: INestApplication; let database: PrismaClient;
