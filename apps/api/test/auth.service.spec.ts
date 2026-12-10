@@ -588,7 +588,7 @@ describe('AuthService registration', () => {
 
     // Verification email should be sent
     expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].to).toBe('newuser@example.invalid');
+    expect(sentEmails[0]!.to).toBe('newuser@example.invalid');
   });
 
   it('returns generic success for duplicate email to avoid enumeration', async () => {
@@ -685,7 +685,7 @@ describe('AuthService registration', () => {
     expect(auth.users).toHaveLength(0);
     // Only the default org should exist
     expect(organizations.organizations).toHaveLength(1);
-    expect(organizations.organizations[0].id).toBe('org-1');
+    expect(organizations.organizations[0]!.id).toBe('org-1');
   });
 });
 
@@ -837,7 +837,7 @@ describe('AuthService resend email verification', () => {
     await service.resendEmailVerification('resend@example.invalid', CONTEXT);
 
     expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0].to).toBe('resend@example.invalid');
+    expect(sentEmails[0]!.to).toBe('resend@example.invalid');
   });
 
   it('returns silently for unknown email to avoid enumeration', async () => {
@@ -864,10 +864,10 @@ describe('AuthService resend email verification', () => {
     // Old token should be expired, new token created
     expect(auth.emailVerificationTokens.length).toBe(initialTokens + 1);
     // The old token should be expired
-    const oldToken = auth.emailVerificationTokens[0];
+    const oldToken = auth.emailVerificationTokens[0]!;
     expect(oldToken.expiresAt.getTime()).toBeLessThan(Date.now());
     // The new token should be valid
-    const newToken = auth.emailVerificationTokens[1];
+    const newToken = auth.emailVerificationTokens[1]!;
     expect(newToken.expiresAt.getTime()).toBeGreaterThan(Date.now());
     expect(newToken.usedAt).toBeNull();
   });

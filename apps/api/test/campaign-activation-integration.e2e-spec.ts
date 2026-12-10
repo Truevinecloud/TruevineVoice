@@ -61,7 +61,7 @@ describe('CampaignActivationService integration (disposable DB/Redis)', () => {
       await tx.$executeRaw`INSERT INTO wallet_entries (organization_id, id, amount_minor, currency, reference, description) VALUES (${ORG}::uuid, ${randomUUID()}::uuid, 100000, 'UGX', ${`fund-${RUN}`}, 'funding')`;
     });
 
-    queue = new Queue(`activation-${RUN}`, { ...createBullConnection({ url: redisUrl } as never) });
+    queue = new Queue(`activation-${RUN}`, { ...createBullConnectionOptions(redisUrl) });
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(APP_CONFIG).useValue(TEST_CONFIG)
       .overrideProvider(DATABASE_CLIENT).useValue(db)

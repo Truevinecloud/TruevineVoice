@@ -15,6 +15,7 @@ export {
   PLATFORM_ROLE_PERMISSIONS,
   PLATFORM_ROLES,
   type OrganizationPermission,
+  type OrganizationRole,
   type PlatformPermission,
 } from './permissions.js';
 
@@ -73,6 +74,7 @@ export {
   sessionInvalid,
   termsAcceptanceRequired,
   unauthenticated,
+  InvitationActivationConflict,
   type AuthErrorCode,
 } from './errors.js';
 
@@ -103,7 +105,6 @@ export type {
   NewOrganization,
   InvitationActivationResult,
   InvitationActivationUser,
-  InvitationActivationConflict,
   MembershipChangeFailure,
   MembershipChangeResult,
   AuditEventInput,

@@ -66,6 +66,7 @@ type TransactionClient = Pick<
   | 'customRole'
   | 'rolePermission'
   | 'roleAssignment'
+  | 'emailVerificationToken'
   | '$queryRaw'
 >;
 export type SecurityDatabase = TransactionClient & {
@@ -815,6 +816,7 @@ export class PrismaProvisioningStore {
           id: createdUser.id,
           email: createdUser.email,
           status: createdUser.status as UserRecord['status'],
+          emailVerified: createdUser.emailVerified,
           passwordHash: createdUser.passwordHash,
           failedLoginCount: createdUser.failedLoginCount,
           lockedUntil: createdUser.lockedUntil,

@@ -656,6 +656,7 @@ export class FakeProvisioningStore implements ProvisioningStore {
       organizationId: createdOrganization.id,
       userId: createdUser.id,
       role: 'OWNER',
+      createdAt: new Date(),
     });
     return { user: createdUser, organization: createdOrganization };
   }
