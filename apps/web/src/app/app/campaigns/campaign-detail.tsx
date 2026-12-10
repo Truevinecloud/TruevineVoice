@@ -290,6 +290,20 @@ export function CampaignDetail({
     }
   }
 
+  async function runLifecycle(action: 'pause' | 'resume' | 'cancel'): Promise<void> {
+    setBusy(action);
+    setError('');
+    try {
+      const refreshed = await request<Campaign>(`${base}/${action}`, { method: 'POST', body: {} });
+      onUpdated(refreshed);
+      setConfirmAction(null);
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="campaign-detail" aria-labelledby="campaign-detail-heading">
       <header className="campaign-detail__header">
@@ -380,6 +394,28 @@ export function CampaignDetail({
           <dd>{formatDateTime(campaign.updatedAt)}</dd>
         </div>
       </dl>
+
+      {!draft && canUpdate && (
+        <div className="campaign-detail__lifecycle">
+          <h3 className="campaign-detail__section-title">Campaign controls</h3>
+          <p className="campaign-detail__muted">
+            Pause prevents new dispatch. Cancel stops future dispatch and cannot be resumed. Emergency-stopped campaigns require platform action.
+          </p>
+          <div className="campaign-detail__actions">
+            {campaign.status === 'ACTIVE' && campaign.dispatchState !== 'PAUSED' && campaign.dispatchState !== 'CANCELLED' && !campaign.emergencyStoppedAt && (
+              <button className="button-secondary" type="button" disabled={busy !== null} onClick={() => void runLifecycle('pause')}>Pause</button>
+            )}
+            {campaign.status === 'ACTIVE' && campaign.dispatchState === 'PAUSED' && !campaign.emergencyStoppedAt && (
+              <button className="button-secondary" type="button" disabled={busy !== null} onClick={() => void runLifecycle('resume')}>Resume</button>
+            )}
+            {campaign.status === 'ACTIVE' && campaign.dispatchState !== 'CANCELLED' && !campaign.emergencyStoppedAt && (
+              <button className="button-secondary button-danger" type="button" disabled={busy !== null} onClick={() => { if (window.confirm('Cancel this campaign? Future dispatch will stop.')) void runLifecycle('cancel'); }}>Cancel campaign</button>
+            )}
+          </div>
+          {campaign.dispatchState === 'CANCELLED' && <p className="campaign-detail__muted">This campaign is cancelled. No further dispatch will occur.</p>}
+          {campaign.emergencyStoppedAt && <p className="campaign-detail__muted">Emergency stopped at {formatDateTime(campaign.emergencyStoppedAt)}.</p>}
+        </div>
+      )}
 
       {draft ? (
         <div className="campaign-detail__draft">
