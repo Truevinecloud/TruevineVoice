@@ -19,6 +19,7 @@ import {
   hintClass,
   inputClass,
   labelClass,
+  linkClass,
   primaryButtonClass,
   secondaryButtonClass,
   successAlertClass,
@@ -182,6 +183,18 @@ export function SignUpForm(): React.JSX.Element {
         >
           {busy ? 'Creating account...' : 'Create account'}
         </button>
+
+        <p className="text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+          By creating an account, you agree to our{' '}
+          <a href="/legal/terms" className={linkClass}>
+            Terms of Service
+          </a>{' '}
+          and{' '}
+          <a href="/legal/privacy" className={linkClass}>
+            Privacy Policy
+          </a>
+          .
+        </p>
       </div>
 
       <AuthDivider>or continue with</AuthDivider>

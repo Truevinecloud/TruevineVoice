@@ -59,7 +59,7 @@ function WaveformArt(): React.JSX.Element {
     <svg
       viewBox="0 0 720 160"
       preserveAspectRatio="none"
-      className="pointer-events-none absolute inset-x-0 bottom-0 h-44 w-full text-white/15"
+      className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full text-white/10"
       aria-hidden="true"
       focusable="false"
     >
@@ -122,7 +122,7 @@ export function AuthLayout({ title, description, children }: AuthLayoutProps): R
             {title}
           </h1>
           {description !== undefined && (
-            <p className="mt-2 mb-8 text-[0.95rem] leading-relaxed text-slate-500 dark:text-slate-400">
+            <p className="mt-3 mb-8 text-[0.95rem] leading-relaxed text-slate-500 dark:text-slate-400">
               {description}
             </p>
           )}
