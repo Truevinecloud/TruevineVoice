@@ -10,6 +10,10 @@
 export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly pattern: RegExp }> = [
   // Authentication. Mutations are reachable, but the API's CSRF guard applies.
   { method: 'POST', pattern: /^\/auth\/sign-in$/ },
+  { method: 'POST', pattern: /^\/auth\/register$/ },
+  { method: 'POST', pattern: /^\/auth\/verify-email$/ },
+  { method: 'POST', pattern: /^\/auth\/resend-verification$/ },
+  { method: 'GET', pattern: /^\/auth\/registration-availability$/ },
   { method: 'POST', pattern: /^\/auth\/sign-out$/ },
   { method: 'POST', pattern: /^\/auth\/terms\/accept$/ },
   { method: 'GET', pattern: /^\/auth\/terms$/ },
