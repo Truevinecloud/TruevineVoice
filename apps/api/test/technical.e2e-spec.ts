@@ -98,11 +98,11 @@ beforeAll(async () => {
       INSERT INTO organizations (id, slug, name, updated_at) VALUES
         (${ORG_A}::uuid, ${`technical-a-${RUN}`}, 'Technical Tenant Alpha', now())`;
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, now()),
-        (${TECHNICAL_ADMIN}::uuid, ${EMAIL_TECHNICAL}, ${passwordHash}, now()),
-        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, now()),
-        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, now())`;
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, true, now()),
+        (${TECHNICAL_ADMIN}::uuid, ${EMAIL_TECHNICAL}, ${passwordHash}, true, now()),
+        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, true, now()),
+        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, true, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now())`;

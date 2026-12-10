@@ -115,13 +115,13 @@ beforeAll(async () => {
     await tx.$executeRaw`
       UPDATE organizations SET suspended_at = now() WHERE id = ${ORG_B}::uuid`;
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, now()),
-        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, now()),
-        (${MEMBER_B}::uuid, ${EMAIL_MEMBER_B}, ${passwordHash}, now()),
-        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, now()),
-        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, now()),
-        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, now())`;
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, true, now()),
+        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, true, now()),
+        (${MEMBER_B}::uuid, ${EMAIL_MEMBER_B}, ${passwordHash}, true, now()),
+        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, true, now()),
+        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, true, now()),
+        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, true, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now()),

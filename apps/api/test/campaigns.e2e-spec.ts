@@ -135,13 +135,13 @@ beforeAll(async () => {
     const passwordHash = await hashPassword(PASSWORD);
 
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, now()),
-        (${USER_ADMIN}::uuid, ${EMAIL_ADMIN}, ${passwordHash}, now()),
-        (${USER_CM}::uuid, ${EMAIL_CM}, ${passwordHash}, now()),
-        (${USER_BILLING}::uuid, ${EMAIL_BILLING}, ${passwordHash}, now()),
-        (${USER_VIEWER}::uuid, ${EMAIL_VIEWER}, ${passwordHash}, now()),
-        (${USER_FOREIGN}::uuid, ${EMAIL_FOREIGN}, ${passwordHash}, now())
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, true, now()),
+        (${USER_ADMIN}::uuid, ${EMAIL_ADMIN}, ${passwordHash}, true, now()),
+        (${USER_CM}::uuid, ${EMAIL_CM}, ${passwordHash}, true, now()),
+        (${USER_BILLING}::uuid, ${EMAIL_BILLING}, ${passwordHash}, true, now()),
+        (${USER_VIEWER}::uuid, ${EMAIL_VIEWER}, ${passwordHash}, true, now()),
+        (${USER_FOREIGN}::uuid, ${EMAIL_FOREIGN}, ${passwordHash}, true, now())
     `;
 
     await tx.$executeRaw`

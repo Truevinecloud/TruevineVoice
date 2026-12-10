@@ -136,10 +136,10 @@ beforeAll(async () => {
     const passwordHash = await hashPassword(PASSWORD);
 
     await tx.$executeRaw`
-    INSERT INTO users (id, email, password_hash, updated_at) VALUES
-      (${USER_A}::uuid, ${EMAIL_A}, ${passwordHash}, now()),
-      (${USER_B}::uuid, ${EMAIL_B}, ${passwordHash}, now()),
-      (${USER_DEACTIVATE}::uuid, ${EMAIL_DEACTIVATE}, ${passwordHash}, now())
+    INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+      (${USER_A}::uuid, ${EMAIL_A}, ${passwordHash}, true, now()),
+      (${USER_B}::uuid, ${EMAIL_B}, ${passwordHash}, true, now()),
+      (${USER_DEACTIVATE}::uuid, ${EMAIL_DEACTIVATE}, ${passwordHash}, true, now())
   `;
 
     await tx.$executeRaw`

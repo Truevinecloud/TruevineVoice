@@ -179,13 +179,13 @@ beforeAll(async () => {
         (${ORG_B}::uuid, ${`auditor-b-${RUN}`}, 'Auditor Tenant Beta', now()),
         (${FINANCIAL_ORG}::uuid, ${FINANCIAL_ORG_SLUG}, ${FINANCIAL_ORG_NAME}, now())`;
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, now()),
-        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, now()),
-        (${OWNER_FINANCIAL}::uuid, ${EMAIL_OWNER_FINANCIAL}, ${passwordHash}, now()),
-        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, now()),
-        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, now()),
-        (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, now())`;
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, true, now()),
+        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, true, now()),
+        (${OWNER_FINANCIAL}::uuid, ${EMAIL_OWNER_FINANCIAL}, ${passwordHash}, true, now()),
+        (${AUDITOR}::uuid, ${EMAIL_AUDITOR}, ${passwordHash}, true, now()),
+        (${SUPPORT_ADMIN}::uuid, ${EMAIL_SUPPORT}, ${passwordHash}, true, now()),
+        (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, true, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now()),

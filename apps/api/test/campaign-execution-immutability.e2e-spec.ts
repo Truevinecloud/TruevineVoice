@@ -46,9 +46,9 @@ beforeAll(async () => {
         (${ORG_B}::uuid, ${`exec-guard-b-${RUN}`}, ${`Exec Guard B ${RUN}`}, now())
     `;
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, now()),
-        (${USER_ADMIN}::uuid, ${EMAIL_ADMIN}, ${passwordHash}, now())
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${USER_OWNER}::uuid, ${EMAIL_OWNER}, ${passwordHash}, true, now()),
+        (${USER_ADMIN}::uuid, ${EMAIL_ADMIN}, ${passwordHash}, true, now())
     `;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES

@@ -50,7 +50,7 @@ describe('CampaignActivationService integration (disposable DB/Redis)', () => {
     const passwordHash = await hashPassword('a-long-enough-passphrase');
     await db.$transaction(async (tx) => {
       await tx.$executeRaw`INSERT INTO organizations (id, slug, name, spending_cap_minor, updated_at) VALUES (${ORG}::uuid, ${`act-${RUN}`}, 'Act Org', 1000000, now())`;
-      await tx.$executeRaw`INSERT INTO users (id, email, password_hash, updated_at) VALUES (${USER}::uuid, ${EMAIL}, ${passwordHash}, now())`;
+      await tx.$executeRaw`INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES (${USER}::uuid, ${EMAIL}, ${passwordHash}, true, now())`;
       await tx.$executeRaw`INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES (${ORG}::uuid, ${USER}::uuid, 'OWNER', now())`;
       await tx.$executeRaw`INSERT INTO audio_assets (organization_id, id, created_by_user_id, name, source, mime_type, storage_key, checksum_sha256, byte_size, created_at) VALUES (${ORG}::uuid, ${AUDIO}::uuid, ${USER}::uuid, 'Msg', 'RECORDING', 'audio/mpeg', ${`${ORG}/audio/${RUN}.mp3`}, ${'a'.repeat(64)}, 1000, now())`;
       await tx.$executeRaw`INSERT INTO contact_groups (organization_id, id, name, normalized_name, created_by_user_id, updated_at) VALUES (${ORG}::uuid, ${GROUP}::uuid, 'G', ${`g-${RUN}`}, ${USER}::uuid, now())`;

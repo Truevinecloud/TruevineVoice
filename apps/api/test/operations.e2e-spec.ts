@@ -115,12 +115,12 @@ beforeAll(async () => {
         (${ORG_A}::uuid, ${`ops-a-${RUN}`}, 'Operations Tenant A', now()),
         (${ORG_B}::uuid, ${`ops-b-${RUN}`}, 'Operations Tenant B', now())`;
     await tx.$executeRaw`
-      INSERT INTO users (id, email, password_hash, updated_at) VALUES
-        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, now()),
-        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, now()),
-        (${MANAGER_B}::uuid, ${EMAIL_MANAGER_B}, ${passwordHash}, now()),
-        (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, now()),
-        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, now())`;
+      INSERT INTO users (id, email, password_hash, email_verified, updated_at) VALUES
+        (${OWNER_A}::uuid, ${EMAIL_OWNER_A}, ${passwordHash}, true, now()),
+        (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, true, now()),
+        (${MANAGER_B}::uuid, ${EMAIL_MANAGER_B}, ${passwordHash}, true, now()),
+        (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, true, now()),
+        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, true, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now()),
