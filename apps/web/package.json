@@ -5,7 +5,7 @@
   "description": "Truevine Voice customer web application (Next.js)",
   "license": "UNLICENSED",
   "scripts": {
-    "dev": "next dev --port 3000",
+    "dev": "next dev --port 3000 --webpack",
     "build": "next build --webpack",
     "clean": "node -e \"require('node:fs').rmSync('.next',{recursive:true,force:true})\"",
     "start": "next start --port 3000",

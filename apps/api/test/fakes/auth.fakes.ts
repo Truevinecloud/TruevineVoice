@@ -111,6 +111,7 @@ export class FakeAuthStore implements AuthStore {
   users: Mutable<UserRecord>[] = [];
   sessions: Array<{ session: NewSession; revokedAt: Date | null }> = [];
   resetTokens: Array<Mutable<NewPasswordResetToken & { usedAt: Date | null }>> = [];
+  emailVerificationTokens: Array<Mutable<NewEmailVerificationToken & { usedAt: Date | null }>> = [];
   terms: Array<{ userId: string; termsVersion: string }> = [];
   touched: string[] = [];
 
@@ -219,6 +220,27 @@ export class FakeAuthStore implements AuthStore {
 
   async revokeAllPasswordResetTokens(userId: string): Promise<void> {
     for (const token of this.resetTokens) {
+      if (token.userId === userId) token.expiresAt = new Date(0);
+    }
+  }
+
+  async createEmailVerificationToken(token: NewEmailVerificationToken): Promise<void> {
+    this.emailVerificationTokens.push({ ...token, usedAt: null });
+  }
+
+  async findEmailVerificationTokenByHash(tokenHash: string) {
+    return this.emailVerificationTokens.find((token) => token.tokenHash === tokenHash);
+  }
+
+  async markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean> {
+    const token = this.emailVerificationTokens.find((candidate) => candidate.id === id);
+    if (!token || token.usedAt !== null) return false;
+    token.usedAt = now;
+    return true;
+  }
+
+  async revokeAllEmailVerificationTokens(userId: string): Promise<void> {
+    for (const token of this.emailVerificationTokens) {
       if (token.userId === userId) token.expiresAt = new Date(0);
     }
   }
@@ -615,6 +637,7 @@ export class FakeProvisioningStore implements ProvisioningStore {
       id: user.id,
       email: user.email,
       status: 'ACTIVE' as const,
+      emailVerified: false,
       passwordHash: user.passwordHash,
       failedLoginCount: 0,
       lockedUntil: null,
