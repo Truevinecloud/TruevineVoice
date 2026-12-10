@@ -28,6 +28,7 @@ import type {
   NewSession,
   NewUser,
   NewOrganization,
+  NewEmailVerificationToken,
   OrganizationRecord,
   OrganizationStore,
   PlatformRoleRecord,
@@ -35,8 +36,8 @@ import type {
   ProvisioningStore,
   SessionRecord,
   UserRecord,
-} from '../../src/auth/auth.store.js';
-import type { MembershipRole, PlatformRole } from '../../src/auth/prisma-types.js';
+} from '@truevine/auth';
+import type { MembershipRole, PlatformRole } from '@truevine/auth';
 
 /**
  * A mutable view of a record type.

@@ -43,8 +43,9 @@ import type {
   PlatformRoleStore,
   SessionRecord,
   UserRecord,
-} from './auth.store.js';
-import { InvitationActivationConflict } from './auth.store.js';
+  NewEmailVerificationToken,
+} from '@truevine/auth';
+import { InvitationActivationConflict } from '@truevine/auth';
 import type { MembershipRole } from './prisma-types.js';
 import { DATABASE_CLIENT } from '../tokens.js';
 

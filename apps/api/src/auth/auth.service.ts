@@ -24,7 +24,6 @@ import {
   AuthError,
   PASSWORD_RESET_TTL_MS,
   SESSION_TTL_MS,
-  EMAIL_VERIFICATION_TTL_MS,
   assertKnownAuditAction,
   checkEmail,
   generateToken,
@@ -37,7 +36,7 @@ import {
 import { checkPassword, hashPassword, verifyPassword } from '@truevine/auth/passwords';
 import { passwordResetMessage, emailVerificationMessage, type EmailSender } from '@truevine/messaging';
 
-import type { AuthStore, AuditStore } from './auth.store.js';
+import type { AuthStore, AuditStore } from '@truevine/auth';
 import type { RateLimiter } from './rate-limiter.js';
 import {
   AUDIT_STORE,
@@ -49,6 +48,7 @@ import {
   SIGN_IN_FAILURE_LIMIT,
   SIGN_IN_LOCKOUT_MS,
   WEB_PUBLIC_URL,
+  EMAIL_VERIFICATION_TTL_MS,
 } from './tokens.js';
 
 /** Where a request came from, for rate limiting and audit. */
