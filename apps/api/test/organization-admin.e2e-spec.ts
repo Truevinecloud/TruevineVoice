@@ -175,7 +175,7 @@ beforeAll(async () => {
     });
 
     for (const [organizationId, userId, role] of FIXTURES) {
-      await tx.user.create({ data: { id: userId, email: emailOf(userId), passwordHash } });
+      await tx.user.create({ data: { id: userId, email: emailOf(userId), passwordHash, emailVerified: true } });
       await tx.membership.create({ data: { organizationId, userId, role } });
     }
   });

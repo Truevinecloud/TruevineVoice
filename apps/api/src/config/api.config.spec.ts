@@ -27,6 +27,23 @@ describe('loadApiConfig', () => {
     expect(config.audioStorage).toBeNull();
     expect(config.audioTtsRegion).toBeNull();
     expect(config.paymentCredentialEncryptionKey).toBeNull();
+    expect(config.publicRegistrationEnabled).toBe(false);
+  });
+
+  it('enables public registration only for the explicit true value', () => {
+    const enabled = loadApiConfig({
+      DATABASE_URL: 'postgresql://localhost/db',
+      REDIS_URL: 'redis://localhost:6379',
+      PUBLIC_REGISTRATION_ENABLED: 'true',
+    });
+    expect(enabled.publicRegistrationEnabled).toBe(true);
+
+    const other = loadApiConfig({
+      DATABASE_URL: 'postgresql://localhost/db',
+      REDIS_URL: 'redis://localhost:6379',
+      PUBLIC_REGISTRATION_ENABLED: 'yes',
+    });
+    expect(other.publicRegistrationEnabled).toBe(false);
   });
 
   it('accepts a configured 32-byte payment credential key', () => {

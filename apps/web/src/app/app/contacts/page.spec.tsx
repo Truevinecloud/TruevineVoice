@@ -3,7 +3,7 @@ import {
   ORGANIZATION_ROLES,
   ORGANIZATION_ROLE_PERMISSIONS,
   type OrganizationRole,
-} from '@truevine/auth';
+} from '@truevine/auth/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ContactsPage from './page';
 import { ContactsNavigation } from './ContactsNavigation';

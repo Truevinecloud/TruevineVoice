@@ -246,6 +246,10 @@ export class FakeAuthStore implements AuthStore {
     }
   }
 
+  async markEmailVerified(userId: string): Promise<void> {
+    this.requireUser(userId).emailVerified = true;
+  }
+
   async setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void> {
     const user = this.requireUser(userId);
     user.passwordHash = passwordHash;
@@ -638,7 +642,7 @@ export class FakeProvisioningStore implements ProvisioningStore {
       id: user.id,
       email: user.email,
       status: 'ACTIVE' as const,
-      emailVerified: false,
+      emailVerified: user.emailVerified,
       passwordHash: user.passwordHash,
       failedLoginCount: 0,
       lockedUntil: null,

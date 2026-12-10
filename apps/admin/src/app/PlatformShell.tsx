@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState, type ReactNode } from 'react';
 
-import { canActAsPlatform, PLATFORM_ROLES, type PlatformRole } from '@truevine/auth';
+import { canActAsPlatform, PLATFORM_ROLES, type PlatformRole } from '@truevine/auth/client';
 
 import { api } from '../lib/api';
 

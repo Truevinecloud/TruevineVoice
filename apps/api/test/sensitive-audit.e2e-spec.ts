@@ -174,6 +174,7 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
           id,
           email: id + '@example.invalid',
           passwordHash: secretHash,
+          emailVerified: true,
         })),
       });
       await tx.organization.create({
@@ -972,6 +973,7 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
               id: provisionUser,
               email: provisionUser + '@example.invalid',
               passwordHash: secretHash,
+              emailVerified: true,
             },
             { id: provisionOrg, slug: provisionOrg, name: 'Should roll back' },
           );

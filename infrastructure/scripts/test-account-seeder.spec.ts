@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hashPassword, verifyPassword } from '@truevine/auth/passwords';
 import { NullEmailSender } from '@truevine/messaging';
 import { AuthService } from '../../apps/api/src/auth/auth.service.js';
-import { FakeAuthStore, FakeAuditStore, FakeOrganizationStore, FakeSecurityTransaction, aUser } from '../../apps/api/test/fakes/auth.fakes.js';
+import { FakeAuthStore, FakeAuditStore, FakeOrganizationStore, FakeSecurityTransaction, FakeCustomRoleStore, aUser } from '../../apps/api/test/fakes/auth.fakes.js';
 const modulePath = './test-account-seeder.mjs';
 const { runTestAccountSeeder, validateSeederConfiguration } = await import(modulePath);
 const inventoryPath = './qa-role-test-kit.mjs';
@@ -140,8 +140,20 @@ describe('developer-controlled test account seeder', () => {
     const auth = new FakeAuthStore();
     const audit = new FakeAuditStore();
     const organizations = new FakeOrganizationStore();
-    const service = new AuthService(auth, audit, { consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 99 }) },
-      new NullEmailSender(), 'https://localhost:3000', 3, 60000, 30000, new FakeSecurityTransaction(auth, organizations, audit));
+    const customRoles = new FakeCustomRoleStore();
+    const service = new AuthService(
+      auth,
+      audit,
+      { consume: async () => ({ allowed: true, retryAfterMs: 0, remaining: 99 }) },
+      new NullEmailSender(),
+      'https://localhost:3000',
+      3,
+      60000,
+      30000,
+      30000,
+      { createUserWithOrganization: async () => { throw new Error('not used'); } },
+      new FakeSecurityTransaction(auth, organizations, audit, customRoles),
+    );
     for (const account of INVENTORY) {
       const seeded = users.get(account.email);
       auth.users.push(aUser({ id: seeded.id, email: seeded.email, passwordHash: seeded.passwordHash }));

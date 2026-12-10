@@ -11,7 +11,7 @@ import {
   ORGANIZATION_ROLES,
   ORGANIZATION_ROLE_PERMISSIONS,
   type OrganizationRole,
-} from '@truevine/auth';
+} from '@truevine/auth/client';
 
 import type { Role } from './role-types';
 

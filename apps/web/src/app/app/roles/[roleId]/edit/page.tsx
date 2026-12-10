@@ -7,7 +7,7 @@ import { ApiError, ensureCsrfToken, request } from '../../../../../lib/api';
 import type { Me, MembershipSummary } from '../../../../../lib/session';
 import { selectMembership } from '../../../../../lib/organization-context';
 import { hasPermission } from '../../../../../lib/permissions';
-import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS, type OrganizationRole, isCustomDelegablePermission } from '@truevine/auth/client';
 import { ROLE_CATEGORIES } from '../../role-categories';
 import type { Role } from '../../../../../lib/role-types';
 import { PageHeader, SectionCard, Button, Input, Textarea, ConfirmDialog } from '../../../AppUI';

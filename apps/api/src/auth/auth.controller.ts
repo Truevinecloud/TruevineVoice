@@ -45,7 +45,7 @@ import { CurrentPrincipal } from './permission.decorators.js';
 import type { Principal } from './principal.js';
 import { SessionGuard } from './session.guard.js';
 import { TERMS_VERSION } from './tokens.js';
-import { ORGANIZATION_ROLES, isValidEmail, type OrganizationRole } from '@truevine/auth';
+import { ORGANIZATION_ROLES, isValidEmail, registrationUnavailable, type OrganizationRole } from '@truevine/auth';
 
 /** Request bodies, validated here so the service can assume well-formed input. */
 interface SignInBody {
@@ -196,6 +196,7 @@ export class AuthController {
     @Body() body: RegisterBody,
     @Req() request: Request,
   ): Promise<{ readonly message: string }> {
+    if (!this.config.publicRegistrationEnabled) throw registrationUnavailable();
     await this.authService.register(
       readString(body as Record<string, unknown>, 'email'),
       readString(body as Record<string, unknown>, 'password'),

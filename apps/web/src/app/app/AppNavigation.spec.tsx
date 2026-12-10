@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth/client';
 import type { MembershipSummary } from '../../lib/session';
 import { AppNavigation, organizationNavigationItems } from './AppNavigation';
 

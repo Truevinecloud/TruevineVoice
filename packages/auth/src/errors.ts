@@ -31,6 +31,7 @@ export const AUTH_ERROR_CODES = [
   'token_already_used',
   'password_too_weak',
   'email_already_registered',
+  'registration_unavailable',
   'invalid_email',
   'invalid_spending_cap',
   'cannot_remove_last_owner',
@@ -126,6 +127,15 @@ export function invalidCredentials(): AuthError {
 /** Password did not meet the policy. */
 export function passwordTooWeak(message: string): AuthError {
   return new AuthError('password_too_weak', message, 400);
+}
+
+/** Public registration is not switched on in this deployment. */
+export function registrationUnavailable(): AuthError {
+  return new AuthError(
+    'registration_unavailable',
+    'Registration is not available yet. Please check back later.',
+    503,
+  );
 }
 
 /** The principal tried to grant authority they do not hold. */

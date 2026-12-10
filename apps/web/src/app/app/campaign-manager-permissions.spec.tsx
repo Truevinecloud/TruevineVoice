@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth';
+import { ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth/client';
 import type { MembershipSummary } from '../../lib/session';
 import AudioPage from './audio/page';
 import BillingPage from './billing/page';

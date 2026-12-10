@@ -43,9 +43,9 @@ describe('RBAC-004 disposable PostgreSQL journey', () => {
     await database.$transaction(async (tx) => {
       await tx.user.createMany({
         data: [
-          { id: owner, email: `owner-${run}@example.invalid`, passwordHash },
-          { id: billing, email, passwordHash },
-          { id: foreign, email: `foreign-${run}@example.invalid`, passwordHash },
+          { id: owner, email: `owner-${run}@example.invalid`, passwordHash, emailVerified: true },
+          { id: billing, email, passwordHash, emailVerified: true },
+          { id: foreign, email: `foreign-${run}@example.invalid`, passwordHash, emailVerified: true },
         ],
       });
       await tx.organization.createMany({

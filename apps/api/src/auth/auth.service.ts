@@ -36,7 +36,7 @@ import {
 import { checkPassword, hashPassword, verifyPassword } from '@truevine/auth/passwords';
 import { passwordResetMessage, emailVerificationMessage, type EmailSender } from '@truevine/messaging';
 
-import type { AuthStore, AuditStore } from '@truevine/auth';
+import type { AuthStore, AuditStore, ProvisioningStore } from '@truevine/auth';
 import type { RateLimiter } from './rate-limiter.js';
 import {
   AUDIT_STORE,
@@ -95,7 +95,7 @@ export class AuthService {
     @Inject(SIGN_IN_LOCKOUT_MS) private readonly lockoutMs: number,
     @Inject(PASSWORD_RESET_COOLDOWN_MS) private readonly resetCooldownMs: number,
     @Inject(EMAIL_VERIFICATION_TTL_MS) private readonly emailVerificationTtlMs: number,
-    @Inject(PROVISIONING_STORE) private readonly provisioningStore: { createUserWithOrganization(user: { id: string; email: string; passwordHash: string }, organization: { id: string; slug: string; name: string }): Promise<{ user: { id: string; email: string; status: string; passwordHash: string; failedLoginCount: number; lockedUntil: Date | null; passwordChangedAt: Date }; organization: { id: string; slug: string; name: string; suspendedAt: Date | null } }> },
+    @Inject(PROVISIONING_STORE) private readonly provisioningStore: ProvisioningStore,
     @Inject(SECURITY_TRANSACTION) private readonly transactions: SecurityTransaction,
   ) {}
 
@@ -380,6 +380,7 @@ export class AuthService {
   async sendEmailVerification(userId: string): Promise<void> {
     const user = await this.authStore.findUserById(userId);
     if (!user) return;
+    if (user.emailVerified) return;
 
     const raw = generateToken();
     await this.transactions.run(async (stores) => {
@@ -416,8 +417,8 @@ export class AuthService {
   /**
    * Verifies a user's email address using the token from the verification link.
    *
-   * This activates the user's account (sets status to ACTIVE if it was PENDING)
-   * and marks the verification token as used. Returns the user ID on success.
+   * This marks the user's email address verified so they can sign in, and
+   * makes the verification token single-use. Returns the user ID on success.
    */
   async verifyEmail(rawToken: string): Promise<string> {
     const found = await this.authStore.findEmailVerificationTokenByHash(hashToken(rawToken));
@@ -450,10 +451,10 @@ export class AuthService {
       }
       const user = await stores.auth.findUserById(token.userId);
       if (!user) return 'invalid';
-      // Activate the user if they were in a pending state
-      if (user.status !== 'ACTIVE') {
-        await stores.auth.setUserSuspended(token.userId, false);
-      }
+      // Redeeming the link is what marks the address verified; sign-in is
+      // denied until this runs. Verification never reactivates a suspended
+      // account: reactivation stays an operator-reviewed decision.
+      await stores.auth.markEmailVerified(token.userId);
       await stores.audit.recordIdentity({
         actorUserId: token.userId,
         action: 'auth.email_verification_completed',
@@ -553,7 +554,7 @@ export class AuthService {
     const organizationId = randomUUID();
 
     await this.provisioningStore.createUserWithOrganization(
-      { id: userId, email: normalized.value, passwordHash },
+      { id: userId, email: normalized.value, passwordHash, emailVerified: false },
       { id: organizationId, slug: uniqueSlug, name: organizationName },
     );
 

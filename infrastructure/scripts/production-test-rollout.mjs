@@ -192,7 +192,7 @@ export async function executeRollout(approval, credentials, options = {}, depend
         const userIds = {};
         for (const { account } of accounts) {
           const id = randomUUID();
-          await tx.user.create({ data: { id, email: account.email, passwordHash: await hashPassword(credentials.passwords[account.email]) } });
+          await tx.user.create({ data: { id, email: account.email, passwordHash: await hashPassword(credentials.passwords[account.email]), emailVerified: true } });
           if (account.scope === 'organization') await tx.membership.create({ data: { organizationId: organization.id, userId: id, role: account.role } });
           else await tx.platformRoleAssignment.create({ data: { userId: id, role: account.role, grantedByUserId: owner.id } });
           userIds[account.role] = id;

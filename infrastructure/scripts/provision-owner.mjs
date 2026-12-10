@@ -135,7 +135,7 @@ export async function provisionOwner(options, dependencies) {
       const unusablePasswordHash = await hashPassword(randomBytes(32).toString('base64url'));
 
       await tx.user.create({
-        data: { id: userId, email: email.value, passwordHash: unusablePasswordHash },
+        data: { id: userId, email: email.value, passwordHash: unusablePasswordHash, emailVerified: true },
       });
 
       if (!existingOrganization) {

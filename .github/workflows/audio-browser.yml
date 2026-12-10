@@ -23,7 +23,8 @@ jobs:
           cache: npm
       - run: npm run ci:setup-npm
       - run: npm ci
-      - run: npm run build --workspace @truevine/auth
+      - run: npm run prisma:generate
+      - run: npm run build:packages
       - run: npm run build --workspace @truevine/web
       - name: Install pinned browser runtime
         run: npm exec --yes --package=playwright@1.58.2 -- playwright install --with-deps chromium webkit

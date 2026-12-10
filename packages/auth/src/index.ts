@@ -68,6 +68,7 @@ export {
   passwordTooWeak,
   permissionDenied,
   roleAssigned,
+  registrationUnavailable,
   roleNameConflict,
   roleNotFound,
   selfUnassignment,

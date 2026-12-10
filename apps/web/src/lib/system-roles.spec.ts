@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ORGANIZATION_ROLES, ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth';
+import { ORGANIZATION_ROLES, ORGANIZATION_ROLE_PERMISSIONS } from '@truevine/auth/client';
 
 import { systemRoles } from './system-roles';
 
