@@ -17,6 +17,7 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   Controller,
+  Get,
   HttpCode,
   Inject,
   Post,
@@ -60,6 +61,22 @@ export class AfricaTalkingCallbackController {
     @Inject(CallbackReceipts) private readonly receipts: CallbackReceipts,
     @Inject('AT_CALLBACK_API_KEY') private readonly expectedApiKey: string | null,
   ) {}
+
+  /**
+   * Minimal availability response (no secrets, no provider state). Distinguishes
+   * endpoint availability from provider readiness/auth configuration.
+   */
+  @Get()
+  @HttpCode(200)
+  availability(): { service: string; available: true; providerReady: boolean; message: string } {
+    return {
+      service: 'africastalking-voice-callback',
+      available: true,
+      providerReady: this.expectedApiKey !== null,
+      message:
+        'Callback endpoint is reachable. This does not confirm Africa\'s Talking dashboard configuration or provider readiness. POST requires valid callback authentication.',
+    };
+  }
 
   @Post()
   @HttpCode(202)

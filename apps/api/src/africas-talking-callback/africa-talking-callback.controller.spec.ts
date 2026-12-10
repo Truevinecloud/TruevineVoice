@@ -97,4 +97,21 @@ describe('AfricaTalkingCallbackController — fail-closed strict receipt intake'
     expect(second.receive.mock.calls[0]?.[0].eventKey).toBe(first.receive.mock.calls[0]?.[0].eventKey);
     expect(third.receive.mock.calls[0]?.[0].eventKey).not.toBe(first.receive.mock.calls[0]?.[0].eventKey);
   });
+
+  it('returns a non-sensitive availability response without requiring callback auth', () => {
+    const { handler, receive } = controller(null);
+    expect(handler.availability()).toEqual({
+      service: 'africastalking-voice-callback',
+      available: true,
+      providerReady: false,
+      message:
+        "Callback endpoint is reachable. This does not confirm Africa's Talking dashboard configuration or provider readiness. POST requires valid callback authentication.",
+    });
+    expect(receive).not.toHaveBeenCalled();
+  });
+
+  it('reports configured readiness separately from endpoint availability', () => {
+    const { handler } = controller('expected');
+    expect(handler.availability()).toMatchObject({ available: true, providerReady: true });
+  });
 });
