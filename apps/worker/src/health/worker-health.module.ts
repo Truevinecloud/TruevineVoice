@@ -4,6 +4,7 @@ import { ProviderMonitorRegistry } from '@truevine/shared';
 import { QueueMetricsService } from './queue-metrics.service.js';
 import { WorkerReadinessService } from './worker-readiness.service.js';
 import { ObservabilityService } from './observability.service.js';
+import { VoiceRuntimeModule } from '../voice-providers/voice-runtime.module.js';
 
 /**
  * Readiness reporting for the worker process.
@@ -12,6 +13,7 @@ import { ObservabilityService } from './observability.service.js';
  * and observability collection (metrics, alert evaluation, notification).
  */
 @Module({
+  imports: [VoiceRuntimeModule],
   providers: [
     WorkerReadinessService,
     QueueMetricsService,

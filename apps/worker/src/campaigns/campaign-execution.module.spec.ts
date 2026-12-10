@@ -12,7 +12,7 @@ import {
   SyntheticDispatchCostPolicy,
 } from '../reliability/dispatch-cost-policy.js';
 import { VoiceRuntimeModule } from '../voice-providers/voice-runtime.module.js';
-import { VoiceRuntimeService } from '../voice-providers/voice-runtime.service.js';
+import { VoiceRuntimeService, VoiceRuntimeUnavailableError } from '../voice-providers/voice-runtime.service.js';
 import { VOICE_RUNTIME_CONFIG_ENABLED } from '../voice-providers/voice-runtime.tokens.js';
 import {
   CampaignExecutionModule,
@@ -141,7 +141,7 @@ describe('stored-config runtime integration', () => {
     } as unknown as VoicePort;
   }
 
-  it('uses the runtime adapter and Africa\u2019s Talking callback source when enabled', async () => {
+  it('defers runtime adapter resolution when enabled so boot does not depend on provider readiness', async () => {
     const adapter = sentinelAdapter();
     const { runtime, requireAdapter } = runtimeWith(adapter);
 
@@ -153,7 +153,14 @@ describe('stored-config runtime integration', () => {
 
     const voiceProvider = providerOf(VOICE_PORT);
     expect(voiceProvider.inject).toEqual([VOICE_RUNTIME_CONFIG_ENABLED, VoiceRuntimeService]);
-    expect(await voiceProvider.useFactory?.(true, runtime)).toBe(adapter);
+
+    const port = await voiceProvider.useFactory?.(true, runtime) as VoicePort;
+    // Boot-time resolution must not touch the provider.
+    expect(requireAdapter).not.toHaveBeenCalled();
+
+    await expect(port.initiateCall({ to: '+256700000000', callId: 'attempt-1', organizationId: 'org', idempotencyKey: 'k' } as never)).resolves.toEqual(
+      { callId: 'call', state: 'DIALING', replayed: false },
+    );
     expect(requireAdapter).toHaveBeenCalledTimes(1);
 
     const callbackProvider = providerOf(CALLBACK_SOURCE);
@@ -188,13 +195,23 @@ describe('stored-config runtime integration', () => {
     );
   });
 
-  it('returns the runtime adapter unwrapped, with no automatic retry wrapper', async () => {
+  it('returns a deferred runtime port with no automatic retry wrapper', async () => {
     const adapter = sentinelAdapter();
-    const { runtime } = runtimeWith(adapter);
+    const { runtime, requireAdapter } = runtimeWith(adapter);
     const voiceProvider = providerOf(VOICE_PORT);
 
-    expect(await loadVoicePort(true, runtime, {})).toBe(adapter);
-    expect(await voiceProvider.useFactory?.(true, runtime)).toBe(adapter);
+    const port = loadVoicePort(true, runtime, {});
+    const factoryPort = (await voiceProvider.useFactory?.(true, runtime)) as VoicePort;
+    expect(requireAdapter).not.toHaveBeenCalled();
+
+    await expect(port.initiateCall({ to: '+256700000000', callId: 'attempt-1', organizationId: 'org', idempotencyKey: 'k' } as never)).resolves.toEqual(
+      { callId: 'call', state: 'DIALING', replayed: false },
+    );
+    await expect(factoryPort.fetchCallStatus({ callId: 'call' } as never)).resolves.toEqual(
+      { callId: 'call', state: 'DIALING' },
+    );
+    // One resolution per call (no hidden retry, no cached auto-retry wrapper).
+    expect(requireAdapter).toHaveBeenCalledTimes(2);
   });
 
   it('allows explicit local mode in production only when configured, default remains disabled', () => {
@@ -215,5 +232,37 @@ describe('stored-config runtime integration', () => {
         VOICE_PRODUCTION_ACTIVATION_AUTHORIZED: 'true',
       }),
     ).toBe('disabled');
+  });
+
+  it('does not resolve the runtime adapter at boot when emergency stop is active; it fails closed at call time', async () => {
+    const requireAdapter = vi.fn(async () => {
+      throw new VoiceRuntimeUnavailableError('emergency_stop_active');
+    });
+    const runtime = { requireAdapter } as unknown as VoiceRuntimeService;
+
+    // Simulates the incident config: runtime enabled, emergency stop active,
+    // campaign execution disabled. Boot-time provider wiring must not throw.
+    expect(loadExecutionMode({ NODE_ENV: 'production', CAMPAIGN_EXECUTION_MODE: 'disabled' })).toBe('disabled');
+    const port = loadVoicePort(true, runtime, { NODE_ENV: 'production', CAMPAIGN_EXECUTION_MODE: 'disabled' });
+    expect(requireAdapter).not.toHaveBeenCalled();
+
+    await expect(
+      port.initiateCall({ to: '+256700000000', callId: 'attempt-1', organizationId: 'org', idempotencyKey: 'k' } as never),
+    ).rejects.toMatchObject({ name: 'VoiceRuntimeUnavailableError', reason: 'emergency_stop_active' });
+    expect(requireAdapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed at call time when runtime config is missing/invalid, without boot-time resolution', async () => {
+    const requireAdapter = vi.fn(async () => {
+      throw new VoiceRuntimeUnavailableError('configuration_missing');
+    });
+    const runtime = { requireAdapter } as unknown as VoiceRuntimeService;
+
+    const port = loadVoicePort(true, runtime, { NODE_ENV: 'production' });
+    expect(requireAdapter).not.toHaveBeenCalled();
+
+    await expect(
+      port.fetchCallStatus({ callId: 'call' } as never),
+    ).rejects.toMatchObject({ name: 'VoiceRuntimeUnavailableError', reason: 'configuration_missing' });
   });
 });

@@ -77,18 +77,36 @@ export function loadCallbackSource(env: NodeJS.ProcessEnv = process.env): Callba
 }
 
 /**
- * Stored-configuration dispatch replaces the legacy isolated AT_* path only
- * when explicitly enabled. The adapter returned by the runtime reader is used
- * as-is: no retry wrapper is added here, so idempotency, duplicate prevention
- * and ambiguous-response handling remain in the initiation/reconciliation
- * services.
+ * Defers runtime adapter resolution until an outbound call is actually
+ * attempted. This keeps worker startup independent from provider readiness
+ * (emergency stop, missing config, pending activation) while preserving
+ * fail-closed behaviour at the execution boundary.
+ *
+ * No retry wrapper is added: idempotency, duplicate prevention and ambiguous-
+ * response handling remain in the initiation/reconciliation services.
  */
-export async function loadVoicePort(
+export function createDeferredVoicePort(resolve: () => Promise<VoicePort>): VoicePort {
+  return {
+    initiateCall: async (input) => (await resolve()).initiateCall(input),
+    hangUp: async (input) => (await resolve()).hangUp(input),
+    fetchCallStatus: async (input) => (await resolve()).fetchCallStatus(input),
+  };
+}
+
+/**
+ * Stored-configuration dispatch replaces the legacy isolated AT_* path only
+ * when explicitly enabled. The adapter is resolved lazily at call time so boot
+ * never depends on an operational provider. Unavailable runtime configuration
+ * fails closed when a call is attempted, not during worker startup.
+ */
+export function loadVoicePort(
   runtimeEnabled: boolean,
   runtime: VoiceRuntimeService,
   env: NodeJS.ProcessEnv = process.env,
-): Promise<VoicePort> {
-  if (runtimeEnabled) return runtime.requireAdapter();
+): VoicePort {
+  if (runtimeEnabled) {
+    return createDeferredVoicePort(() => runtime.requireAdapter());
+  }
   return loadVoiceAdapter(env);
 }
 

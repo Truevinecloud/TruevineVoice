@@ -222,6 +222,36 @@ Do not paste either key into a terminal transcript, GitHub, chat or an issue.
 Readiness is derived from stored configuration and these injected gates only; it
 does not make a live provider call.
 
+### Worker voice-runtime variables (mandatory combinations)
+
+These are read by the API and/or worker. Set them in the shared server `.env`
+(approved access arrangement only) and reload/restart services after changes.
+
+- `VOICE_RUNTIME_CONFIG_ENABLED` — `false` (default) keeps the worker on the
+  inert fake adapter and never reads stored provider credentials. Set to `true`
+  only when stored provider dispatch is intentionally enabled.
+- `VOICE_PROVIDER_ENVIRONMENT` — required when `VOICE_RUNTIME_CONFIG_ENABLED=true`;
+  must be exactly `SANDBOX` or `PRODUCTION`. Missing/invalid value fails closed.
+- `VOICE_PRODUCTION_ACTIVATION_AUTHORIZED` — governance gate (see above).
+- `VOICE_EMERGENCY_STOP` — `true` blocks activation/readiness and blocks outbound
+  provider execution at call time. It must **not** crash worker startup.
+- `CAMPAIGN_EXECUTION_MODE` — `disabled` (default). `local` is the only explicit
+  production opt-in for controlled execution; isolated test modes (`w402-test`,
+  `w601-test`) are blocked in production. Default remains disabled.
+
+Valid/expected combinations (fail-closed):
+
+| Runtime enabled | Env | Prod auth | Emergency stop | Execution mode | Expected |
+|---|---|---:|---:|---|---|
+| false | (any) | any | any | disabled | Worker stable; fake/no stored-provider dispatch; no outbound provider calls. |
+| true | SANDBOX/PRODUCTION | as required | true | disabled | Worker stable (no boot crash); readiness not-ready `emergency_stop_active`; outbound blocked. |
+| true | missing/invalid | any | any | disabled | Worker stable; readiness not-ready `configuration_*`; outbound blocked at call boundary. |
+| true | PRODUCTION | false | false | disabled/local | Activation/readiness blocked by production gate; no outbound prod dispatch until authorized+activated. |
+| true | PRODUCTION | true | false | local | Controlled execution possible only after provider is verified+activated and campaign preflight passes. |
+
+Never auto-release queued campaigns when configuration becomes available. Clear
+emergency stop / enable execution only with explicit operator authorization.
+
 Create `/var/www/TruevineVoice/deployment.json` privately on the VPS using this
 shape, replacing the API URL with the route found in the Nginx audit:
 

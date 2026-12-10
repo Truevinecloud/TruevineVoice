@@ -154,6 +154,63 @@ describe('AppModule fail-closed registration', () => {
     );
   });
 
+  it('boots with runtime config enabled but emergency stop active (execution disabled) without resolving provider', async () => {
+    vi.stubEnv('CAMPAIGN_EXECUTION_MODE', 'disabled');
+    vi.stubEnv('VOICE_RUNTIME_CONFIG_ENABLED', 'true');
+    vi.stubEnv('VOICE_PROVIDER_ENVIRONMENT', 'PRODUCTION');
+    vi.stubEnv('VOICE_PRODUCTION_ACTIVATION_AUTHORIZED', 'true');
+    vi.stubEnv('VOICE_EMERGENCY_STOP', 'true');
+    vi.stubEnv('VOICE_CREDENTIAL_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64'));
+
+    const database = {
+      $queryRaw: vi.fn(async () => []),
+      $executeRaw: vi.fn(async () => 1),
+      $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(database)),
+      $disconnect: vi.fn(async () => undefined),
+    };
+    const redis = {
+      ping: vi.fn(async () => 'PONG'),
+      disconnect: vi.fn(),
+      duplicate: vi.fn(),
+    };
+    const callInitiation = { initiate: vi.fn(async () => ({ status: 'initiated' })) };
+
+    const testingModule = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(DATABASE_CLIENT)
+      .useValue(database)
+      .overrideProvider(REDIS_CLIENT)
+      .useValue(redis)
+      .overrideProvider(WorkerReadinessService)
+      .useValue({ onApplicationBootstrap: vi.fn(), onModuleDestroy: vi.fn() })
+      .overrideProvider(QueueMetricsService)
+      .useValue({ initialize: vi.fn(async () => undefined), collect: vi.fn(async () => []) })
+      .overrideProvider(CampaignCallInitiationService)
+      .useValue(callInitiation)
+      .compile();
+
+    const app = testingModule;
+    await expect(app.init()).resolves.toBeDefined();
+
+    expect(bullmq.workers).toEqual([]);
+    expect(bullmq.queues).toEqual([]);
+    expect(app.get(VOICE_RUNTIME_CONFIG_ENABLED, { strict: false })).toBe(true);
+    expect(app.get(VOICE_EMERGENCY_STOP, { strict: false })).toBe(true);
+
+    // No provider DB read / no outbound dispatch at boot; outbound fails closed later.
+    expect(database.$queryRaw).not.toHaveBeenCalled();
+    expect(callInitiation.initiate).not.toHaveBeenCalled();
+
+    const port = app.get(VOICE_PORT, { strict: false }) as { initiateCall: (input: unknown) => Promise<unknown> };
+    await expect(
+      port.initiateCall({ to: '+256700000000', callId: 'attempt-1', organizationId: 'org', idempotencyKey: 'k' }),
+    ).rejects.toMatchObject({ name: 'VoiceRuntimeUnavailableError', reason: 'emergency_stop_active' });
+
+    expect(callInitiation.initiate).not.toHaveBeenCalled();
+    await app.close();
+    expect(redis.disconnect).toHaveBeenCalledTimes(1);
+    expect(database.$disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('does not crash boot when the stored-configuration key is malformed but the gate is off', async () => {
     vi.stubEnv('VOICE_CREDENTIAL_ENCRYPTION_KEY', 'definitely-not-a-32-byte-key');
 
