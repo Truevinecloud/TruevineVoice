@@ -154,8 +154,10 @@ async function fixture(store: CallPersistence, db: PrismaClient) {
     recipientId: recipient.id,
     idempotencyKey: randomUUID(),
   });
-  // Move to ANSWERED so COMPLETED callback is a legal transition (billing disabled test only).
-  await db.$executeRaw`UPDATE call_attempts SET state=${'ANSWERED'}::"CallAttemptState" WHERE organization_id=${org}::uuid AND id=${accepted.attemptId}::uuid`;
+  // Move to ANSWERED via legal event transitions (call history is immutable to direct state edits).
+  await store.recordEvent({ organizationId: org, attemptId: accepted.attemptId, state: 'DIALING', occurredAt: new Date('2026-12-10T11:59:57Z'), eventKey: 'ev-dial' });
+  await store.recordEvent({ organizationId: org, attemptId: accepted.attemptId, state: 'RINGING', occurredAt: new Date('2026-12-10T11:59:58Z'), eventKey: 'ev-ring' });
+  await store.recordEvent({ organizationId: org, attemptId: accepted.attemptId, state: 'ANSWERED', occurredAt: new Date('2026-12-10T11:59:59Z'), eventKey: 'ev-answer' });
   return { org, attemptId: accepted.attemptId };
 }
 
