@@ -95,7 +95,7 @@ describe('callback processing with staged restricted DB role (billing disabled)'
 
     const [processed] = await admin.$queryRaw<Array<{ status: string }>>`
       SELECT status FROM voice_callback_receipts WHERE id=${pending[0]!.id}::uuid`;
-    expect(processed?.status).toBe('processed');
+    expect(processed?.status).toBe('completed');
 
     const [attempt] = await admin.$queryRaw<Array<{ state: string }>>`
       SELECT state FROM call_attempts WHERE id=${f.attemptId}::uuid`;
