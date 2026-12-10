@@ -6,7 +6,7 @@ import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient, type PrismaClient } from '@truevine/database';
 import { Queue } from 'bullmq';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createBullConnection } from '@truevine/queue';
+import { createBullConnectionOptions } from '@truevine/queue';
 
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
