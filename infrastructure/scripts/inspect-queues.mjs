@@ -22,6 +22,7 @@ try {
       await queue.close();
     }
   }
+  // eslint-disable-next-line no-console -- CLI script output
   console.log(JSON.stringify({ ok: true, queues: result }));
 } finally {
   await connection.quit();
