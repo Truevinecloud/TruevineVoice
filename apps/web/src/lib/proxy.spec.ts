@@ -18,6 +18,10 @@ describe('proxy allowlist', () => {
   describe('forwards the operations the application actually calls', () => {
     const allowed = [
       'POST /auth/sign-in',
+      'POST /auth/register',
+      'POST /auth/verify-email',
+      'POST /auth/resend-verification',
+      'GET /auth/registration-availability',
       'POST /auth/sign-out',
       'GET /auth/terms',
       'POST /auth/terms/accept',
