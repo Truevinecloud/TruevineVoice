@@ -146,6 +146,7 @@ model User {
   /// `select *` into a response body cannot ship it under an obvious name.
   passwordHash      String     @map("password_hash") @db.Text
   status            UserStatus @default(ACTIVE)
+  emailVerified     Boolean    @default(false) @map("email_verified")
   /// Consecutive failed sign-ins, reset on success. Feeds `lockedUntil`.
   failedLoginCount  Int        @default(0) @map("failed_login_count")
   /// Set when `failedLoginCount` trips the threshold; cleared on success.
@@ -160,6 +161,7 @@ model User {
   sessions                      Session[]
   supportAccessSessions         SupportAccessSession[]         @relation("SupportAccessActor")
   passwordResetTokens           PasswordResetToken[]
+  emailVerificationTokens       EmailVerificationToken[]
   termsAcceptances              TermsAcceptance[]
   platformRole                  PlatformRoleAssignment?        @relation("PlatformRoleHolder")
   platformRoleGranted           PlatformRoleAssignment[]       @relation("PlatformRoleGrantedBy")
@@ -228,6 +230,26 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// A single-use email verification token for public registration (FE-002).
+///
+/// The raw token is only ever in the email; the database stores only its
+/// SHA-256 digest. A token is consumed when the user clicks the verification
+/// link, which activates their account. `usedAt` makes verification single-use.
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_tokens")
 }
 
 /// Proof that a user accepted a given version of the terms.

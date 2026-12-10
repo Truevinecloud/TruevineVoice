@@ -18,6 +18,16 @@ import {
   PrismaAuthStore,
   PrismaSecurityTransaction,
 } from '../src/auth/prisma-stores.js';
+import type { ProvisioningStore, NewUser, NewOrganization, UserRecord, OrganizationRecord } from '@truevine/auth';
+
+const mockProvisioningStore: ProvisioningStore = {
+  async createUserWithOrganization(
+    _user: NewUser,
+    _organization: NewOrganization,
+  ): Promise<{ user: UserRecord; organization: OrganizationRecord }> {
+    throw new Error('Provisioning store not available in bootstrap test');
+  },
+};
 
 const root = resolve(import.meta.dirname, '../../..');
 const created = new Set<string>();
@@ -137,6 +147,8 @@ function authentication() {
     5,
     60000,
     60000,
+    24 * 60 * 60 * 1000,
+    mockProvisioningStore,
     new PrismaSecurityTransaction(db),
   );
 }

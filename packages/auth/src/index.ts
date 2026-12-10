@@ -1,17 +1,3 @@
-/**
- * `@truevine/auth` - authentication, authorization and RBAC for Truevine Voice.
- *
- * This package MUST NOT depend on any `apps/*` workspace, MUST NOT import
- * NestJS, and MUST NOT reach a database. It owns decisions - what a role may do,
- * how a token is derived, what an error means - and nothing else. Anything that
- * needs a connection belongs in `apps/api`.
- *
- * `passwords.ts` is deliberately NOT re-exported here: it pulls in the native
- * `@node-rs/argon2` binding, which must never enter a browser bundle. Server
- * code imports it from `@truevine/auth/passwords`; the frontends import only
- * this entry point.
- */
-
 export {
   can,
   canActAsPlatform,
@@ -31,7 +17,6 @@ export {
   type OrganizationPermission,
   type OrganizationRole,
   type PlatformPermission,
-  type PlatformRole,
 } from './permissions.js';
 
 export {
@@ -98,3 +83,35 @@ export {
   sensitiveAudit,
   type AuditReason,
 } from './sensitive-audit.js';
+
+export {
+  InvitationActivationConflict,
+} from './auth.store.js';
+
+export type {
+  AuthStore,
+  OrganizationStore,
+  PlatformRoleStore,
+  ProvisioningStore,
+  AuditStore,
+  UserRecord,
+  SessionRecord,
+  OrganizationRecord,
+  MembershipRecord,
+  InvitationRecord,
+  PlatformRoleRecord,
+  NewSession,
+  NewPasswordResetToken,
+  NewEmailVerificationToken,
+  NewInvitation,
+  NewUser,
+  NewOrganization,
+  InvitationActivationResult,
+  InvitationActivationUser,
+  MembershipChangeFailure,
+  MembershipChangeResult,
+  AuditEventInput,
+  IdentityAuditEventInput,
+  MembershipRole,
+  PlatformRole,
+} from './auth.store.js';

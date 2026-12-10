@@ -26,14 +26,18 @@ import type {
   NewInvitation,
   NewPasswordResetToken,
   NewSession,
+  NewUser,
+  NewOrganization,
+  NewEmailVerificationToken,
   OrganizationRecord,
   OrganizationStore,
   PlatformRoleRecord,
   PlatformRoleStore,
+  ProvisioningStore,
   SessionRecord,
   UserRecord,
-} from '../../src/auth/auth.store.js';
-import type { MembershipRole, PlatformRole } from '../../src/auth/prisma-types.js';
+} from '@truevine/auth';
+import type { MembershipRole, PlatformRole } from '@truevine/auth';
 
 /**
  * A mutable view of a record type.
@@ -56,6 +60,7 @@ export function aUser(overrides: Partial<UserRecord> = {}): Mutable<UserRecord> 
     failedLoginCount: 0,
     lockedUntil: null,
     passwordChangedAt: new Date('2026-01-01T00:00:00Z'),
+    emailVerified: true,
     ...overrides,
   };
 }
@@ -107,6 +112,7 @@ export class FakeAuthStore implements AuthStore {
   users: Mutable<UserRecord>[] = [];
   sessions: Array<{ session: NewSession; revokedAt: Date | null }> = [];
   resetTokens: Array<Mutable<NewPasswordResetToken & { usedAt: Date | null }>> = [];
+  emailVerificationTokens: Array<Mutable<NewEmailVerificationToken & { usedAt: Date | null }>> = [];
   terms: Array<{ userId: string; termsVersion: string }> = [];
   touched: string[] = [];
 
@@ -215,6 +221,27 @@ export class FakeAuthStore implements AuthStore {
 
   async revokeAllPasswordResetTokens(userId: string): Promise<void> {
     for (const token of this.resetTokens) {
+      if (token.userId === userId) token.expiresAt = new Date(0);
+    }
+  }
+
+  async createEmailVerificationToken(token: NewEmailVerificationToken): Promise<void> {
+    this.emailVerificationTokens.push({ ...token, usedAt: null });
+  }
+
+  async findEmailVerificationTokenByHash(tokenHash: string) {
+    return this.emailVerificationTokens.find((token) => token.tokenHash === tokenHash);
+  }
+
+  async markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean> {
+    const token = this.emailVerificationTokens.find((candidate) => candidate.id === id);
+    if (!token || token.usedAt !== null) return false;
+    token.usedAt = now;
+    return true;
+  }
+
+  async revokeAllEmailVerificationTokens(userId: string): Promise<void> {
+    for (const token of this.emailVerificationTokens) {
       if (token.userId === userId) token.expiresAt = new Date(0);
     }
   }
@@ -598,5 +625,39 @@ export class FakeSecurityTransaction implements SecurityTransaction {
       );
       throw error;
     }
+  }
+}
+
+export class FakeProvisioningStore implements ProvisioningStore {
+  constructor(private readonly auth: FakeAuthStore, private readonly organizations: FakeOrganizationStore) {}
+  async createUserWithOrganization(
+    user: NewUser,
+    organization: NewOrganization,
+  ): Promise<{ readonly user: UserRecord; readonly organization: OrganizationRecord }> {
+    const createdUser = {
+      id: user.id,
+      email: user.email,
+      status: 'ACTIVE' as const,
+      emailVerified: false,
+      passwordHash: user.passwordHash,
+      failedLoginCount: 0,
+      lockedUntil: null,
+      passwordChangedAt: new Date(),
+    };
+    const createdOrganization = {
+      id: organization.id,
+      slug: organization.slug,
+      name: organization.name,
+      suspendedAt: null,
+    };
+    this.auth.users.push(createdUser);
+    this.organizations.organizations.push(createdOrganization);
+    this.organizations.memberships.push({
+      organizationId: createdOrganization.id,
+      userId: createdUser.id,
+      role: 'OWNER',
+      createdAt: new Date(),
+    });
+    return { user: createdUser, organization: createdOrganization };
   }
 }

@@ -1,0 +1,136 @@
+'use client';
+
+/**
+ * Email verification page (FE-002).
+ *
+ * Verifies a user's email address using the token from the verification link.
+ * The token comes from the URL query parameter.
+ */
+
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+
+import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api';
+
+export function VerifyEmail(): React.JSX.Element {
+  const searchParams = useSearchParams();
+  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
+  const [message, setMessage] = useState('Verifying your email...');
+  const [resendStatus, setResendStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
+  const [resendMessage, setResendMessage] = useState('');
+  const token = searchParams.get('token');
+  const email = searchParams.get('email');
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function verify(): Promise<void> {
+      if (!token) {
+        if (!cancelled) {
+          setStatus('error');
+          setMessage('Invalid verification link. Please request a new one.');
+        }
+        return;
+      }
+
+      try {
+        await ensureCsrfToken();
+        await request('/auth/verify-email', {
+          method: 'POST',
+          body: { token },
+        });
+
+        if (!cancelled) {
+          setStatus('success');
+          setMessage('Your email has been verified. You can now sign in.');
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setStatus('error');
+          if (caught instanceof ApiError) {
+            setMessage(caught.message);
+          } else {
+            setMessage(messageFor(caught));
+          }
+        }
+      }
+    }
+
+    verify();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  async function handleResend(): Promise<void> {
+    if (!email) {
+      setResendStatus('error');
+      setResendMessage('Unable to resend: email not found in link. Please sign up again.');
+      return;
+    }
+
+    setResendStatus('loading');
+    setResendMessage('');
+
+    try {
+      await ensureCsrfToken();
+      await request('/auth/resend-verification', {
+        method: 'POST',
+        body: { email },
+      });
+
+      setResendStatus('success');
+      setResendMessage('A new verification link has been sent. Please check your inbox.');
+    } catch (caught) {
+      setResendStatus('error');
+      if (caught instanceof ApiError) {
+        setResendMessage(caught.message);
+      } else {
+        setResendMessage(messageFor(caught));
+      }
+    }
+  }
+
+  if (status === 'loading') {
+    return (
+      <div className="verify-email loading">
+        <p className="notice notice-info" role="status">
+          Verifying your email...
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="verify-email">
+      <p className={`notice ${status === 'success' ? 'notice-success' : 'notice-error'}`} role="status">
+        {message}
+      </p>
+
+      {status === 'success' && (
+        <div className="auth-links">
+          <a href="/sign-in">Sign in to your account</a>
+        </div>
+      )}
+
+      {status === 'error' && (
+        <div className="auth-links">
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={handleResend}
+            disabled={resendStatus === 'loading'}
+          >
+            {resendStatus === 'loading' ? 'Sending...' : 'Resend verification link'}
+          </button>
+          {resendMessage && (
+            <p className={`notice ${resendStatus === 'success' ? 'notice-success' : 'notice-error'}`} role="status">
+              {resendMessage}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

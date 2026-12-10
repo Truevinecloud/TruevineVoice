@@ -43,8 +43,9 @@ import type {
   PlatformRoleStore,
   SessionRecord,
   UserRecord,
-} from './auth.store.js';
-import { InvitationActivationConflict } from './auth.store.js';
+  NewEmailVerificationToken,
+} from '@truevine/auth';
+import { InvitationActivationConflict } from '@truevine/auth';
 import type { MembershipRole } from './prisma-types.js';
 import { DATABASE_CLIENT } from '../tokens.js';
 
@@ -65,6 +66,7 @@ type TransactionClient = Pick<
   | 'customRole'
   | 'rolePermission'
   | 'roleAssignment'
+  | 'emailVerificationToken'
   | '$queryRaw'
 >;
 export type SecurityDatabase = TransactionClient & {
@@ -99,6 +101,7 @@ export class PrismaSecurityTransaction implements SecurityTransaction {
         customRole: tx.customRole,
         rolePermission: tx.rolePermission,
         roleAssignment: tx.roleAssignment,
+        emailVerificationToken: tx.emailVerificationToken,
         $queryRaw: tx.$queryRaw.bind(tx),
         $transaction: (callback) => callback(tx),
       };
@@ -270,6 +273,37 @@ export class PrismaAuthStore implements AuthStore {
     });
   }
 
+  async createEmailVerificationToken(token: NewEmailVerificationToken): Promise<void> {
+    await this.prisma.emailVerificationToken.create({
+      data: {
+        id: token.id,
+        userId: token.userId,
+        tokenHash: token.tokenHash,
+        expiresAt: token.expiresAt,
+      },
+    });
+  }
+
+  async findEmailVerificationTokenByHash(tokenHash: string) {
+    return (await this.prisma.emailVerificationToken.findUnique({ where: { tokenHash } })) ?? undefined;
+  }
+
+  async markEmailVerificationTokenUsed(id: string, now: Date): Promise<boolean> {
+    const result = await this.prisma.emailVerificationToken.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
+    });
+
+    return result.count === 1;
+  }
+
+  async revokeAllEmailVerificationTokens(userId: string): Promise<void> {
+    await this.prisma.emailVerificationToken.updateMany({
+      where: { userId, usedAt: null },
+      data: { expiresAt: new Date(0) },
+    });
+  }
+
   async setPasswordHash(userId: string, passwordHash: string, now: Date): Promise<void> {
     await this.prisma.user.update({
       where: { id: userId },
@@ -317,6 +351,7 @@ export class PrismaAuthStore implements AuthStore {
     id: string;
     email: string;
     status: string;
+    emailVerified: boolean;
     passwordHash: string;
     failedLoginCount: number;
     lockedUntil: Date | null;
@@ -326,6 +361,7 @@ export class PrismaAuthStore implements AuthStore {
       id: user.id,
       email: user.email,
       status: user.status as UserRecord['status'],
+      emailVerified: user.emailVerified,
       passwordHash: user.passwordHash,
       failedLoginCount: user.failedLoginCount,
       lockedUntil: user.lockedUntil,
@@ -645,6 +681,7 @@ export class PrismaOrganizationStore implements OrganizationStore {
           id: newUser.id,
           email: currentInvitation.email,
           passwordHash: newUser.passwordHash,
+          emailVerified: true,
         },
       });
       const claimed = await tx.invitation.updateMany({
@@ -742,7 +779,7 @@ export class PrismaProvisioningStore {
   ): Promise<{ readonly user: UserRecord; readonly organization: OrganizationRecord }> {
     return this.prisma.$transaction(async (tx) => {
       const createdUser = await tx.user.create({
-        data: { id: user.id, email: user.email, passwordHash: user.passwordHash },
+        data: { id: user.id, email: user.email, passwordHash: user.passwordHash, emailVerified: true },
       });
 
       const createdOrganization = await tx.organization.create({
@@ -780,6 +817,7 @@ export class PrismaProvisioningStore {
           id: createdUser.id,
           email: createdUser.email,
           status: createdUser.status as UserRecord['status'],
+          emailVerified: createdUser.emailVerified,
           passwordHash: createdUser.passwordHash,
           failedLoginCount: createdUser.failedLoginCount,
           lockedUntil: createdUser.lockedUntil,

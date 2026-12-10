@@ -23,6 +23,16 @@ import {
 } from '../src/auth/prisma-stores.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { OrganizationsService } from '../src/organizations/organizations.service.js';
+import type { ProvisioningStore, NewUser, NewOrganization, UserRecord, OrganizationRecord } from '@truevine/auth';
+
+const mockProvisioningStore: ProvisioningStore = {
+  async createUserWithOrganization(
+    _user: NewUser,
+    _organization: NewOrganization,
+  ): Promise<{ user: UserRecord; organization: OrganizationRecord }> {
+    throw new Error('Provisioning store not available in security remediation test');
+  },
+};
 
 const terms = '2026-10-01';
 const password = 'security-regression-passphrase';
@@ -45,6 +55,8 @@ function services(database: PrismaClient) {
       5,
       60000,
       60000,
+      24 * 60 * 60 * 1000,
+      mockProvisioningStore,
       transaction,
     ),
     organizations: new OrganizationsService(

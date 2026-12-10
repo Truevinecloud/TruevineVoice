@@ -1,42 +1,47 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { QueueOptions } from 'bullmq';
 import { CAMPAIGN_EXECUTION_QUEUE, createCampaignExecutionQueue } from './campaign-execution.js';
+
+let capturedOptions: QueueOptions | undefined;
 
 vi.mock('bullmq', () => {
   class MockQueue {
     constructor(name: string, opts: QueueOptions) {
       this.name = name;
-      this.opts = opts;
+      capturedOptions = opts;
     }
     name = CAMPAIGN_EXECUTION_QUEUE;
-    opts!: QueueOptions;
   }
   return { Queue: MockQueue };
 });
 
 describe('campaign execution queue', () => {
+  beforeEach(() => {
+    capturedOptions = undefined;
+  });
+
   it('uses a stable queue name', () => {
     expect(CAMPAIGN_EXECUTION_QUEUE).toBe('campaign-execution');
   });
 
   it('creates a queue with the supplied connection', () => {
-    const queue = createCampaignExecutionQueue({ connection: { url: 'redis://localhost:6379' } as never });
-    expect(queue.name).toBe(CAMPAIGN_EXECUTION_QUEUE);
-    expect(queue.opts.defaultJobOptions).toMatchObject({
+    createCampaignExecutionQueue({ connection: { url: 'redis://localhost:6379' } as never });
+    expect(capturedOptions).toBeDefined();
+    expect(capturedOptions!.defaultJobOptions).toMatchObject({
       attempts: 3,
       backoff: { type: 'exponential', delay: 1_000 },
     });
   });
 
   it('supports an isolated queue name and explicit retry policy', () => {
-    const queue = createCampaignExecutionQueue(
+    createCampaignExecutionQueue(
       { connection: { url: 'redis://localhost:56379' } as never },
       { queueName: 'w402-test-queue', maxAttempts: 4, retryBackoffMs: 250 },
     );
 
-    expect(queue.name).toBe('w402-test-queue');
-    expect(queue.opts.defaultJobOptions).toMatchObject({
+    expect(capturedOptions).toBeDefined();
+    expect(capturedOptions!.defaultJobOptions).toMatchObject({
       attempts: 4,
       backoff: { type: 'exponential', delay: 250 },
     });

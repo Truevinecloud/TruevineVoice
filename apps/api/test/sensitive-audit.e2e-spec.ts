@@ -140,6 +140,8 @@ describe('RBAC-013 sensitive action audit on disposable PostgreSQL', () => {
         2,
         60000,
         60000,
+        24 * 60 * 60 * 1000,
+        new PrismaProvisioningStore(client),
         transaction,
       ),
     };

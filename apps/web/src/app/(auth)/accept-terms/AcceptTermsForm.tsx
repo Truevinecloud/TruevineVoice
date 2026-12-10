@@ -3,7 +3,7 @@
 /**
  * Records acceptance of the current terms version.
  *
- * The version string comes from the API's `GET /me`, not from a constant here, so
+ * The version string comes from the API's `GET /auth/terms`, not from a constant here, so
  * that publishing new terms invalidates a previous acceptance server-side. The
  * server enforces it too: `OrganizationGuard` refuses organization routes until
  * the current version is accepted. This screen is the honest way through that,
@@ -18,7 +18,8 @@ import { ApiError, ensureCsrfToken, messageFor, request } from '../../../lib/api
 export function AcceptTermsForm({ version }: { readonly version: string }): React.JSX.Element {
   const router = useRouter();
 
-  const [agreed, setAgreed] = useState(false);
+  const [agreedTerms, setAgreedTerms] = useState(false);
+  const [agreedPrivacy, setAgreedPrivacy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +38,8 @@ export function AcceptTermsForm({ version }: { readonly version: string }): Reac
     }
   }
 
+  const canAccept = agreedTerms && agreedPrivacy;
+
   return (
     <div>
       {error !== null && (
@@ -47,7 +50,7 @@ export function AcceptTermsForm({ version }: { readonly version: string }): Reac
 
       <div className="notice notice-info">
         <p style={{ margin: 0 }}>
-          You must accept version <strong>{version}</strong> of the terms before you can use the
+          You must accept version <strong>{version}</strong> of the terms and the privacy policy before you can use the
           application.
         </p>
       </div>
@@ -59,19 +62,36 @@ export function AcceptTermsForm({ version }: { readonly version: string }): Reac
       </div>
 
       <div className="field">
-        <label htmlFor="agree" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+        <label htmlFor="agree-terms" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
           <input
-            id="agree"
+            id="agree-terms"
             type="checkbox"
-            checked={agreed}
-            onChange={(event) => setAgreed(event.target.checked)}
+            checked={agreedTerms}
+            onChange={(event) => setAgreedTerms(event.target.checked)}
             style={{ width: 'auto', marginTop: '0.2rem' }}
           />
-          <span>I accept version {version} of the terms.</span>
+          <span>
+            I accept version {version} of the <a href="/legal/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>.
+          </span>
         </label>
       </div>
 
-      <button type="button" className="button-primary" onClick={accept} disabled={busy || !agreed}>
+      <div className="field">
+        <label htmlFor="agree-privacy" style={{ display: 'flex', gap: '0.5rem', alignItems: 'flex-start' }}>
+          <input
+            id="agree-privacy"
+            type="checkbox"
+            checked={agreedPrivacy}
+            onChange={(event) => setAgreedPrivacy(event.target.checked)}
+            style={{ width: 'auto', marginTop: '0.2rem' }}
+          />
+          <span>
+            I have read and accept the <a href="/legal/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.
+          </span>
+        </label>
+      </div>
+
+      <button type="button" className="button-primary" onClick={accept} disabled={busy || !canAccept}>
         {busy ? 'Saving...' : 'Accept and continue'}
       </button>
     </div>

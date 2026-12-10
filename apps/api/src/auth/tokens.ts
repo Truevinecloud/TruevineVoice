@@ -39,6 +39,9 @@ export const PROVISIONING_STORE = Symbol('PROVISIONING_STORE');
 /** Minimum milliseconds between password-reset requests for one account. */
 export const PASSWORD_RESET_COOLDOWN_MS = Symbol('PASSWORD_RESET_COOLDOWN_MS');
 
+/** TTL for email verification tokens in milliseconds. */
+export const EMAIL_VERIFICATION_TTL_MS = Symbol('EMAIL_VERIFICATION_TTL_MS');
+
 /** The terms version a user must have accepted to use the application. */
 export const TERMS_VERSION = Symbol('TERMS_VERSION');
 
