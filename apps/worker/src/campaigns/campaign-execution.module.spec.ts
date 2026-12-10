@@ -16,7 +16,6 @@ import { VoiceRuntimeService, VoiceRuntimeUnavailableError } from '../voice-prov
 import { VOICE_RUNTIME_CONFIG_ENABLED } from '../voice-providers/voice-runtime.tokens.js';
 import {
   CampaignExecutionModule,
-  createDeferredVoicePort,
   loadCallbackSource,
   loadDispatchCostPolicy,
   loadExecutionMode,

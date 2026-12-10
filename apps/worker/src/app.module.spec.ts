@@ -17,7 +17,6 @@ import {
   VOICE_RUNTIME_CONFIG_ENABLED,
   VOICE_RUNTIME_ENVIRONMENT,
 } from './voice-providers/voice-runtime.tokens.js';
-import { VoiceRuntimeUnavailableError } from './voice-providers/voice-runtime.service.js';
 
 const bullmq = vi.hoisted(() => ({
   queues: [] as string[],
