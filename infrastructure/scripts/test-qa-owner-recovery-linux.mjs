@@ -162,7 +162,9 @@ try {
   const { PrismaAuthStore, PrismaAuditStore, PrismaSecurityTransaction } = await import('../../apps/api/dist/auth/prisma-stores.js');
   const auth = new AuthService(new PrismaAuthStore(database), new PrismaAuditStore(database),
     { consume: async () => ({ allowed: true }) }, { send: async () => { throw new Error('Email must not be used.'); } },
-    env.WEB_PUBLIC_URL, 5, 60000, 60000, new PrismaSecurityTransaction(database));
+    env.WEB_PUBLIC_URL, 5, 60000, 60000, 3600000,
+    { createUserWithOrganization: async () => { throw new Error('Provisioning must not be used.'); } },
+    new PrismaSecurityTransaction(database));
   const active = await database.passwordResetToken.findFirst({ where: { userId, usedAt: null, expiresAt: { gt: new Date() } } });
   const raw = readdirSync(directory).filter((name) => name.endsWith('.txt')).map((name) =>
     new URL(readFileSync(join(directory, name), 'utf8').split('\n')[0]).searchParams.get('token')).find((value) => hashToken(value) === active.tokenHash);
