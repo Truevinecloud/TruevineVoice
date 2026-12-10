@@ -154,6 +154,8 @@ async function fixture(store: CallPersistence, db: PrismaClient) {
     recipientId: recipient.id,
     idempotencyKey: randomUUID(),
   });
+  // Move to ANSWERED so COMPLETED callback is a legal transition (billing disabled test only).
+  await db.$executeRaw`UPDATE call_attempts SET state=${'ANSWERED'}::"CallAttemptState" WHERE organization_id=${org}::uuid AND id=${accepted.attemptId}::uuid`;
   return { org, attemptId: accepted.attemptId };
 }
 
