@@ -4,6 +4,7 @@ import {
   type OrganizationPermission,
   type OrganizationRole,
   ORGANIZATION_ROLE_PERMISSIONS,
+  ORGANIZATION_ROLES,
 } from '@truevine/auth';
 
 export type RoleType = 'SYSTEM' | 'CUSTOM';
@@ -76,7 +77,7 @@ export function delegationScope(
   requested: readonly OrganizationPermission[],
 ): CustomRoleAuthorizationResult {
   const actorPermissions = new Set([
-    ...(actor.builtInRole !== null ? ORGANIZATION_ROLE_PERMISSIONS[actor.builtInRole] : []),
+    ...(actor.builtInRole !== null ? ORGANIZATION_ROLE_PERMISSIONS[actor.builtInRole as (typeof ORGANIZATION_ROLES)[number]] : []),
   ]);
   const unauthorized = requested.filter((permission) => !isCustomDelegable(permission) || !actorPermissions.has(permission));
   if (unauthorized.length > 0) {
@@ -95,7 +96,7 @@ export function canDelegateCustomRole(
   targetPermissions: readonly OrganizationPermission[],
 ): CustomRoleAuthorizationResult {
   const actorPermissions = new Set([
-    ...(actor.builtInRole !== null ? ORGANIZATION_ROLE_PERMISSIONS[actor.builtInRole] : []),
+    ...(actor.builtInRole !== null ? ORGANIZATION_ROLE_PERMISSIONS[actor.builtInRole as (typeof ORGANIZATION_ROLES)[number]] : []),
   ]);
   if (!targetPermissions.every((p) => actorPermissions.has(p))) {
     return { allowed: false, reason: 'permission_not_held' };

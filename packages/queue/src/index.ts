@@ -87,7 +87,7 @@ export function createBullConnection(client: Redis): BullConnectionOptions {
  * passes the remainder to ioredis.
  */
 export function createBullConnectionOptions(redisUrl: string): BullConnectionOptions & { connection: RedisOptions & { url: string } } {
-  return { connection: { ...createRedisConnectionOptions(), url: redisUrl } };
+  return { connection: { ...createRedisConnectionOptions(), url: redisUrl } } as BullConnectionOptions & { connection: RedisOptions & { url: string } };
 }
 
 /**

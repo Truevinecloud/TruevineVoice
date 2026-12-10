@@ -10,7 +10,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 
-import { allowedRoutes, buildUpstreamResponse, GET, isAllowed, POST } from '../app/api/[...path]/route';
+import { allowedRoutes, isAllowed } from '../app/api/[...path]/allowlist';
+import { buildUpstreamResponse } from '../app/api/[...path]/proxy-test-utils';
+import { GET, POST, PATCH, DELETE, PUT } from '../app/api/[...path]/route';
 
 describe('proxy allowlist', () => {
   describe('forwards the operations the application actually calls', () => {

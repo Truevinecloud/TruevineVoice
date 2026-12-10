@@ -1,4 +1,4 @@
-﻿import { can, ORGANIZATION_PERMISSIONS, ORGANIZATION_ROLE_PERMISSIONS, type OrganizationPermission, type OrganizationRole, isCustomDelegablePermission, CUSTOM_ROLE_DELEGABLE_PERMISSIONS } from '@truevine/auth';
+﻿import { can, ORGANIZATION_PERMISSIONS, ORGANIZATION_ROLE_PERMISSIONS, ORGANIZATION_ROLES, type OrganizationPermission, type OrganizationRole, isCustomDelegablePermission, CUSTOM_ROLE_DELEGABLE_PERMISSIONS } from '@truevine/auth';
 
 export const CUSTOM_DELEGABLE_PERMISSIONS = CUSTOM_ROLE_DELEGABLE_PERMISSIONS;
 export const isCustomDelegable = isCustomDelegablePermission;
@@ -14,7 +14,7 @@ export function effectiveOrganizationPermissions(
   }
   return ORGANIZATION_PERMISSIONS.filter(
     (permission) =>
-      ORGANIZATION_ROLE_PERMISSIONS[role].includes(permission) ||
+      ORGANIZATION_ROLE_PERMISSIONS[role as (typeof ORGANIZATION_ROLES)[number]].includes(permission) ||
       (isCustomDelegable(permission) && grants.includes(permission)),
   );
 }
