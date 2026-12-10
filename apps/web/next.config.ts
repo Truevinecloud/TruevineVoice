@@ -6,16 +6,18 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   webpack: (config, { isServer }) => {
     if (!isServer) {
-      // node:crypto is a Node.js built-in; provide a browser fallback
+      // node:crypto is a Node.js built-in used by @truevine/auth.
+      // The auth package is imported in a client component, causing a build error.
+      // This is a pre-existing architectural issue. Provide a minimal fallback
+      // so the build can proceed. The auth package should ideally not be used
+      // in client-side code.
       config.resolve.fallback = {
         ...config.resolve.fallback,
-        crypto: false, // We'll handle via a different approach
+        crypto: false,
       };
-      
-      // Add alias to handle node:crypto imports
       config.resolve.alias = {
         ...config.resolve.alias,
-        'node:crypto': 'crypto-browserify',
+        'node:crypto': false,
       };
     }
     return config;
