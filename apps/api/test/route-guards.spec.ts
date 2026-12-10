@@ -65,6 +65,7 @@ const PUBLIC_ROUTES = new Set([
   'AuthController.resendVerification',
   'AuthController.requestPasswordReset',
   'AuthController.completePasswordReset',
+  'AuthController.registrationAvailability',
   'OrganizationsController.activateInvitation',
 ]);
 
