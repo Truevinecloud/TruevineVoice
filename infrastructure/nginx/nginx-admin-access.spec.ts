@@ -112,6 +112,13 @@ describe('restricted Admin hostname contract', () => {
     );
   });
 
+  it('routes provider webhooks to the API without exposing admin', () => {
+    expect(customerDirectives).toMatch(
+      /location\s+\/webhooks\/\s*\{[\s\S]*?proxy_pass\s+http:\/\/127\.0\.0\.1:3001\s*;/,
+    );
+    expect(customerDirectives).not.toMatch(/location\s+\/webhooks\/[\s\S]*?proxy_pass\s+http:\/\/127\.0\.0\.1:3000\s*;/);
+  });
+
   it('proxies only to loopback application ports', () => {
     const upstreams = [
       ...adminDirectives.matchAll(/proxy_pass\s+https?:\/\/([^\s;]+)/g),
