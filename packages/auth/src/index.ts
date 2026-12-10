@@ -15,9 +15,10 @@ export {
   PLATFORM_ROLE_PERMISSIONS,
   PLATFORM_ROLES,
   type OrganizationPermission,
-  type OrganizationRole,
   type PlatformPermission,
 } from './permissions.js';
+
+export type { OrganizationRole } from './permissions.js';
 
 export {
   checkEmail,

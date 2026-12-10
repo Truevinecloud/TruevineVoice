@@ -33,6 +33,7 @@ import {
   isMutating,
   isSafeAuditMetadata,
   ORGANIZATION_ROLE_PERMISSIONS,
+  ORGANIZATION_ROLES,
   passwordTooWeak,
   type OrganizationPermission,
   type OrganizationRole,
@@ -1079,7 +1080,7 @@ export class OrganizationsService {
     organizationId: string,
     role: OrganizationRole,
   ): Promise<readonly OrganizationPermission[]> {
-    const rolePermissions = ORGANIZATION_ROLE_PERMISSIONS[role];
+    const rolePermissions = ORGANIZATION_ROLE_PERMISSIONS[role as (typeof ORGANIZATION_ROLES)[number]];
     const customGrants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
     const mutatingGrants = customGrants.filter((permission) => isMutating(permission as OrganizationPermission)) as readonly OrganizationPermission[];
     return [...new Set([...rolePermissions, ...mutatingGrants])];

@@ -6,22 +6,16 @@
  * and connection settings.
  */
 
-import { Global, Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { Queue } from 'bullmq';
-import { createBullConnection, type Redis } from '@truevine/queue';
+import type { QueueOptions } from 'bullmq';
+import { createBullConnectionOptions } from '@truevine/queue';
 
 import { CAMPAIGN_EXECUTION_QUEUE } from '@truevine/queue';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
-import { REDIS_CLIENT } from '../tokens.js';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
 import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../campaigns/tokens.js';
-
-class QueueLifecycle implements OnApplicationShutdown {
-  constructor(@Inject(REDIS_CLIENT) private readonly redis: Redis) {}
-
-  onApplicationShutdown(): void {
-    this.redis.disconnect();
-  }
-}
 
 @Global()
 @Module({
@@ -29,19 +23,18 @@ class QueueLifecycle implements OnApplicationShutdown {
   providers: [
     {
       provide: CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-      inject: [REDIS_CLIENT],
-      useFactory: (redis: Redis): Queue =>
+      inject: [APP_CONFIG],
+      useFactory: (config: ApiConfig): Queue =>
         new Queue(CAMPAIGN_EXECUTION_QUEUE, {
-          ...createBullConnection(redis),
+          ...createBullConnectionOptions(config.redisUrl),
           defaultJobOptions: {
             attempts: 3,
             backoff: { type: 'exponential', delay: 1000 },
             removeOnComplete: 100,
             removeOnFail: 100,
           },
-        }),
+        } as QueueOptions),
     },
-    QueueLifecycle,
   ],
   exports: [CAMPAIGN_EXECUTION_QUEUE_CLIENT],
 })

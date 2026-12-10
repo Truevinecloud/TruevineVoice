@@ -67,6 +67,8 @@
     "20261205180000_campaign_execution_activation_fields",
     "20261205183000_campaign_execution_lifecycle_update_guard",
     "20261205190000_campaign_execution_mutation_allowlist",
-    "20261207120000_settlement_provider_duration_and_pricing_snapshot"
+    "20261207120000_settlement_provider_duration_and_pricing_snapshot",
+    "20261209120000_email_verification_tokens",
+    "20261209130000_user_email_verified"
   ]
 }

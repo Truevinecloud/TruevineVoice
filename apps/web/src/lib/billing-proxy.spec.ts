@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DELETE, GET, PATCH, POST, PUT, isAllowed } from '../app/api/[...path]/route';
+import { isAllowed } from '../app/api/[...path]/allowlist';
+import { DELETE, GET, PATCH, POST, PUT } from '../app/api/[...path]/route';
 
 const origin = 'http://127.0.0.1:3001';
 const routes = [
