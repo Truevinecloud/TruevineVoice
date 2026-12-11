@@ -28,33 +28,54 @@ export function contactPath(organizationId: string, contactId: string): string {
   return `${contactsPath(organizationId)}/${encodeURIComponent(contactId)}`;
 }
 
-export function listContacts(organizationId: string, cursor?: string): Promise<ContactPage> {
-  const query = new URLSearchParams({ limit: '50' });
-  if (cursor) query.set('cursor', cursor);
-  return request(`${contactsPath(organizationId)}?${query}`);
+/** Server-side list filters. Every value is optional and validated by the API. */
+export interface ContactListQuery {
+  readonly cursor?: string;
+  readonly search?: string;
+  readonly groupId?: string;
+  readonly status?: 'active' | 'suppressed';
+  readonly consent?: 'recorded' | 'not_recorded';
 }
 
-/** The API has no search parameter. Search all pages rather than just the visible page. */
-export async function searchContacts(organizationId: string, query: string): Promise<ContactPage> {
+export function listContacts(
+  organizationId: string,
+  query: ContactListQuery = {},
+): Promise<ContactPage> {
+  const params = new URLSearchParams({ limit: '50' });
+  if (query.cursor) params.set('cursor', query.cursor);
+  if (query.search?.trim()) params.set('search', query.search.trim());
+  if (query.groupId) params.set('groupId', query.groupId);
+  if (query.status) params.set('status', query.status);
+  if (query.consent) params.set('consent', query.consent);
+  return request(`${contactsPath(organizationId)}?${params}`);
+}
+
+/**
+ * Finds every contact matching a search across the organization, used by the
+ * group-membership picker. The filtering happens on the server; the client
+ * only follows cursors, capped so a pathological match set cannot page
+ * forever. The contacts directory itself uses single filtered pages with
+ * "Load more" instead.
+ */
+export async function searchContacts(
+  organizationId: string,
+  query: string,
+): Promise<ContactPage> {
   const items: Contact[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
-  do {
-    const page = await listContacts(organizationId, cursor);
+  for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+    const page = await listContacts(organizationId, {
+      cursor,
+      search: query.trim() || undefined,
+    });
     items.push(...page.items);
     cursor = page.nextCursor ?? undefined;
-    if (cursor && seen.has(cursor)) throw new Error('Repeated contact cursor');
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  const text = query.trim().toLocaleLowerCase();
-  return {
-    items: items.filter((item) =>
-      [item.name, item.email, item.phone].some((value) =>
-        value?.toLocaleLowerCase().includes(text),
-      ),
-    ),
-    nextCursor: null,
-  };
+    if (!cursor) break;
+    if (seen.has(cursor)) throw new Error('Repeated contact cursor');
+    seen.add(cursor);
+  }
+  return { items, nextCursor: null };
 }
 
 /** The reasons the API accepts when a contact is suppressed. */

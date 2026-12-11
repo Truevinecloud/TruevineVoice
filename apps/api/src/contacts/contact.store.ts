@@ -167,6 +167,9 @@ export interface ContactStore {
   listContacts(input: {
     readonly organizationId: string;
     readonly groupId?: string;
+    readonly search?: string;
+    readonly status?: 'active' | 'suppressed';
+    readonly consent?: 'recorded' | 'not_recorded';
     readonly limit: number;
     readonly cursor?: string;
   }): Promise<readonly ContactRecord[]>;

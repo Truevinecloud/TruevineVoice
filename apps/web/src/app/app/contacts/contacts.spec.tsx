@@ -40,6 +40,16 @@ async function fill(id: string, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+async function fillSelect(id: string, value: string) {
+  await act(async () => {
+    const input = host.querySelector<HTMLSelectElement>(`#${id}`)!;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
+      input,
+      value,
+    );
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
 async function submit(id: string) {
   await act(async () => {
     host.querySelector(id)!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
@@ -205,27 +215,40 @@ describe('Contacts interactive integration through the same-origin API client', 
     expect(host.querySelector('.contact-editor')!.textContent).toContain('Synthetic Ada');
   });
 
-  it('searches beyond the first page and renders no matches separately from an empty organization', async () => {
+  it('searches on the server and renders no matches separately from an empty organization', async () => {
     await mount();
     await fill('contact-search', 'bea');
-    fetchMock
-      .mockResolvedValueOnce(reply({ items: [contact], nextCursor: 'contact-1' }))
-      .mockResolvedValueOnce(
-        reply({
-          items: [{ ...contact, id: 'contact-2', name: 'Synthetic Bea' }],
-          nextCursor: null,
-        }),
-      );
-    await submit('form');
+    fetchMock.mockResolvedValueOnce(
+      reply({
+        items: [{ ...contact, id: 'contact-2', name: 'Synthetic Bea' }],
+        nextCursor: null,
+      }),
+    );
+    await submit('.contacts-toolbar');
+    expect(fetchMock.mock.lastCall![0]).toContain('search=bea');
     expect(host.textContent).toContain('Synthetic Bea');
     expect(host.textContent).not.toContain('Synthetic Ada');
-    expect(fetchMock.mock.lastCall![0]).toContain('cursor=contact-1');
     await fill('contact-search', 'missing');
-    await submit('form');
+    fetchMock.mockResolvedValueOnce(reply({ items: [], nextCursor: null }));
+    await submit('.contacts-toolbar');
     expect(host.textContent).toContain('No contacts match your search');
     fetchMock.mockResolvedValueOnce(reply({ items: [], nextCursor: null }));
-    await click('Refresh / clear');
+    await click('Clear filters');
     expect(host.textContent).toContain('No contacts yet');
+  });
+
+  it('sends status and consent filters to the server', async () => {
+    await mount();
+    fetchMock.mockResolvedValueOnce(reply({ items: [], nextCursor: null }));
+    await fillSelect('contact-status-filter', 'suppressed');
+    expect(fetchMock.mock.lastCall![0]).toContain('status=suppressed');
+    expect(host.textContent).toContain('Filters active:');
+    expect(host.textContent).toContain('No contacts match these filters');
+    fetchMock.mockResolvedValueOnce(reply({ items: [contact], nextCursor: null }));
+    await fillSelect('contact-consent-filter', 'recorded');
+    expect(fetchMock.mock.lastCall![0]).toContain('consent=recorded');
+    expect(fetchMock.mock.lastCall![0]).toContain('status=suppressed');
+    expect(host.textContent).toContain('Consent recorded');
   });
 
   it('shows loading and allows retry after a list/network error', async () => {
@@ -241,7 +264,7 @@ describe('Contacts interactive integration through the same-origin API client', 
       reject(new Error('offline'));
     });
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
-    await click('Refresh / clear');
+    await click('Refresh');
     expect(host.textContent).toContain('Synthetic Ada');
   });
 
