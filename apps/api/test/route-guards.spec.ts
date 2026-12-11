@@ -753,6 +753,7 @@ describe('RBAC-003 contacts and audio permission declarations', () => {
       ContactsController,
       {
         list: 'contact:read',
+        stats: 'contact:read',
         create: 'contact:create',
         update: 'contact:update',
         deleteContact: 'contact:update',
