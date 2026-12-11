@@ -257,6 +257,32 @@ describe('Contact groups interactive API integration', () => {
     expect(host.textContent).toContain('No groups yet.');
   });
 
+  it('tells the user when a broad search is capped instead of silently omitting matches', async () => {
+    await mount();
+    await click('View group');
+    fetchMock.mockImplementation(async (path: string) => {
+      const url = new URL(path, 'https://test.invalid');
+      if (url.pathname === '/api/organizations/org-a/contacts') {
+        const cursor = url.searchParams.get('cursor');
+        const page = cursor ? Number(cursor.split('-')[1]) + 1 : 1;
+        return reply({
+          items: [{ ...contact, id: `contact-${page}` }],
+          nextCursor: `cursor-${page}`,
+        });
+      }
+      throw new Error('Unexpected request ' + path);
+    });
+    await fill('group-contact-search', 'Ada');
+    await submit('[aria-label="Group details"] form');
+    await act(async () => undefined);
+    const searchCalls = fetchMock.mock.calls.filter(([path]) =>
+      String(path).includes('/organizations/org-a/contacts?'),
+    );
+    expect(searchCalls).toHaveLength(20);
+    expect(host.textContent).toContain('Refine your search to see other matches');
+    expect(host.textContent).toContain('Showing the first 20 matching contacts');
+  });
+
   it('loads further member pages within the selected organization and group', async () => {
     await mount();
     fetchMock

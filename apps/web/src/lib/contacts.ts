@@ -50,21 +50,31 @@ export function listContacts(
   return request(`${contactsPath(organizationId)}?${params}`);
 }
 
+/** Hard cap on pages followed by searchContacts, so a very broad match cannot page forever. */
+export const CONTACT_SEARCH_MAX_PAGES = 20;
+
+export interface ContactSearchResult extends ContactPage {
+  /** True when the page cap stopped the scan while more matches existed. */
+  readonly truncated: boolean;
+}
+
 /**
- * Finds every contact matching a search across the organization, used by the
+ * Finds contacts matching a search across the organization, used by the
  * group-membership picker. The filtering happens on the server; the client
- * only follows cursors, capped so a pathological match set cannot page
- * forever. The contacts directory itself uses single filtered pages with
- * "Load more" instead.
+ * only follows cursors up to CONTACT_SEARCH_MAX_PAGES. When the cap stops
+ * the scan early, `truncated` is set so the UI can tell the user that more
+ * matches exist instead of silently omitting them. The contacts directory
+ * itself uses single filtered pages with "Load more" instead.
  */
 export async function searchContacts(
   organizationId: string,
   query: string,
-): Promise<ContactPage> {
+): Promise<ContactSearchResult> {
   const items: Contact[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
-  for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+  let truncated = false;
+  for (let pageNumber = 0; pageNumber < CONTACT_SEARCH_MAX_PAGES; pageNumber += 1) {
     const page = await listContacts(organizationId, {
       cursor,
       search: query.trim() || undefined,
@@ -74,8 +84,9 @@ export async function searchContacts(
     if (!cursor) break;
     if (seen.has(cursor)) throw new Error('Repeated contact cursor');
     seen.add(cursor);
+    if (pageNumber === CONTACT_SEARCH_MAX_PAGES - 1) truncated = true;
   }
-  return { items, nextCursor: null };
+  return { items, nextCursor: null, truncated };
 }
 
 /** The reasons the API accepts when a contact is suppressed. */

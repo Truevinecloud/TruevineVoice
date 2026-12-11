@@ -28,6 +28,7 @@ export function GroupsView({
   const [selected, setSelected] = useState<ContactGroup | null>(null);
   const [members, setMembers] = useState<ContactPage>(emptyPage);
   const [candidates, setCandidates] = useState<readonly Contact[]>([]);
+  const [candidatesTruncated, setCandidatesTruncated] = useState(false);
   const [searched, setSearched] = useState(false);
   const [mode, setMode] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [busy, setBusy] = useState(true);
@@ -107,6 +108,7 @@ export function GroupsView({
   async function open(group: ContactGroup) {
     setMode(null);
     setCandidates([]);
+    setCandidatesTruncated(false);
     setSearched(false);
     await run(async () => {
       await refresh(group.id);
@@ -121,6 +123,7 @@ export function GroupsView({
         await request(groupPath(organizationId, selected.id), { method: 'DELETE' });
         await refresh();
         setCandidates([]);
+        setCandidatesTruncated(false);
         setSearched(false);
         setSuccess('Group deleted. Contacts were kept.');
       } else {
@@ -167,6 +170,7 @@ export function GroupsView({
       const result = await searchContacts(organizationId, text);
       if (mounted.current) {
         setCandidates(result.items);
+        setCandidatesTruncated(result.truncated);
         setSearched(true);
       }
     });
@@ -418,6 +422,12 @@ export function GroupsView({
                 </button>
               </form>
               {searched && candidates.length === 0 && <p>No matching contacts.</p>}
+              {candidatesTruncated && (
+                <p className="notice" role="status">
+                  Showing the first {candidates.length} matching contacts. Refine your search to
+                  see other matches.
+                </p>
+              )}
               <ul>
                 {candidates.map((contact) => (
                   <li key={contact.id}>
