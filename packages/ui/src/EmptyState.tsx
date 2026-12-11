@@ -26,7 +26,7 @@ export function EmptyState({
         {symbol}
       </span>
       <h3 className="empty-state-title">{title}</h3>
-      <p className="empty-state-description">{children}</p>
+      <div className="empty-state-description">{children}</div>
       {action && <div className="empty-state-action">{action}</div>}
     </div>
   );
