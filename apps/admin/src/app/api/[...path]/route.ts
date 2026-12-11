@@ -25,7 +25,7 @@ const ALLOWED = [
   /^platform\/voice-providers$/,
   /^platform\/voice-providers\/(SANDBOX|PRODUCTION)(\/(connection|activation|rotation|reencryption|history|readiness))?$/,
   /^platform\/email-providers$/,
-  /^platform\/email-providers\/(readiness|templates|delivery-logs)$/,
+  /^platform\/email-providers\/(readiness|templates|delivery-logs|registration-settings)$/,
   /^platform\/email-providers\/templates\/[a-z0-9-]+\/enabled$/,
   /^platform\/email-providers\/[0-9a-f-]+\/history$/i,
   /^platform\/email-providers\/[0-9a-f-]+(\/(credentials|enabled|activation|test-connection|test-email))?$/i,

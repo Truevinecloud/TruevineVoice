@@ -54,6 +54,26 @@ export class EmailProvidersController {
     return this.emailProviders.readiness(principal.userId);
   }
 
+  @Get('registration-settings')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:email:read')
+  registrationSettings(@CurrentPrincipal() principal: Principal) {
+    return this.emailProviders.registrationSettings(principal.userId);
+  }
+
+  @Put('registration-settings')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(SessionGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:email:configure')
+  setRegistrationEnabled(
+    @Body() body: unknown,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.emailProviders.setRegistrationEnabled(principal.userId, body);
+  }
+
   @Get('templates')
   @Header('Cache-Control', 'no-store')
   @UseGuards(SessionGuard, PlatformGuard)

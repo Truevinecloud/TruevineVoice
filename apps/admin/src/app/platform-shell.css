@@ -77,6 +77,21 @@
   background: rgba(255, 255, 255, 0.04);
 }
 
+.platform-shell-link {
+  display: flex !important;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.platform-shell-link-icon {
+  flex: none;
+  opacity: 0.75;
+}
+
+.platform-shell-links a[aria-current='page'] .platform-shell-link-icon {
+  opacity: 1;
+}
+
 .platform-sidebar-footer {
   margin-top: auto;
   padding-top: 1rem;
@@ -113,6 +128,10 @@
 }
 
 @media (max-width: 768px) {
+  .platform-app-shell {
+    flex-direction: column;
+  }
+
   .platform-mobile-header {
     display: flex;
     align-items: center;

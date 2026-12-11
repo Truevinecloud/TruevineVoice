@@ -77,7 +77,8 @@ export type EmailProviderAuditAction =
   | 'platform.email_provider.enabled_changed'
   | 'platform.email_provider.connection_tested'
   | 'platform.email_provider.test_email_sent'
-  | 'platform.email_provider.template_updated';
+  | 'platform.email_provider.template_updated'
+  | 'platform.registration_settings.updated';
 
 export interface EmailProviderAudit {
   readonly actorUserId: string;
@@ -189,6 +190,27 @@ export interface EmailDeliveryLogQuery {
   readonly skip: number;
 }
 
+export interface PlatformRegistrationSettingRecord {
+  readonly id: string;
+  readonly enabled: boolean;
+  readonly version: number;
+  readonly updatedByUserId: string | null;
+  readonly updatedAt: Date;
+}
+
+export interface SetRegistrationSettingInput {
+  readonly enabled: boolean;
+  /** Current row version, or 0 when no row exists yet. */
+  readonly expectedVersion: number;
+  readonly actorUserId: string;
+  readonly now: Date;
+  readonly audit: EmailProviderAudit;
+}
+
+export type SetRegistrationSettingResult =
+  | { readonly kind: 'saved'; readonly record: PlatformRegistrationSettingRecord }
+  | { readonly kind: 'version_conflict' };
+
 export interface EmailProviderStore {
   listProviders(): Promise<readonly EmailProviderConfigurationRecord[]>;
   findProvider(id: string): Promise<EmailProviderConfigurationRecord | undefined>;
@@ -205,4 +227,6 @@ export interface EmailProviderStore {
   countTestEmailsSince(providerConfigurationId: string, since: Date): Promise<number>;
   listTemplateSettings(): Promise<Readonly<Record<string, boolean>>>;
   setTemplateEnabled(template: string, enabled: boolean, actorUserId: string, audit: EmailProviderAudit): Promise<void>;
+  getRegistrationSetting(): Promise<PlatformRegistrationSettingRecord | undefined>;
+  setRegistrationSetting(input: SetRegistrationSettingInput): Promise<SetRegistrationSettingResult>;
 }

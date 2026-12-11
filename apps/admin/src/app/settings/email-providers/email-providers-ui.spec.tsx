@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   activationBlockedText,
+  deliveryTone,
   describeFailure,
+  providerTile,
+  registrationBlockerText,
   statusLabel,
+  statusTone,
 } from './email-providers-ui';
 
 describe('email provider status labels', () => {
@@ -34,5 +38,34 @@ describe('describeFailure', () => {
     expect(describeFailure(503)).toContain('not configured on the server');
     expect(describeFailure(400)).toContain('rejected');
     expect(describeFailure(500)).toContain('did not complete');
+  });
+});
+
+describe('registration blockers and tones', () => {
+  it('explains every enable blocker in operator language', () => {
+    expect(registrationBlockerText('deployment_gate_disabled')).toContain('PUBLIC_REGISTRATION_ENABLED');
+    expect(registrationBlockerText('legal_documents_not_approved')).toContain('Terms of Service');
+    expect(registrationBlockerText('email_not_ready')).toContain('test email');
+    expect(registrationBlockerText('something_else')).toBe('This prerequisite is not met yet.');
+  });
+
+  it('gives each supported provider a distinct tile and unknown keys a fallback', () => {
+    expect(providerTile('ZOHO_SMTP').initials).toBe('Zo');
+    expect(providerTile('RESEND_HTTP').initials).toBe('Re');
+    expect(providerTile('MICROSOFT365_GRAPH').initials).toBe('M365');
+    expect(providerTile('UNKNOWN_KEY').initials).toBe('✉');
+  });
+
+  it('keeps active, verified, failed and disabled tones distinct', () => {
+    const tones = new Set([
+      statusTone('ACTIVE'),
+      statusTone('CONNECTION_VERIFIED'),
+      statusTone('CONNECTION_FAILED'),
+      statusTone('DISABLED'),
+      statusTone('NOT_CONFIGURED'),
+    ]);
+    expect(tones.size).toBe(5);
+    expect(deliveryTone('ACCEPTED')).not.toBe(deliveryTone('FAILED'));
+    expect(deliveryTone('FAILED')).not.toBe(deliveryTone('NOT_SENT'));
   });
 });

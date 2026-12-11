@@ -190,6 +190,31 @@ class FakeEmailProviderStore implements EmailProviderStore {
   async setTemplateEnabled(template: string, enabled: boolean) {
     this.templates[template] = enabled;
   }
+  registrationSetting: { enabled: boolean; version: number; updatedByUserId: string | null; updatedAt: Date } | undefined;
+  async getRegistrationSetting() {
+    return this.registrationSetting
+      ? { id: 'public_registration', ...this.registrationSetting }
+      : undefined;
+  }
+  async setRegistrationSetting(input: {
+    enabled: boolean;
+    expectedVersion: number;
+    actorUserId: string;
+    now: Date;
+  }) {
+    const currentVersion = this.registrationSetting?.version ?? 0;
+    if (currentVersion !== input.expectedVersion) return { kind: 'version_conflict' } as const;
+    this.registrationSetting = {
+      enabled: input.enabled,
+      version: currentVersion + 1,
+      updatedByUserId: input.actorUserId,
+      updatedAt: input.now,
+    };
+    return {
+      kind: 'saved',
+      record: { id: 'public_registration', ...this.registrationSetting },
+    } as const;
+  }
 }
 
 function resolverStub(): EmailProviderResolverService {
@@ -203,13 +228,16 @@ function resolverStub(): EmailProviderResolverService {
   } as unknown as EmailProviderResolverService;
 }
 
-function setup(key: string | null = KEY) {
+function setup(
+  key: string | null = KEY,
+  options: { envGate?: boolean; legal?: boolean } = {},
+) {
   const store = new FakeEmailProviderStore();
   const audit = new FakeAuditStore();
   const config = {
     environment: 'development',
-    publicRegistrationEnabled: false,
-    legalDocumentsApproved: false,
+    publicRegistrationEnabled: options.envGate ?? false,
+    legalDocumentsApproved: options.legal ?? false,
   } as unknown as ApiConfig;
   const database = {
     identityAuditEvent: { findMany: async () => [] },
@@ -436,5 +464,119 @@ describe('EmailProvidersService', () => {
       409,
       'version_conflict',
     );
+  });
+
+  it('reports registration settings closed by default with every blocker listed', async () => {
+    const { service } = setup();
+    const settings = await service.registrationSettings('owner-1');
+
+    expect(settings).toMatchObject({
+      deploymentGateEnabled: false,
+      legalDocumentsApproved: false,
+      runtimeEnabled: false,
+      effectiveEnabled: false,
+      version: 0,
+      updatedAt: null,
+      canEnable: false,
+    });
+    expect(settings.blockers).toEqual([
+      'deployment_gate_disabled',
+      'legal_documents_not_approved',
+      'email_not_ready',
+    ]);
+  });
+
+  it('refuses to enable registration without confirmation, deployment gate, legal approval, or ready email', async () => {
+    const gated = setup();
+    await expectHttpError(
+      () =>
+        gated.service.setRegistrationEnabled('owner-1', { enabled: true, expectedVersion: 0 }),
+      400,
+      'confirmation_required',
+    );
+    await expectHttpError(
+      () =>
+        gated.service.setRegistrationEnabled('owner-1', {
+          enabled: true,
+          confirm: true,
+          expectedVersion: 0,
+        }),
+      409,
+      'deployment_gate_disabled',
+    );
+
+    const noLegal = setup(KEY, { envGate: true, legal: false });
+    await expectHttpError(
+      () =>
+        noLegal.service.setRegistrationEnabled('owner-1', {
+          enabled: true,
+          confirm: true,
+          expectedVersion: 0,
+        }),
+      409,
+      'legal_documents_not_approved',
+    );
+
+    const noEmail = setup(KEY, { envGate: true, legal: true });
+    await expectHttpError(
+      () =>
+        noEmail.service.setRegistrationEnabled('owner-1', {
+          enabled: true,
+          confirm: true,
+          expectedVersion: 0,
+        }),
+      409,
+      'email_not_ready',
+    );
+  });
+
+  it('enables registration only with all prerequisites met, and can always disable', async () => {
+    const { service } = setup(KEY, { envGate: true, legal: true });
+    const created = await service.create('owner-1', {
+      ...smtpBody,
+      credentials: { password: SECRET },
+    });
+    await service.testConnection('owner-1', created.id);
+    await service.sendTestEmail('owner-1', created.id, {
+      recipient: 'ops@example.com',
+      confirm: true,
+    });
+    await service.setActive('owner-1', created.id, { active: true });
+
+    const beforeEnable = await service.registrationSettings('owner-1');
+    expect(beforeEnable).toMatchObject({ canEnable: true, blockers: [], effectiveEnabled: false });
+
+    await expectHttpError(
+      () =>
+        service.setRegistrationEnabled('owner-1', {
+          enabled: true,
+          confirm: true,
+          expectedVersion: 9,
+        }),
+      409,
+      'version_conflict',
+    );
+
+    const enabled = await service.setRegistrationEnabled('owner-1', {
+      enabled: true,
+      confirm: true,
+      expectedVersion: 0,
+    });
+    expect(enabled).toMatchObject({
+      runtimeEnabled: true,
+      effectiveEnabled: true,
+      version: 1,
+    });
+
+    const disabled = await service.setRegistrationEnabled('owner-1', {
+      enabled: false,
+      confirm: true,
+      expectedVersion: 1,
+    });
+    expect(disabled).toMatchObject({
+      runtimeEnabled: false,
+      effectiveEnabled: false,
+      version: 2,
+    });
   });
 });

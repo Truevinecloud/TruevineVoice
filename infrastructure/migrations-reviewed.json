@@ -70,6 +70,7 @@
     "20261207120000_settlement_provider_duration_and_pricing_snapshot",
     "20261209120000_email_verification_tokens",
     "20261209130000_user_email_verified",
-    "20261211090000_email_provider_management"
+    "20261211090000_email_provider_management",
+    "20261211120000_platform_registration_setting"
   ]
 }

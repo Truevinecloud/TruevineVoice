@@ -175,6 +175,7 @@ model User {
   emailProvidersCreated         EmailProviderConfiguration[]   @relation("EmailProviderCreatedBy")
   emailProvidersUpdated         EmailProviderConfiguration[]   @relation("EmailProviderUpdatedBy")
   emailTemplateSettingsUpdated  EmailTemplateSetting[]         @relation("EmailTemplateUpdatedBy")
+  registrationSettingsUpdated   PlatformRegistrationSetting[]  @relation("RegistrationSettingUpdatedBy")
   organizationAudioQuotas       OrganizationAudioQuota[]
 
   @@map("users")
@@ -1373,6 +1374,30 @@ model EmailTemplateSetting {
   updatedBy User? @relation("EmailTemplateUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
   @@map("email_template_settings")
+}
+
+/// Runtime public-registration toggle, managed by the Super Admin.
+///
+/// This row is one half of the registration gate. The other half is the
+/// deployment-level `PUBLIC_REGISTRATION_ENABLED` environment flag, which
+/// always takes precedence: with the env flag off, registration is closed
+/// no matter what this row says (the emergency disable). With the env flag
+/// on, registration additionally requires this row to be enabled by a
+/// PLATFORM_OWNER through Settings -> Email Providers -> Registration
+/// Settings, which itself refuses to enable unless legal documents are
+/// approved and a verified, delivery-tested email provider is active.
+/// Absence of the row means disabled (fail closed).
+model PlatformRegistrationSetting {
+  /// Singleton key; the only row the service reads/writes is 'public_registration'.
+  id              String   @id @db.VarChar(48)
+  enabled         Boolean  @default(false)
+  version         Int      @default(1)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("RegistrationSettingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("platform_registration_settings")
 }
 
 /// PostgreSQL BYTEA audio storage. One blob per audio asset, org-scoped.

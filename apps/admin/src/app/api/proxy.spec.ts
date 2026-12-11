@@ -329,6 +329,8 @@ describe('platform session proxy', () => {
     const cases = [
       { method: 'GET', path: ['platform', 'email-providers'] },
       { method: 'GET', path: ['platform', 'email-providers', 'readiness'] },
+      { method: 'GET', path: ['platform', 'email-providers', 'registration-settings'] },
+      { method: 'PUT', path: ['platform', 'email-providers', 'registration-settings'] },
       { method: 'GET', path: ['platform', 'email-providers', 'templates'] },
       { method: 'GET', path: ['platform', 'email-providers', 'delivery-logs'] },
       { method: 'POST', path: ['platform', 'email-providers'] },

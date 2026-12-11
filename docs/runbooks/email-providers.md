@@ -53,14 +53,25 @@ outcomes only, never values.
 
 ## Registration prerequisites
 
-Public registration additionally requires, outside this console:
+Public registration requires **both** gates, checked on every request:
 
-- `PUBLIC_REGISTRATION_ENABLED=true` in the deployment configuration, and
-- `LEGAL_DOCUMENTS_APPROVED=true` after the owner approves and publishes the
-  Terms of Service / Privacy Policy documents.
+1. **Deployment gate (emergency disable):**
+   `PUBLIC_REGISTRATION_ENABLED=true` in the deployment environment. When
+   off, registration is closed regardless of any console setting, and the
+   console cannot override it.
+2. **Runtime setting:** Super Admin → Settings → Email Providers →
+   Registration Settings, enabled by a `PLATFORM_OWNER` under explicit
+   confirmation. Enabling is refused by the server unless legal documents
+   are approved (`LEGAL_DOCUMENTS_APPROVED=true`, set only after the owner
+   approves and publishes the documents) and an active email provider is
+   connection-verified with an accepted test email. Disabling is always
+   allowed. Every change is audited
+   (`platform.registration_settings.updated`, immutable identity-audit row);
+   absence of the runtime row means closed (fail closed).
 
-The readiness panel in Settings → Email Providers reports each prerequisite
-separately. Configuring or activating email never flips either flag.
+Configuring or activating email never flips either gate by itself. The
+readiness panel and the Registration Settings tab report each prerequisite
+and its blocker separately.
 
 ## Supported providers
 

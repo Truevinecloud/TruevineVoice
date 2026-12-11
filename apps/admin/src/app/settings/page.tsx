@@ -63,9 +63,10 @@ export default function SettingsPage() {
           </div>
           <p>
             Configure the transactional email provider used for registration verification,
-            password resets and invitations. Credentials are encrypted at rest and never shown
+            password resets and invitations, review templates and delivery logs, and manage
+            public registration readiness. Credentials are encrypted at rest and never shown
             again after they are saved. Configuring email does not by itself enable public
-            registration.
+            registration — the deployment gate and Registration Settings both apply.
           </p>
           <p>
             <Link href="/settings/email-providers">Open email providers</Link>
