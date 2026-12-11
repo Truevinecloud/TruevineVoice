@@ -80,6 +80,21 @@ export class EmailProviderResolverService {
     return this.config.environment === 'production' ? 'PRODUCTION' : 'TEST';
   }
 
+  /**
+   * The runtime half of the public-registration gate. Fail closed: a missing
+   * row, or any store error, means registration stays closed. The deployment
+   * flag (`PUBLIC_REGISTRATION_ENABLED`) is consulted by the caller first and
+   * always takes precedence as the emergency disable.
+   */
+  async registrationRuntimeEnabled(): Promise<boolean> {
+    try {
+      const setting = await this.store.getRegistrationSetting();
+      return setting?.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
   /** Decrypts a configuration's credentials. Throws (fail closed) on error. */
   decryptCredentials(record: EmailProviderConfigurationRecord): Readonly<Record<string, string>> {
     if (!record.credentialsCiphertext) {

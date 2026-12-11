@@ -16,6 +16,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Optional,
   Post,
   Req,
   Res,
@@ -30,6 +31,7 @@ import type { Request, Response } from 'express';
 
 import { APP_CONFIG } from '../config/app-config.module.js';
 import type { ApiConfig } from '../config/api.config.js';
+import { EmailProviderResolverService } from '../email-delivery/email-provider-resolver.service.js';
 import { AuthService } from './auth.service.js';
 import { CsrfGuard } from './csrf.guard.js';
 import {
@@ -80,7 +82,27 @@ export class AuthController {
     @Inject(AuthService) private readonly authService: AuthService,
     @Inject(TERMS_VERSION) private readonly termsVersion: string,
     @Inject(APP_CONFIG) private readonly config: ApiConfig,
+    // Optional only so hand-constructed unit-test controllers keep compiling:
+    // Nest always supplies it (AuthModule imports EmailDeliveryModule), and
+    // production therefore always applies the runtime gate. Without it the
+    // helper below falls back to the deployment flag alone.
+    @Optional() @Inject(EmailProviderResolverService)
+    private readonly emailResolver?: EmailProviderResolverService,
   ) {}
+
+  /**
+   * Effective public-registration state. Two gates, both must pass:
+   * 1. deployment flag `PUBLIC_REGISTRATION_ENABLED` — checked first, and
+   *    when off it closes registration regardless of anything else (the
+   *    emergency disable an operator controls outside the admin UI);
+   * 2. the audited runtime setting managed in Super Admin Settings
+   *    (fail-closed when absent or unreadable).
+   */
+  private async registrationEnabled(): Promise<boolean> {
+    if (!this.config.publicRegistrationEnabled) return false;
+    if (!this.emailResolver) return true;
+    return this.emailResolver.registrationRuntimeEnabled();
+  }
 
   /**
    * `POST /auth/sign-in`
@@ -188,8 +210,8 @@ export class AuthController {
    */
   @Get('registration-availability')
   @HttpCode(HttpStatus.OK)
-  registrationAvailability(): { readonly registrationEnabled: boolean } {
-    return { registrationEnabled: this.config.publicRegistrationEnabled };
+  async registrationAvailability(): Promise<{ readonly registrationEnabled: boolean }> {
+    return { registrationEnabled: await this.registrationEnabled() };
   }
 
   /**
@@ -209,7 +231,7 @@ export class AuthController {
     @Body() body: RegisterBody,
     @Req() request: Request,
   ): Promise<{ readonly message: string }> {
-    if (!this.config.publicRegistrationEnabled) throw registrationUnavailable();
+    if (!(await this.registrationEnabled())) throw registrationUnavailable();
     await this.authService.register(
       readString(body as Record<string, unknown>, 'email'),
       readString(body as Record<string, unknown>, 'password'),

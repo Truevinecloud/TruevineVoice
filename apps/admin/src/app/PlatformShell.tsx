@@ -13,17 +13,47 @@ type PlatformLink = {
   label: string;
   href: string;
   permission: Parameters<typeof canActAsPlatform>[1];
+  icon: 'operations' | 'support' | 'technical' | 'audit' | 'settings' | 'billing' | 'admins';
 };
 
 const PLATFORM_LINKS: readonly PlatformLink[] = [
-  { label: 'Operations', href: '/', permission: 'platform:operations:read' },
-  { label: 'Support', href: '/support', permission: 'platform:support:read' },
-  { label: 'Technical', href: '/technical', permission: 'platform:technical:read' },
-  { label: 'Audit', href: '/auditor', permission: 'platform:audit:read' },
-  { label: 'Settings', href: '/settings', permission: 'platform:payments:read' },
-  { label: 'Billing', href: '/billing', permission: 'platform:billing:read' },
-  { label: 'Platform Admins', href: '/platform-admin', permission: 'platform:admin:manage' },
+  { label: 'Operations', href: '/', permission: 'platform:operations:read', icon: 'operations' },
+  { label: 'Support', href: '/support', permission: 'platform:support:read', icon: 'support' },
+  { label: 'Technical', href: '/technical', permission: 'platform:technical:read', icon: 'technical' },
+  { label: 'Audit', href: '/auditor', permission: 'platform:audit:read', icon: 'audit' },
+  { label: 'Settings', href: '/settings', permission: 'platform:payments:read', icon: 'settings' },
+  { label: 'Billing', href: '/billing', permission: 'platform:billing:read', icon: 'billing' },
+  { label: 'Platform Admins', href: '/platform-admin', permission: 'platform:admin:manage', icon: 'admins' },
 ];
+
+const LINK_ICON_PATHS: Record<PlatformLink['icon'], ReactNode> = {
+  operations: <><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></>,
+  support: <><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z" /></>,
+  technical: <><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z" /></>,
+  audit: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></>,
+  settings: <><rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></>,
+  billing: <><rect x="2" y="5" width="20" height="14" rx="2" /><line x1="2" y1="10" x2="22" y2="10" /></>,
+  admins: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
+};
+
+function LinkIcon({ icon }: { icon: PlatformLink['icon'] }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="platform-shell-link-icon"
+    >
+      {LINK_ICON_PATHS[icon]}
+    </svg>
+  );
+}
 
 export function isPlatformNavItemActive(pathname: string, href: string): boolean {
   return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
@@ -147,9 +177,11 @@ export function PlatformShell({ children }: { children: ReactNode }) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      className="platform-shell-link"
                       aria-current={active ? 'page' : undefined}
                       onClick={() => setOpen(false)}
                     >
+                      <LinkIcon icon={item.icon} />
                       {item.label}
                     </Link>
                   );

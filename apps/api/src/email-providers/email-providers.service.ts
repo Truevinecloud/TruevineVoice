@@ -807,6 +807,8 @@ export class EmailProvidersService {
     const environment = this.resolver.runtimeEnvironment();
     const active = await this.store.findActive(environment);
     const legacyTransport = (process.env['EMAIL_TRANSPORT'] ?? 'none').trim().toLowerCase();
+    const setting = await this.safeRegistrationSetting();
+    const runtimeEnabled = setting?.enabled === true;
 
     const emailConfigured = active !== undefined;
     const connectionVerified = active?.connectionStatus === 'VERIFIED';
@@ -828,10 +830,157 @@ export class EmailProvidersService {
         emailDeliveryVerified: deliveryVerified,
         legalDocumentsApproved,
         publicRegistrationEnabled,
+        runtimeRegistrationEnabled: runtimeEnabled,
+        registrationEffectiveEnabled: publicRegistrationEnabled && runtimeEnabled,
       },
       emailReady,
       prerequisitesMet: emailReady && legalDocumentsApproved,
-      registrationReady: emailReady && legalDocumentsApproved && publicRegistrationEnabled,
+      registrationReady: emailReady && legalDocumentsApproved && publicRegistrationEnabled && runtimeEnabled,
+    };
+  }
+
+  /**
+   * Registration-management view: effective state, both gates, the
+   * prerequisites, and machine-readable blockers for enabling. The
+   * deployment flag is reported, never changed, from here.
+   */
+  async registrationSettings(actorUserId: string): Promise<Record<string, unknown>> {
+    await this.recordRead(actorUserId, 'platform.email_provider.readiness_viewed', {
+      section: 'registration_settings',
+    });
+    const setting = await this.safeRegistrationSetting();
+    return this.registrationView(setting);
+  }
+
+  /**
+   * Enables or disables the runtime registration gate.
+   *
+   * Disabling is always allowed (it only closes registration further).
+   * Enabling requires explicit confirmation and every prerequisite: the
+   * deployment flag on, legal documents approved, and an active provider
+   * whose connection is verified and whose test email was accepted. The
+   * deployment flag remains the emergency disable above this setting.
+   */
+  async setRegistrationEnabled(actorUserId: string, rawBody: unknown): Promise<Record<string, unknown>> {
+    const body = requireObject(rawBody);
+    requireOnlyKeys(body, ['enabled', 'confirm', 'expectedVersion']);
+    if (typeof body['enabled'] !== 'boolean') invalid('invalid_request', 'Provide enabled as true or false.');
+    if (body['confirm'] !== true) {
+      invalid('confirmation_required', 'Confirm this registration change before applying it.');
+    }
+    const expectedVersion = body['expectedVersion'];
+    if (typeof expectedVersion !== 'number' || !Number.isInteger(expectedVersion) || expectedVersion < 0) {
+      invalid('invalid_request', 'Provide the registration setting version you read.');
+    }
+    const enabled = body['enabled'];
+
+    const current = await this.safeRegistrationSetting();
+    const currentVersion = current?.version ?? 0;
+    if (currentVersion !== expectedVersion) {
+      conflict('version_conflict', 'Registration settings changed since you loaded them. Reload before saving.');
+    }
+
+    if (enabled) {
+      if (this.config.publicRegistrationEnabled !== true) {
+        conflict(
+          'deployment_gate_disabled',
+          'Public registration is disabled by deployment configuration. Set PUBLIC_REGISTRATION_ENABLED in the deployment environment first; this console cannot override it.',
+        );
+      }
+      if (this.config.legalDocumentsApproved !== true) {
+        conflict(
+          'legal_documents_not_approved',
+          'Owner-approved legal documents are not in effect. Approve and publish the Terms of Service and Privacy Policy before opening registration.',
+        );
+      }
+      const bits = await this.emailReadinessBits();
+      if (!bits.emailReady) {
+        conflict(
+          'email_not_ready',
+          'Activate an email provider, verify its connection, and send a successful test email before enabling registration.',
+        );
+      }
+    }
+
+    const result = await this.store.setRegistrationSetting({
+      enabled,
+      expectedVersion: currentVersion,
+      actorUserId,
+      now: new Date(),
+      audit: {
+        actorUserId,
+        action: 'platform.registration_settings.updated',
+        metadata: { enabled, previousEnabled: current?.enabled ?? false, version: currentVersion },
+      },
+    });
+    if (result.kind === 'version_conflict') {
+      conflict('version_conflict', 'Registration settings changed since you loaded them. Reload before saving.');
+    }
+    return this.registrationView(result.record);
+  }
+
+  private async safeRegistrationSetting() {
+    try {
+      return await this.store.getRegistrationSetting();
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async emailReadinessBits() {
+    const active = await this.store.findActive(this.resolver.runtimeEnvironment());
+    const emailConfigured = active !== undefined;
+    const connectionVerified = active?.connectionStatus === 'VERIFIED';
+    const deliveryVerified = active?.lastTestEmailStatus === 'ACCEPTED';
+    return {
+      active,
+      emailConfigured,
+      connectionVerified,
+      deliveryVerified,
+      emailReady: emailConfigured && connectionVerified && deliveryVerified,
+    };
+  }
+
+  private async registrationView(
+    setting: Awaited<ReturnType<EmailProvidersService['safeRegistrationSetting']>>,
+  ): Promise<Record<string, unknown>> {
+    const bits = await this.emailReadinessBits();
+    const deploymentGateEnabled = this.config.publicRegistrationEnabled === true;
+    const legalDocumentsApproved = this.config.legalDocumentsApproved === true;
+    const runtimeEnabled = setting?.enabled === true;
+    const blockers: string[] = [];
+    if (!deploymentGateEnabled) blockers.push('deployment_gate_disabled');
+    if (!legalDocumentsApproved) blockers.push('legal_documents_not_approved');
+    if (!bits.emailReady) blockers.push('email_not_ready');
+
+    return {
+      deploymentGateEnabled,
+      legalDocumentsApproved,
+      runtimeEnabled,
+      effectiveEnabled: deploymentGateEnabled && runtimeEnabled,
+      version: setting?.version ?? 0,
+      updatedAt: setting ? setting.updatedAt.toISOString() : null,
+      updatedByUserId: setting?.updatedByUserId ?? null,
+      activeProvider: bits.active
+        ? {
+            id: bits.active.id,
+            displayName: bits.active.displayName,
+            providerKey: bits.active.providerKey,
+            environment: bits.active.environment,
+          }
+        : null,
+      checks: {
+        emailProviderConfigured: bits.emailConfigured,
+        emailConnectionVerified: bits.connectionVerified,
+        emailSenderReady: bits.emailConfigured,
+        emailDeliveryVerified: bits.deliveryVerified,
+        emailReady: bits.emailReady,
+        legalDocumentsApproved,
+        deploymentGateEnabled,
+      },
+      senderVerificationStatus: bits.active?.connectionStatus ?? 'NOT_CONFIGURED',
+      canEnable: blockers.length === 0 && !runtimeEnabled,
+      blockers,
     };
   }
 

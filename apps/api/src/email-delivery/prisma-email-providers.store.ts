@@ -25,19 +25,25 @@ import type {
   EmailProviderConfigurationRecord,
   EmailProviderStore,
   EmailProviderWriteResult,
+  PlatformRegistrationSettingRecord,
   RecordConnectionTestInput,
   RecordTestEmailInput,
   SaveEmailCredentialsInput,
   SetEmailProviderActiveInput,
   SetEmailProviderActiveResult,
   SetEmailProviderEnabledInput,
+  SetRegistrationSettingInput,
+  SetRegistrationSettingResult,
   UpdateEmailProviderInput,
 } from './email-providers.store.js';
 
 type EmailProviderClient = Pick<
   PrismaClient,
-  'emailProviderConfiguration' | 'emailDeliveryLog' | 'emailTemplateSetting' | 'identityAuditEvent'
+  'emailProviderConfiguration' | 'emailDeliveryLog' | 'emailTemplateSetting' | 'identityAuditEvent' | 'platformRegistrationSetting'
 >;
+
+/** Singleton id of the public-registration runtime setting row. */
+const REGISTRATION_SETTING_ID = 'public_registration';
 
 type EmailProviderDatabase = EmailProviderClient & {
   $transaction<T>(work: (tx: EmailProviderClient) => Promise<T>): Promise<T>;
@@ -117,6 +123,22 @@ function isUniqueViolation(error: unknown): boolean {
     error !== null &&
     (error as { readonly code?: unknown }).code === 'P2002'
   );
+}
+
+function toRegistrationRecord(row: {
+  readonly id: string;
+  readonly enabled: boolean;
+  readonly version: number;
+  readonly updatedByUserId: string | null;
+  readonly updatedAt: Date;
+}): PlatformRegistrationSettingRecord {
+  return {
+    id: row.id,
+    enabled: row.enabled,
+    version: row.version,
+    updatedByUserId: row.updatedByUserId,
+    updatedAt: row.updatedAt,
+  };
 }
 
 function toRecord(row: ConfigurationRow): EmailProviderConfigurationRecord {
@@ -553,6 +575,47 @@ export class PrismaEmailProviderStore implements EmailProviderStore {
         update: { enabled, version: { increment: 1 }, updatedByUserId: actorUserId },
       });
       await tx.identityAuditEvent.create({ data: auditData });
+    });
+  }
+
+  async getRegistrationSetting(): Promise<PlatformRegistrationSettingRecord | undefined> {
+    const row = await this.prisma.platformRegistrationSetting.findUnique({
+      where: { id: REGISTRATION_SETTING_ID },
+    });
+    return row ? toRegistrationRecord(row) : undefined;
+  }
+
+  async setRegistrationSetting(input: SetRegistrationSettingInput): Promise<SetRegistrationSettingResult> {
+    const audit = this.auditData(input.actorUserId, input.audit);
+    return this.prisma.$transaction<SetRegistrationSettingResult>(async (tx) => {
+      const existing = await tx.platformRegistrationSetting.findUnique({
+        where: { id: REGISTRATION_SETTING_ID },
+        select: { version: true },
+      });
+      const currentVersion = existing?.version ?? 0;
+      if (currentVersion !== input.expectedVersion) return { kind: 'version_conflict' };
+
+      const saved = existing
+        ? await tx.platformRegistrationSetting.update({
+            where: { id: REGISTRATION_SETTING_ID },
+            data: {
+              enabled: input.enabled,
+              version: { increment: 1 },
+              updatedByUserId: input.actorUserId,
+              updatedAt: input.now,
+            },
+          })
+        : await tx.platformRegistrationSetting.create({
+            data: {
+              id: REGISTRATION_SETTING_ID,
+              enabled: input.enabled,
+              version: 1,
+              updatedByUserId: input.actorUserId,
+              updatedAt: input.now,
+            },
+          });
+      await tx.identityAuditEvent.create({ data: audit });
+      return { kind: 'saved', record: toRegistrationRecord(saved) };
     });
   }
 

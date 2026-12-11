@@ -170,6 +170,7 @@ export const AUDIT_ACTIONS = [
   'platform.email_provider.connection_tested',
   'platform.email_provider.test_email_sent',
   'platform.email_provider.template_updated',
+  'platform.registration_settings.updated',
   'platform.email_provider.delivery_logs_viewed',
   'platform.email_provider.readiness_viewed',
 

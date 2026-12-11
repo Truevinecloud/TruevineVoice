@@ -206,6 +206,94 @@ export function formatWhen(value: string | null): string {
   return value ?? '—';
 }
 
+export type RegistrationSettingsView = {
+  deploymentGateEnabled: boolean;
+  legalDocumentsApproved: boolean;
+  runtimeEnabled: boolean;
+  effectiveEnabled: boolean;
+  version: number;
+  updatedAt: string | null;
+  updatedByUserId: string | null;
+  activeProvider: { id: string; displayName: string; providerKey: string; environment: string } | null;
+  checks: {
+    emailProviderConfigured: boolean;
+    emailConnectionVerified: boolean;
+    emailSenderReady: boolean;
+    emailDeliveryVerified: boolean;
+    emailReady: boolean;
+    legalDocumentsApproved: boolean;
+    deploymentGateEnabled: boolean;
+  };
+  senderVerificationStatus: string;
+  canEnable: boolean;
+  blockers: string[];
+};
+
+/** Human explanation for each registration-enable blocker code the API returns. */
+export function registrationBlockerText(code: string): string {
+  switch (code) {
+    case 'deployment_gate_disabled':
+      return 'Blocked by deployment configuration: PUBLIC_REGISTRATION_ENABLED is off. An operator must enable it in the deployment environment; this console cannot override it.';
+    case 'legal_documents_not_approved':
+      return 'Blocked: owner-approved Terms of Service and Privacy Policy are not in effect yet.';
+    case 'email_not_ready':
+      return 'Blocked: activate an email provider, verify its connection, and send a successful test email first.';
+    case 'confirmation_required':
+      return 'Confirm the change explicitly before it is applied.';
+    case 'version_conflict':
+      return 'Registration settings changed since this page loaded. Reload to see the current state.';
+    default:
+      return 'This prerequisite is not met yet.';
+  }
+}
+
+/**
+ * Recognizable identity tile per provider key: brand-coloured tile with
+ * initials (no external logos fetched). Unknown keys get a neutral tile.
+ */
+const PROVIDER_TILES: Record<string, { initials: string; tileClass: string }> = {
+  CUSTOM_SMTP: { initials: 'SMTP', tileClass: 'bg-sky-500/15 text-sky-300 ring-sky-400/30' },
+  ZOHO_SMTP: { initials: 'Zo', tileClass: 'bg-red-500/15 text-red-300 ring-red-400/30' },
+  MICROSOFT365_SMTP: { initials: 'M365', tileClass: 'bg-blue-500/15 text-blue-300 ring-blue-400/30' },
+  BREVO_SMTP: { initials: 'Br', tileClass: 'bg-emerald-500/15 text-emerald-300 ring-emerald-400/30' },
+  SENDGRID_SMTP: { initials: 'SG', tileClass: 'bg-teal-500/15 text-teal-300 ring-teal-400/30' },
+  RESEND_HTTP: { initials: 'Re', tileClass: 'bg-zinc-400/15 text-zinc-200 ring-zinc-300/30' },
+  CUSTOM_HTTP: { initials: 'HTTP', tileClass: 'bg-violet-500/15 text-violet-300 ring-violet-400/30' },
+  MICROSOFT365_GRAPH: { initials: 'M365', tileClass: 'bg-blue-500/10 text-blue-300/70 ring-blue-400/20' },
+  BREVO_HTTP: { initials: 'Br', tileClass: 'bg-emerald-500/10 text-emerald-300/70 ring-emerald-400/20' },
+  SENDGRID_HTTP: { initials: 'SG', tileClass: 'bg-teal-500/10 text-teal-300/70 ring-teal-400/20' },
+};
+
+export function providerTile(providerKey: string): { initials: string; tileClass: string } {
+  return PROVIDER_TILES[providerKey] ?? { initials: '✉', tileClass: 'bg-amber-400/15 text-amber-200 ring-amber-300/30' };
+}
+
+/** Tailwind tone classes for a provider status badge. */
+export function statusTone(status: EmailProviderViewStatus): string {
+  switch (status) {
+    case 'ACTIVE':
+      return 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30';
+    case 'CONNECTION_VERIFIED':
+      return 'bg-sky-400/10 text-sky-300 ring-sky-400/30';
+    case 'SENDER_VERIFICATION_REQUIRED':
+      return 'bg-amber-400/10 text-amber-200 ring-amber-400/30';
+    case 'CONNECTION_FAILED':
+      return 'bg-red-400/10 text-red-300 ring-red-400/30';
+    case 'CONFIGURATION_SAVED':
+      return 'bg-amber-400/10 text-amber-200 ring-amber-400/30';
+    case 'DISABLED':
+      return 'bg-zinc-400/10 text-zinc-400 ring-zinc-400/20';
+    default:
+      return 'bg-zinc-400/10 text-zinc-300 ring-zinc-400/25';
+  }
+}
+
+export function deliveryTone(status: string): string {
+  if (status === 'ACCEPTED') return 'bg-emerald-400/10 text-emerald-300 ring-emerald-400/30';
+  if (status === 'FAILED') return 'bg-red-400/10 text-red-300 ring-red-400/30';
+  return 'bg-amber-400/10 text-amber-200 ring-amber-400/30';
+}
+
 export function EmailProvidersLoading() {
   return (
     <p className="notice" role="status">
