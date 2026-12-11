@@ -41,6 +41,7 @@ import { TechnicalController } from '../src/technical/technical.controller.js';
 import { PlatformAdminController } from '../src/platform-admin/platform-admin.controller.js';
 import { BillingAdminController } from '../src/billing-admin/billing-admin.controller.js';
 import { PaymentProvidersController } from '../src/payments/payment-providers.controller.js';
+import { EmailProvidersController } from '../src/email-providers/email-providers.controller.js';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
 import { PLATFORM_ROLES, canActAsPlatform, type PlatformPermission } from '@truevine/auth';
 import { PRINCIPAL } from '../src/auth/principal.js';
@@ -589,6 +590,7 @@ describe('every platform route is guarded and none is a mutation reachable by an
     ['PlatformAdminController', PlatformAdminController],
     ['BillingAdminController', BillingAdminController],
     ['PaymentProvidersController', PaymentProvidersController],
+    ['EmailProvidersController', EmailProvidersController],
   ];
 
   it('declares PlatformGuard on every route of every platform controller', () => {

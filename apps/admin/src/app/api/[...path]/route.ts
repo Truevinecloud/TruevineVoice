@@ -24,6 +24,11 @@ const ALLOWED = [
   /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/(activation|test-connection))?$/i,
   /^platform\/voice-providers$/,
   /^platform\/voice-providers\/(SANDBOX|PRODUCTION)(\/(connection|activation|rotation|reencryption|history|readiness))?$/,
+  /^platform\/email-providers$/,
+  /^platform\/email-providers\/(readiness|templates|delivery-logs)$/,
+  /^platform\/email-providers\/templates\/[a-z0-9-]+\/enabled$/,
+  /^platform\/email-providers\/[0-9a-f-]+\/history$/i,
+  /^platform\/email-providers\/[0-9a-f-]+(\/(credentials|enabled|activation|test-connection|test-email))?$/i,
   // Organization-scoped voice tariff management (the Admin console's per-org
   // tariffs screen). These routes enforce their own OrganizationGuard +
   // billing:* permissions server-side; the proxy only forwards them.

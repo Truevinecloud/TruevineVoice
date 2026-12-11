@@ -314,6 +314,63 @@ describe('platform session proxy', () => {
     expect((activationInit?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-value');
   });
 
+  it('forwards only the reviewed email-provider governance routes', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const id = '11111111-2222-4333-8444-555555555555';
+    const cases = [
+      { method: 'GET', path: ['platform', 'email-providers'] },
+      { method: 'GET', path: ['platform', 'email-providers', 'readiness'] },
+      { method: 'GET', path: ['platform', 'email-providers', 'templates'] },
+      { method: 'GET', path: ['platform', 'email-providers', 'delivery-logs'] },
+      { method: 'POST', path: ['platform', 'email-providers'] },
+      { method: 'PUT', path: ['platform', 'email-providers', id] },
+      { method: 'PUT', path: ['platform', 'email-providers', id, 'credentials'] },
+      { method: 'PUT', path: ['platform', 'email-providers', id, 'enabled'] },
+      { method: 'PUT', path: ['platform', 'email-providers', id, 'activation'] },
+      { method: 'POST', path: ['platform', 'email-providers', id, 'test-connection'] },
+      { method: 'POST', path: ['platform', 'email-providers', id, 'test-email'] },
+      { method: 'GET', path: ['platform', 'email-providers', id, 'history'] },
+      { method: 'PUT', path: ['platform', 'email-providers', 'templates', 'password-reset', 'enabled'] },
+    ] as const;
+
+    const handlers = { GET, PUT, POST } as const;
+    for (const { method, path } of cases) {
+      const request = new NextRequest('https://admin.example.test/admin/api/x', {
+        method,
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-value',
+          'content-type': 'application/json',
+        },
+        ...(method === 'GET' ? {} : { body: JSON.stringify({}) }),
+      });
+      const response = await handlers[method](request, { params: Promise.resolve({ path: [...path] }) });
+      expect(response.status, path.join('/')).toBe(200);
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(cases.length);
+    const targets = fetchMock.mock.calls.map(([target]) => String(target));
+    expect(targets).toContain(`https://api.example.test/platform/email-providers/${id}/test-email`);
+    expect(targets).toContain(
+      'https://api.example.test/platform/email-providers/templates/password-reset/enabled',
+    );
+
+    const unreviewed = await GET(
+      new NextRequest('https://admin.example.test/admin/api/x'),
+      { params: Promise.resolve({ path: ['platform', 'email-providers', id, 'delete'] }) },
+    );
+    expect(unreviewed.status).toBe(404);
+  });
+
   it('forwards only the reviewed W6-05 suspension and administrator-status routes', async () => {
     vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
     const fetchMock = vi.fn(

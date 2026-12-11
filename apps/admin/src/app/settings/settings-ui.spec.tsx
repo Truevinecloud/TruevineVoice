@@ -19,6 +19,8 @@ describe('SettingsNav', () => {
     expect(markup).toContain('/settings/payments');
     expect(markup).toContain('/settings/voice-providers');
     expect(markup).toContain('Voice Providers');
+    expect(markup).toContain('/settings/email-providers');
+    expect(markup).toContain('Email Providers');
   });
 
   it('marks Voice Providers as the active section on its page', () => {

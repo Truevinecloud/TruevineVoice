@@ -44,6 +44,20 @@ export interface ApiConfig {
    */
   readonly paymentCredentialEncryptionKey?: string | null;
   /**
+   * Base64-encoded 32-byte AES-256-GCM key for email-provider credentials
+   * saved from the Super Admin console. `EMAIL_PROVIDER_ENCRYPTION_KEY` when
+   * set, otherwise the payment credential key above (the same bootstrap
+   * secret, already mandatory in production). Null outside production when
+   * neither is set, in which case email credential writes fail closed.
+   */
+  readonly emailCredentialEncryptionKey?: string | null;
+  /**
+   * Whether the owner-approved legal documents have been published (fixture
+   * banners removed). Readiness reporting only: the registration gate itself
+   * remains `PUBLIC_REGISTRATION_ENABLED`. Defaults to false.
+   */
+  readonly legalDocumentsApproved?: boolean;
+  /**
    * Whether public self-registration is switched on. Defaults to false:
    * registration stays closed until approved legal documents are published
    * and production email delivery is verified. Existing sign-in is unaffected.
@@ -85,6 +99,26 @@ function readPaymentCredentialEncryptionKey(
     throw new Error('PAYMENT_CREDENTIAL_ENCRYPTION_KEY must decode to exactly 32 bytes.');
   }
 
+  return value;
+}
+
+/**
+ * Email-provider credential key. An explicit
+ * `EMAIL_PROVIDER_ENCRYPTION_KEY` wins; otherwise the already-validated
+ * payment credential key is reused, so email credential storage works in
+ * production with the bootstrap secret that already must exist. The override
+ * is validated the same way and never echoed.
+ */
+function readEmailCredentialEncryptionKey(
+  env: NodeJS.ProcessEnv,
+  paymentCredentialEncryptionKey: string | null,
+): string | null {
+  const value = optionalEnv('EMAIL_PROVIDER_ENCRYPTION_KEY', '', env).trim();
+  if (value.length === 0) return paymentCredentialEncryptionKey;
+
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(value) || Buffer.from(value, 'base64').length !== 32) {
+    throw new Error('EMAIL_PROVIDER_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+  }
   return value;
 }
 
@@ -165,6 +199,8 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     throw new Error('AUDIO_STORAGE_FORCE_PATH_STYLE must be true or false.');
   }
 
+  const paymentCredentialEncryptionKey = readPaymentCredentialEncryptionKey(environment, env);
+
   return Object.freeze({
     host: optionalEnv('API_HOST', '0.0.0.0', env),
     port: optionalIntEnv('API_PORT', 3001, env),
@@ -184,7 +220,10 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       : null,
     audioTtsRegion: audioTtsRegion || null,
     localSyntheticCallback: null,
-    paymentCredentialEncryptionKey: readPaymentCredentialEncryptionKey(environment, env),
+    paymentCredentialEncryptionKey,
+    emailCredentialEncryptionKey: readEmailCredentialEncryptionKey(env, paymentCredentialEncryptionKey),
+    legalDocumentsApproved:
+      optionalEnv('LEGAL_DOCUMENTS_APPROVED', '', env).trim().toLowerCase() === 'true',
     publicRegistrationEnabled:
       optionalEnv('PUBLIC_REGISTRATION_ENABLED', '', env).trim().toLowerCase() === 'true',
   });

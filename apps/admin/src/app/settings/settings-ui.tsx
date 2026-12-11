@@ -8,7 +8,7 @@ import Link from 'next/link';
  * of them takes an organization id.
  */
 
-export type SettingsSection = 'overview' | 'payments' | 'voice-providers';
+export type SettingsSection = 'overview' | 'payments' | 'voice-providers' | 'email-providers';
 
 export function SettingsHeader({ title }: { title: string }) {
   return (
@@ -29,6 +29,7 @@ export function SettingsNav({ current }: { current: SettingsSection }) {
     { key: 'overview', href: '/settings', label: 'Settings' },
     { key: 'payments', href: '/settings/payments', label: 'Payment integrations' },
     { key: 'voice-providers', href: '/settings/voice-providers', label: 'Voice Providers' },
+    { key: 'email-providers', href: '/settings/email-providers', label: 'Email Providers' },
   ];
 
   return (

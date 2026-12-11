@@ -102,6 +102,11 @@ export const PLATFORM_PERMISSIONS = [
   // diagnostic, and no other platform role has a reason to read or replace it.
   'platform:payments:read',
   'platform:payments:configure',
+  // Transactional email-provider credentials. Same posture as payments:
+  // PLATFORM_OWNER alone, because an email credential can originate mail as
+  // the platform (including password resets) and is not a support diagnostic.
+  'platform:email:read',
+  'platform:email:configure',
 ] as const;
 
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
