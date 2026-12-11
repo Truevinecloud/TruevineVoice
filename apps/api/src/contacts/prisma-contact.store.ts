@@ -927,6 +927,23 @@ export class PrismaContactStore implements ContactStore {
       batches: r.batches.map((b) => ({ batchNumber: b.batchNumber, rows: b.report as never })),
     };
   }
+  async countContacts(i: {
+    organizationId: string;
+  }): Promise<{
+    total: number;
+    active: number;
+    suppressed: number;
+    consented: number;
+  }> {
+    const base = { organizationId: i.organizationId };
+    const [total, suppressed, consented] = await Promise.all([
+      this.prisma.contact.count({ where: base }),
+      this.prisma.contact.count({ where: { ...base, suppressedAt: { not: null } } }),
+      this.prisma.contact.count({ where: { ...base, voiceConsentAt: { not: null } } }),
+    ]);
+    return { total, active: total - suppressed, suppressed, consented };
+  }
+
   async listEligibleForExecution(i: {
     organizationId: string;
     groupIds: readonly string[];

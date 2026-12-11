@@ -31,17 +31,30 @@ export function contactPath(organizationId: string, contactId: string): string {
 /** Server-side list filters. Every value is optional and validated by the API. */
 export interface ContactListQuery {
   readonly cursor?: string;
+  readonly limit?: number;
   readonly search?: string;
   readonly groupId?: string;
   readonly status?: 'active' | 'suppressed';
   readonly consent?: 'recorded' | 'not_recorded';
 }
 
+/** Organization-wide directory totals from the bounded stats endpoint. */
+export interface ContactCounts {
+  readonly total: number;
+  readonly active: number;
+  readonly suppressed: number;
+  readonly consented: number;
+}
+
+export function contactStats(organizationId: string): Promise<ContactCounts> {
+  return request(`${contactsPath(organizationId)}/stats`);
+}
+
 export function listContacts(
   organizationId: string,
   query: ContactListQuery = {},
 ): Promise<ContactPage> {
-  const params = new URLSearchParams({ limit: '50' });
+  const params = new URLSearchParams({ limit: String(query.limit ?? 50) });
   if (query.cursor) params.set('cursor', query.cursor);
   if (query.search?.trim()) params.set('search', query.search.trim());
   if (query.groupId) params.set('groupId', query.groupId);

@@ -51,6 +51,7 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
 
   // Tenant-scoped contacts, groups and resumable CSV imports.
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/contacts$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/contacts\/stats$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/audio-assets$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/audio-assets\/voices$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/audio-assets\/recordings$/ },

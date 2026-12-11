@@ -117,6 +117,13 @@ export interface ProcessImportBatchInput {
 }
 
 /** Every method carrying tenant data requires its organization scope. */
+export interface ContactCounts {
+  readonly total: number;
+  readonly active: number;
+  readonly suppressed: number;
+  readonly consented: number;
+}
+
 export interface ContactStore {
   findGroup(organizationId: string, groupId: string): Promise<ContactGroupRecord | undefined>;
   updateGroup(input: {
@@ -173,6 +180,8 @@ export interface ContactStore {
     readonly limit: number;
     readonly cursor?: string;
   }): Promise<readonly ContactRecord[]>;
+  /** Organization-wide totals for the directory summary; always org-scoped. */
+  countContacts(input: { readonly organizationId: string }): Promise<ContactCounts>;
   updateContact(input: {
     readonly organizationId: string;
     readonly actorUserId: string;

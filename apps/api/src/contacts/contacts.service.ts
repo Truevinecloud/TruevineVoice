@@ -169,6 +169,10 @@ export class ContactsService {
     return { deleted: true };
   }
 
+  async contactStats(organizationId: string) {
+    return this.store.countContacts({ organizationId });
+  }
+
   async groupContacts(
     organizationId: string,
     groupIdValue: unknown,
