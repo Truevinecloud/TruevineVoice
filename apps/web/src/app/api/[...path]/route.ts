@@ -47,7 +47,10 @@ async function proxy(request: NextRequest): Promise<NextResponse> {
     );
   }
 
-  const target = apiRequest(path);
+  // The query string is part of the request the API must see: list endpoints
+  // take their search, filters and cursors from it. Dropping it made every
+  // proxied GET behave as if no parameters had been sent at all.
+  const target = apiRequest(`${path}${request.nextUrl.search}`);
 
   const headers = new Headers();
   for (const name of FORWARDED_REQUEST_HEADERS) {

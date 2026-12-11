@@ -13,6 +13,10 @@ export function groupsPath(organizationId: string): string {
 export function groupPath(organizationId: string, groupId: string): string {
   return `${groupsPath(organizationId)}/${encodeURIComponent(groupId)}`;
 }
+export function listGroups(organizationId: string): Promise<readonly ContactGroup[]> {
+  return request(groupsPath(organizationId));
+}
+
 export function groupMembers(
   organizationId: string,
   groupId: string,

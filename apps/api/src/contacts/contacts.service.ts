@@ -243,18 +243,57 @@ export class ContactsService {
 
   async listContacts(
     organizationId: string,
-    query: { readonly groupId?: unknown; readonly limit?: unknown; readonly cursor?: unknown },
+    query: {
+      readonly groupId?: unknown;
+      readonly limit?: unknown;
+      readonly cursor?: unknown;
+      readonly search?: unknown;
+      readonly status?: unknown;
+      readonly consent?: unknown;
+    },
   ) {
     const groupId = query.groupId === undefined ? undefined : this.uuid(query.groupId, 'Group id');
     const limit = query.limit === undefined ? 50 : Number(query.limit);
     if (!Number.isInteger(limit) || limit < 1 || limit > 100)
       invalid('Limit must be between 1 and 100.');
     const cursor = query.cursor === undefined ? undefined : this.uuid(query.cursor, 'Cursor');
-    const items = await this.store.listContacts({ organizationId, groupId, limit, cursor });
+    const search = this.listSearch(query.search);
+    const status = this.listChoice(query.status, ['active', 'suppressed'], 'Status');
+    const consent = this.listChoice(query.consent, ['recorded', 'not_recorded'], 'Consent');
+    const items = await this.store.listContacts({
+      organizationId,
+      groupId,
+      search,
+      status,
+      consent,
+      limit,
+      cursor,
+    });
     return {
       items: items.map((contact) => this.contactView(contact)),
       nextCursor: items.length === limit ? (items.at(-1)?.id ?? null) : null,
     };
+  }
+
+  private listSearch(value: unknown): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string') invalid('Search must be text.');
+    const text = value.trim();
+    if ([...text].some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127))
+      invalid('Search contains unsupported characters.');
+    if (text.length > 120) invalid('Search must be at most 120 characters.');
+    return text || undefined;
+  }
+
+  private listChoice<T extends string>(
+    value: unknown,
+    allowed: readonly T[],
+    label: string,
+  ): T | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value))
+      invalid(`${label} must be one of: ${allowed.join(', ')}.`);
+    return value as T;
   }
 
   async deleteContact(organizationId: string, actorUserId: string, contactIdValue: unknown) {

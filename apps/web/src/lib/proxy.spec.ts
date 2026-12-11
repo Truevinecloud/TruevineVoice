@@ -282,6 +282,32 @@ describe('proxy allowlist', () => {
   });
 
   describe('building the response the browser receives', () => {
+    it('forwards the query string so search, filters and cursors reach the API', async () => {
+      const previous = process.env['TRUEVINE_API_URL'];
+      process.env['TRUEVINE_API_URL'] = 'http://api.test';
+      const upstream = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({ items: [], nextCursor: null }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+      try {
+        const query = '?limit=50&search=ada&status=suppressed&consent=recorded&cursor=contact-9';
+        const response = await GET(
+          new NextRequest(`http://web.test/api/organizations/tenant-a/contacts${query}`, {
+            headers: { cookie: 'tv_session=synthetic' },
+          }),
+        );
+        expect(String(upstream.mock.calls[0]![0])).toBe(
+          `http://api.test/organizations/tenant-a/contacts${query}`,
+        );
+        expect(response.status).toBe(200);
+      } finally {
+        upstream.mockRestore();
+        if (previous === undefined) delete process.env['TRUEVINE_API_URL'];
+        else process.env['TRUEVINE_API_URL'] = previous;
+      }
+    });
     it('forwards authenticated audio ranges and preserves the binary response', async () => {
       const previous = process.env['TRUEVINE_API_URL'];
       process.env['TRUEVINE_API_URL'] = 'http://api.test';

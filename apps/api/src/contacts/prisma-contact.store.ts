@@ -80,6 +80,36 @@ const importView = (row: {
   completedAt: row.completedAt,
 });
 
+/**
+ * Builds the organization-scoped search clause for the contact list.
+ *
+ * Name and email match case-insensitively on the trimmed text. Phones are
+ * stored in E.164 (`+256…`), so the digit content of the search is also
+ * matched against the stored number, with a Uganda-local leading `0`
+ * rewritten to the `256` country code: searching `0772` finds `+256772…`.
+ */
+function contactSearchWhere(search: string | undefined): Record<string, unknown>[] | undefined {
+  const text = search?.trim();
+  if (!text) return undefined;
+  const clauses: Record<string, unknown>[] = [
+    { label: { contains: text, mode: 'insensitive' } },
+    { email: { contains: text, mode: 'insensitive' } },
+  ];
+  const digits = text.replace(/\D/g, '');
+  const candidates = new Set<string>();
+  if (digits.length >= 2) {
+    candidates.add(digits);
+    candidates.add(digits.replace(/^\+/, ''));
+    if (digits.startsWith('0')) candidates.add(`256${digits.slice(1)}`);
+    if (digits.startsWith('256')) candidates.add(`+${digits}`);
+  }
+  for (const candidate of candidates) {
+    clauses.push({ phoneE164: { contains: candidate } });
+    clauses.push({ destination: { contains: candidate } });
+  }
+  return clauses;
+}
+
 @Injectable()
 export class PrismaContactStore implements ContactStore {
   constructor(@Inject(DATABASE_CLIENT) private readonly prisma: Client) {}
@@ -338,16 +368,26 @@ export class PrismaContactStore implements ContactStore {
   async listContacts(i: {
     organizationId: string;
     groupId?: string;
+    search?: string;
+    status?: 'active' | 'suppressed';
+    consent?: 'recorded' | 'not_recorded';
     limit: number;
     cursor?: string;
   }): Promise<readonly ContactRecord[]> {
+    const where: Record<string, unknown> = { organizationId: i.organizationId };
+    if (i.groupId) {
+      where.groupLinks = {
+        some: { organizationId: i.organizationId, groupId: i.groupId },
+      };
+    }
+    if (i.status === 'active') where.suppressedAt = null;
+    if (i.status === 'suppressed') where.suppressedAt = { not: null };
+    if (i.consent === 'recorded') where.voiceConsentAt = { not: null };
+    if (i.consent === 'not_recorded') where.voiceConsentAt = null;
+    const searchWhere = contactSearchWhere(i.search);
+    if (searchWhere) where.OR = searchWhere;
     const rows = await this.prisma.contact.findMany({
-      where: {
-        organizationId: i.organizationId,
-        ...(i.groupId
-          ? { groupLinks: { some: { organizationId: i.organizationId, groupId: i.groupId } } }
-          : {}),
-      },
+      where: where as never,
       orderBy: { id: 'asc' },
       take: i.limit,
       ...(i.cursor

@@ -169,4 +169,43 @@ describe('ContactsService', () => {
       limit: 10_000,
     });
   });
+
+  it('passes trimmed search and validated filters to the store under the authenticated organization', async () => {
+    const listContacts = vi.fn(async () => [contactRecord]);
+    const service = new ContactsService({ listContacts } as unknown as ContactStore);
+
+    const result = await service.listContacts('org-a', {
+      search: '  ada  ',
+      status: 'suppressed',
+      consent: 'recorded',
+    });
+
+    expect(listContacts).toHaveBeenCalledWith({
+      organizationId: 'org-a',
+      groupId: undefined,
+      search: 'ada',
+      status: 'suppressed',
+      consent: 'recorded',
+      limit: 50,
+      cursor: undefined,
+    });
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it.each([
+    [{ search: 42 }, 'Search must be text.'],
+    [{ search: 'x'.repeat(121) }, 'Search must be at most 120 characters.'],
+    [{ search: 'bad\u0001text' }, 'Search contains unsupported characters.'],
+    [{ status: 'archived' }, 'Status must be one of: active, suppressed.'],
+    [{ consent: 'maybe' }, 'Consent must be one of: recorded, not_recorded.'],
+  ])('rejects invalid list query %o before persistence', async (query, message) => {
+    const listContacts = vi.fn();
+    const service = new ContactsService({ listContacts } as unknown as ContactStore);
+
+    await expect(service.listContacts('org-a', query)).rejects.toMatchObject({
+      status: 400,
+      response: { error: { code: 'invalid_contact', message } },
+    });
+    expect(listContacts).not.toHaveBeenCalled();
+  });
 });

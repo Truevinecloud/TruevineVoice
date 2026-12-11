@@ -1115,9 +1115,96 @@ button:disabled {
   margin: 0;
 }
 .contacts-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  margin-bottom: 1rem;
+}
+.contacts-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+.contacts-filters .field {
+  flex: 1 1 11rem;
+  margin: 0;
+}
+.contacts-filters select {
+  width: 100%;
+  min-height: 2.75rem;
+}
+.contacts-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 0.85rem;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  background: #e7f0ff;
+  color: #2d5798;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.contacts-summary {
+  margin: 0 0 0.75rem;
+  color: var(--app-muted);
+  font-size: 0.88rem;
+}
+.contacts-table td {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .contacts-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .contacts-table,
+  .contacts-table tbody,
+  .contacts-table tr,
+  .contacts-table td {
+    display: block;
+    width: 100%;
+  }
+  .contacts-table tr {
+    margin-bottom: 0.85rem;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid #edf0f4;
+    border-radius: 0.75rem;
+  }
+  .contacts-table td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    border-bottom: 0;
+    padding: 0.5rem 0;
+  }
+  .contacts-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    color: #778396;
+    font-size: 0.7rem;
+    font-weight: 750;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+  .contacts-table td:last-child {
+    justify-content: flex-end;
+  }
+  .contacts-table td:last-child::before {
+    display: none;
+  }
 }
 .contact-row {
   display: flex;
