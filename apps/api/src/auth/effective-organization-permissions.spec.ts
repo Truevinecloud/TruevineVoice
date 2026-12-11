@@ -20,7 +20,9 @@ describe('effective organization permissions', () => {
     expect(ORGANIZATION_PERMISSIONS.filter((permission) =>
       !CUSTOM_DELEGABLE_PERMISSIONS.some((delegable) => delegable === permission),
     )).toHaveLength(19);
-    expect(PLATFORM_PERMISSIONS).toHaveLength(15);
+    expect(PLATFORM_PERMISSIONS).toHaveLength(17);
+    expect(PLATFORM_PERMISSIONS).toContain('platform:email:read');
+    expect(PLATFORM_PERMISSIONS).toContain('platform:email:configure');
     expect(effectiveOrganizationPermissions('VIEWER', ['campaign:create', 'billing:read']))
       .toContain('campaign:create');
     expect(effectiveOrganizationPermissions('VIEWER', ['billing:read'])).not.toContain('billing:read');
