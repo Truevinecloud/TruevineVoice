@@ -32,6 +32,13 @@ export class ContactsController {
   list(@CurrentOrganization() o: { organizationId: string }, @Query() q: Record<string, unknown>) {
     return this.contacts.listContacts(o.organizationId, q);
   }
+  @Get('contacts/stats')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('contact:read')
+  stats(@CurrentOrganization() o: { organizationId: string }) {
+    return this.contacts.contactStats(o.organizationId);
+  }
   @Post('contacts')
   @UseGuards(...Protected)
   @RequireAcceptedTerms()

@@ -23,6 +23,7 @@ interface BatchRow {
 }
 let batchRowsFor: (batchNumber: number) => readonly BatchRow[];
 const onImported = vi.fn();
+const onClose = vi.fn();
 
 const summary = {
   importId: 'imp-1',
@@ -69,7 +70,7 @@ function csvWith(rows: number): string {
 
 async function chooseFile(text: string, name = 'contacts.csv'): Promise<void> {
   const file = new File([text], name, { type: 'text/csv' });
-  const input = host.querySelector<HTMLInputElement>('#contact-import-file')!;
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="CSV file"]')!;
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   await act(async () => {
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -88,6 +89,7 @@ beforeEach(() => {
   batchShouldFail = () => false;
   batchRowsFor = () => [];
   onImported.mockReset();
+  onClose.mockReset();
   const batchAttempts = new Map<number, number>();
   vi.stubGlobal(
     'fetch',
@@ -129,7 +131,7 @@ afterEach(async () => {
 describe('ContactImportPanel', () => {
   it('states that imported consent is not consent evidence', async () => {
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
 
     expect(host.textContent).toContain('An import never records voice consent');
@@ -139,15 +141,15 @@ describe('ContactImportPanel', () => {
 
   it('drives start, every batch and completion in order', async () => {
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
+    await click('Continue to review');
 
-    expect(host.textContent).toContain('Contact rows');
+    expect(host.textContent).toContain('Total rows');
     expect(host.textContent).toContain('251');
-    expect(host.textContent).toContain('2');
 
-    await click('Start import');
+    await click('Import 251 contacts');
 
     expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
       'POST /api/organizations/org-a/contact-imports',
@@ -157,9 +159,9 @@ describe('ContactImportPanel', () => {
     ]);
     expect((requests[1]!.body as { batchNumber: number }).batchNumber).toBe(0);
     expect((requests[2]!.body as { batchNumber: number }).batchNumber).toBe(1);
-    // Every batch repeats the header row.
-    expect((requests[1]!.body as { csv: string }).csv.split('\n')[0]).toBe('phone,name');
-    expect((requests[2]!.body as { csv: string }).csv.split('\n')[0]).toBe('phone,name');
+    // Every batch repeats the remapped canonical header row.
+    expect((requests[1]!.body as { csv: string }).csv.split('\n')[0]).toBe('phone,name,email');
+    expect((requests[2]!.body as { csv: string }).csv.split('\n')[0]).toBe('phone,name,email');
 
     expect(host.textContent).toContain('Import complete');
     expect(host.textContent).toContain('251 rows processed');
@@ -170,15 +172,16 @@ describe('ContactImportPanel', () => {
   it('resumes the same import after a failed batch instead of starting a new one', async () => {
     batchShouldFail = (attempt, batchNumber) => batchNumber === 1 && attempt === 1;
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
+    await click('Continue to review');
 
-    await click('Start import');
+    await click('Import 251 contacts');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Batch write failed.');
-    expect(host.textContent).toContain('Start import');
+    expect(host.textContent).toContain('Resume import');
 
-    await click('Start import');
+    await click('Resume import');
 
     const starts = requests.filter(
       (request) => request.method === 'POST' && /\/contact-imports$/.test(request.url),
@@ -213,10 +216,11 @@ describe('ContactImportPanel', () => {
           ];
 
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
-    await click('Start import');
+    await click('Continue to review');
+    await click('Import 251 contacts');
 
     expect(host.textContent).toContain('Rejected rows were not imported');
     expect(host.textContent).toContain('row 3 (phone number not recognised)');
@@ -232,13 +236,14 @@ describe('ContactImportPanel', () => {
       { rowNumber: 2, outcome: 'REJECTED', code: 'invalid_phone', warningCodes: [] },
     ];
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     const csv = csvWith(251).replace('Person 0', '"Person\nzero"');
     await chooseFile(csv);
-    await click('Start import');
+    await click('Continue to review');
+    await click('Import 251 contacts');
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Batch write failed.');
-    await click('Start import');
+    await click('Resume import');
 
     expect(host.textContent).toContain('row 2 (phone number not recognised)');
     expect(host.textContent).toContain('row 253 (phone number not recognised)');
@@ -253,7 +258,7 @@ describe('ContactImportPanel', () => {
 
   it('rejects a file that has no contact rows before any request', async () => {
     await act(async () => {
-      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} />);
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile('phone\n');
 

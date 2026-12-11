@@ -192,6 +192,24 @@ describe('ContactsService', () => {
     expect(result.nextCursor).toBeNull();
   });
 
+  it('returns organization-wide counts from the store under the authenticated organization', async () => {
+    const countContacts = vi.fn(async () => ({
+      total: 10,
+      active: 9,
+      suppressed: 1,
+      consented: 4,
+    }));
+    const service = new ContactsService({ countContacts } as unknown as ContactStore);
+
+    await expect(service.contactStats('org-a')).resolves.toEqual({
+      total: 10,
+      active: 9,
+      suppressed: 1,
+      consented: 4,
+    });
+    expect(countContacts).toHaveBeenCalledWith({ organizationId: 'org-a' });
+  });
+
   it.each([
     [{ search: 42 }, 'Search must be text.'],
     [{ search: 'x'.repeat(121) }, 'Search must be at most 120 characters.'],

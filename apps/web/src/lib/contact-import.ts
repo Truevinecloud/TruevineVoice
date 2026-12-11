@@ -83,6 +83,72 @@ export function splitCsvRows(text: string): string[] {
   return rows;
 }
 
+/** Parses one raw CSV row into unquoted cell values. */
+export function parseCsvRowCells(row: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let index = 0; index < row.length; index += 1) {
+    const character = row[index] as string;
+    if (quoted) {
+      if (character === '"') {
+        if (row[index + 1] === '"') {
+          cell += '"';
+          index += 1;
+        } else {
+          quoted = false;
+        }
+      } else {
+        cell += character;
+      }
+      continue;
+    }
+    if (character === '"') {
+      quoted = true;
+      continue;
+    }
+    if (character === ',') {
+      cells.push(cell);
+      cell = '';
+      continue;
+    }
+    cell += character;
+  }
+  cells.push(cell);
+  return cells;
+}
+
+/** Parses CSV text into rows of cell values for preview and column mapping. */
+export function parseCsvCells(text: string): string[][] {
+  return splitCsvRows(text.replace(/^\uFEFF/, '')).map((row) => parseCsvRowCells(row));
+}
+
+export function escapeCsvCell(value: string): string {
+  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+/**
+ * Neutralizes spreadsheet formula injection: a cell starting with =, +, -,
+ * @, | or % (after optional whitespace) is executed as a formula by common
+ * spreadsheet applications, so downloaded reports prefix it with a quote.
+ */
+export function spreadsheetSafeCell(value: string): string {
+  return /^\s*[=+\-@|%]/.test(value) ? `'${value}` : value;
+}
+
+/** Serializes header + rows to CSV text. Optionally guards spreadsheet formulas. */
+export function buildCsv(
+  headers: readonly string[],
+  rows: readonly (readonly string[])[],
+  options: { readonly guardFormulas?: boolean } = {},
+): string {
+  const render = (cells: readonly string[]) =>
+    cells
+      .map((cell) => escapeCsvCell(options.guardFormulas ? spreadsheetSafeCell(cell) : cell))
+      .join(',');
+  return [render(headers), ...rows.map(render)].join('\n') + '\n';
+}
+
 function byteLength(value: string): number {
   return new TextEncoder().encode(value).length;
 }

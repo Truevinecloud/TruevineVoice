@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAX_IMPORT_BATCH_ROWS,
+  buildCsv,
   formatRejectedRows,
   importRejectionLabel,
   importWarningLabel,
+  parseCsvCells,
+  spreadsheetSafeCell,
   splitCsvBatches,
   splitCsvRows,
   summariseImport,
@@ -137,5 +140,37 @@ describe('contact import batching', () => {
 
     const many = Array.from({ length: 25 }, (_, index) => ({ rowNumber: index + 2 }));
     expect(formatRejectedRows(many)).toMatch(/ and 5 more$/);
+  });
+});
+
+describe('contact import wizard helpers', () => {
+  it('parses quoted cells for preview and mapping', () => {
+    expect(parseCsvCells('phone,Full Name\n+256772000001,"Ada, ""A"" Lovelace"')).toEqual([
+      ['phone', 'Full Name'],
+      ['+256772000001', 'Ada, "A" Lovelace'],
+    ]);
+  });
+
+  it('builds a header-only template and remapped batches round-trip', () => {
+    expect(buildCsv(['phone', 'name', 'email'], [])).toBe('phone,name,email\n');
+    const remapped = buildCsv(
+      ['phone', 'name', 'email'],
+      [['+256772000001', 'Ada, A', 'ada@example.invalid']],
+    );
+    expect(parseCsvCells(remapped)).toEqual([
+      ['phone', 'name', 'email'],
+      ['+256772000001', 'Ada, A', 'ada@example.invalid'],
+    ]);
+    expect(splitCsvBatches(remapped).dataRows).toBe(1);
+  });
+
+  it('neutralizes spreadsheet formula injection in downloaded reports', () => {
+    expect(spreadsheetSafeCell('=2+5')).toBe("'=2+5");
+    expect(spreadsheetSafeCell('+256772000001')).toBe("'+256772000001");
+    expect(spreadsheetSafeCell('  -cmd')).toBe("'  -cmd");
+    expect(spreadsheetSafeCell('ordinary text')).toBe('ordinary text');
+    expect(buildCsv(['row', 'reason'], [['2', '=SUM(A1:A9)']], { guardFormulas: true })).toBe(
+      "row,reason\n2,'=SUM(A1:A9)\n",
+    );
   });
 });
