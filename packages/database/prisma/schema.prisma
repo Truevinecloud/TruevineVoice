@@ -172,6 +172,9 @@ model User {
   platformOwnerBootstrap        PlatformOwnerBootstrap?
   campaignsCreated              Campaign[]
   paymentProviderConfigurations PaymentProviderConfiguration[] @relation("PaymentProviderConfiguredBy")
+  emailProvidersCreated         EmailProviderConfiguration[]   @relation("EmailProviderCreatedBy")
+  emailProvidersUpdated         EmailProviderConfiguration[]   @relation("EmailProviderUpdatedBy")
+  emailTemplateSettingsUpdated  EmailTemplateSetting[]         @relation("EmailTemplateUpdatedBy")
   organizationAudioQuotas       OrganizationAudioQuota[]
 
   @@map("users")
@@ -1230,6 +1233,146 @@ model PaymentProviderConfiguration {
   @@unique([provider, environment])
   @@index([provider, active])
   @@map("payment_provider_configurations")
+}
+
+/// Transactional email-provider configuration, managed from the Super Admin
+/// console (Settings → Email Providers). Platform-owned like
+/// PaymentProviderConfiguration: no organization_id, no customer endpoint, and
+/// the permission registry grants `platform:email:*` to PLATFORM_OWNER alone,
+/// because an email credential can originate mail as the platform itself.
+///
+/// Credentials are stored only as an AES-256-GCM envelope in
+/// `credentialsCiphertext` (same architecture as payment providers; the field
+/// names live in `credentialFields`). Non-secret connection settings (SMTP
+/// host/port/security, HTTP endpoint, sender identity) are plain columns so
+/// reads can report readiness without decrypting anything.
+///
+/// TEST and PRODUCTION are separate configuration sets. At most one row per
+/// environment may be active; the migration adds a partial unique index for
+/// that (Prisma cannot express it), and activation runs in one transaction
+/// that deactivates the previous row. Saving credentials never activates a
+/// row. When no row is active, delivery falls back to the legacy environment
+/// configuration (`EMAIL_TRANSPORT`/`EMAIL_ENDPOINT`); an active row that
+/// cannot be decrypted fails closed instead of silently falling back.
+model EmailProviderConfiguration {
+  id String @id @default(uuid()) @db.Uuid
+
+  /// TEST or PRODUCTION. Stored as text (validated by the service) to match
+  /// the VoiceProviderConfiguration precedent.
+  environment String @db.VarChar(16)
+  /// Adapter key: CUSTOM_SMTP, ZOHO_SMTP, MICROSOFT365_SMTP, BREVO_SMTP,
+  /// SENDGRID_SMTP, RESEND_HTTP or CUSTOM_HTTP. Presets only prefill the
+  /// connection fields; the adapter is what the key selects.
+  providerKey String @map("provider_key") @db.VarChar(32)
+  displayName String @map("display_name") @db.VarChar(80)
+
+  /// SMTP connection settings. Null for HTTP providers.
+  smtpHost     String? @map("smtp_host") @db.VarChar(255)
+  smtpPort     Int?    @map("smtp_port")
+  /// TLS (implicit), STARTTLS, or NONE. Null for HTTP providers.
+  smtpSecurity String? @map("smtp_security") @db.VarChar(16)
+  smtpUsername String? @map("smtp_username") @db.VarChar(255)
+
+  /// HTTP API endpoint. Null for SMTP providers. Validated as an HTTPS URL.
+  endpoint String? @db.VarChar(512)
+
+  senderName   String  @map("sender_name") @db.VarChar(120)
+  senderEmail  String  @map("sender_email") @db.VarChar(254)
+  replyToEmail String? @map("reply_to_email") @db.VarChar(254)
+  timeoutMs    Int     @default(10000) @map("timeout_ms")
+
+  /// AES-256-GCM envelope. Null until the first credential save.
+  credentialsCiphertext String?  @map("credentials_ciphertext") @db.Text
+  /// Credential field names only, never values. Used for redacted metadata.
+  credentialFields      String[] @default([]) @map("credential_fields")
+
+  enabled    Boolean   @default(true)
+  isActive   Boolean   @default(false) @map("is_active")
+  configuredAt  DateTime? @map("configured_at") @db.Timestamptz(3)
+  activatedAt   DateTime? @map("activated_at") @db.Timestamptz(3)
+  deactivatedAt DateTime? @map("deactivated_at") @db.Timestamptz(3)
+
+  /// UNVERIFIED | VERIFIED | FAILED | SENDER_VERIFICATION_REQUIRED.
+  /// A successful connection test is not delivery: `lastTestEmailStatus`
+  /// records the separate authorized test-email outcome.
+  connectionStatus     String    @default("UNVERIFIED") @map("connection_status") @db.VarChar(24)
+  lastConnectionTestAt DateTime? @map("last_connection_test_at") @db.Timestamptz(3)
+  /// Sanitized, truncated reason. Never contains credentials or tokens.
+  lastConnectionError  String?   @map("last_connection_error") @db.VarChar(300)
+  lastTestEmailAt      DateTime? @map("last_test_email_at") @db.Timestamptz(3)
+  /// ACCEPTED | FAILED. Provider acceptance only; confirmed delivery is a
+  /// provider-side concept this table does not claim.
+  lastTestEmailStatus  String?   @map("last_test_email_status") @db.VarChar(16)
+
+  /// Optimistic concurrency, mirroring PaymentProviderConfiguration.
+  version Int @default(1)
+
+  createdByUserId String   @map("created_by_user_id") @db.Uuid
+  updatedByUserId String   @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  createdBy User           @relation("EmailProviderCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  updatedBy User           @relation("EmailProviderUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  deliveries  EmailDeliveryLog[] @relation("EmailDeliveryProvider")
+
+  @@unique([environment, displayName])
+  @@index([environment, isActive])
+  @@map("email_provider_configurations")
+}
+
+/// One row per attempted transactional email send attempt outcome. Written by
+/// the recording sender after the provider responds. Deliberately stores no
+/// message body, no verification/reset links and no full recipient address:
+/// `recipientMasked` keeps only enough to debug delivery ("j***@example.com").
+model EmailDeliveryLog {
+  id String @id @default(uuid()) @db.Uuid
+
+  providerConfigurationId String? @map("provider_configuration_id") @db.Uuid
+  /// Snapshots so history survives provider deletion/renaming.
+  providerKey   String @map("provider_key") @db.VarChar(32)
+  providerLabel String @map("provider_label") @db.VarChar(120)
+  environment   String @db.VarChar(16)
+  /// Template/workflow key: email-verification, password-reset,
+  /// organization-invitation, test-email, or a future template key.
+  workflow         String @db.VarChar(48)
+  recipientMasked  String @map("recipient_masked") @db.VarChar(254)
+  /// ACCEPTED (provider accepted) | FAILED | NOT_SENT (disabled template or
+  /// no transport). Provider acceptance is not confirmed delivery.
+  status           String @db.VarChar(16)
+  /// SMTP | RESEND_HTTP | CUSTOM_HTTP | DEVELOPMENT | NONE
+  transport        String @db.VarChar(20)
+  retryCount       Int    @default(0) @map("retry_count")
+  providerMessageRef String? @map("provider_message_ref") @db.VarChar(255)
+  /// Sanitized failure reason (error code class), truncated. Never a token,
+  /// link or credential.
+  failureReason    String? @map("failure_reason") @db.VarChar(300)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  providerConfiguration EmailProviderConfiguration? @relation("EmailDeliveryProvider", fields: [providerConfigurationId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([status])
+  @@index([workflow])
+  @@map("email_delivery_logs")
+}
+
+/// Operator-controlled enablement for email templates. Rows are created lazily
+/// by the service on first read/write; absence means the code default
+/// (enabled). Mandatory security templates (verification, password reset,
+/// invitation) cannot be disabled — the service refuses, and this table only
+/// ever carries optional-template overrides in practice.
+model EmailTemplateSetting {
+  /// Template key, matching the messaging package builders.
+  template        String   @id @db.VarChar(48)
+  enabled         Boolean  @default(true)
+  version         Int      @default(1)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  updatedBy User? @relation("EmailTemplateUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("email_template_settings")
 }
 
 /// PostgreSQL BYTEA audio storage. One blob per audio asset, org-scoped.

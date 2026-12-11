@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Templates the application sends. */
-export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation', 'email-verification'] as const;
+export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation', 'email-verification', 'test-email'] as const;
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number];
 
 /** A message to deliver. */
@@ -49,7 +49,34 @@ export interface EmailSendReceipt {
   readonly bodyFingerprint: string;
   /** Whether a message was actually handed to a transport. */
   readonly delivered: boolean;
-  readonly transport: 'development' | 'http' | 'none';
+  readonly transport: 'development' | 'http' | 'none' | 'smtp' | 'resend';
+  /** Provider-assigned message reference, when the provider returns one. */
+  readonly providerMessageRef?: string;
+}
+
+/**
+ * A provider failure reduced to a safe code. The message is fixed text: it
+ * must never carry a credential, a host detail or a provider response body,
+ * because callers log it.
+ */
+export class EmailTransportError extends Error {
+  readonly code: string;
+
+  constructor(code: string) {
+    super(`Email provider request failed (${code}).`);
+    this.name = 'EmailTransportError';
+    this.code = code;
+  }
+}
+
+/** Maps an HTTP status from a provider to a sanitized failure code. */
+export function emailFailureCodeForStatus(status: number): string {
+  if (status === 401 || status === 403) return 'AUTH_FAILED';
+  if (status === 400 || status === 402 || status === 422) return 'REQUEST_REJECTED';
+  if (status === 404) return 'ENDPOINT_NOT_FOUND';
+  if (status === 408 || status === 429) return 'RATE_LIMITED';
+  if (status >= 500) return 'PROVIDER_UNAVAILABLE';
+  return 'PROVIDER_ERROR';
 }
 
 /** The contract every transport implements. */
@@ -121,15 +148,26 @@ export class HttpEmailSender implements EmailSender {
   readonly endpoint: string;
   readonly authorizationHeader: string;
   readonly #fetch: typeof fetch;
+  readonly #from?: string;
+  readonly #replyTo?: string;
 
   constructor(options: {
     endpoint: string;
     authorizationHeader: string;
     fetchImpl?: typeof fetch;
+    /**
+     * Sender identity included in the payload when configured
+     * (database-managed providers). The legacy environment transport leaves
+     * both unset, keeping its historical `{ to, subject, text }` payload.
+     */
+    from?: string;
+    replyTo?: string;
   }) {
     this.endpoint = options.endpoint;
     this.authorizationHeader = options.authorizationHeader;
     this.#fetch = options.fetchImpl ?? fetch;
+    this.#from = options.from;
+    this.#replyTo = options.replyTo;
   }
 
   async send(message: EmailMessage): Promise<EmailSendReceipt> {
@@ -142,7 +180,13 @@ export class HttpEmailSender implements EmailSender {
       // The provider's payload shape is provider-specific. This sends the
       // smallest shape that most providers accept, and the adapter is where a
       // provider change is absorbed.
-      body: JSON.stringify({ to: message.to, subject: message.subject, text: message.body }),
+      body: JSON.stringify({
+        ...(this.#from !== undefined ? { from: this.#from } : {}),
+        ...(this.#replyTo !== undefined ? { reply_to: this.#replyTo } : {}),
+        to: message.to,
+        subject: message.subject,
+        text: message.body,
+      }),
     });
 
     if (!response.ok) {

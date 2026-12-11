@@ -14,9 +14,10 @@ import { SECURITY_TRANSACTION } from './security-transaction.js';
 
 import { MiddlewareConsumer, Module, RequestMethod, type NestModule } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
-import { createEmailSender, type EmailSender } from '@truevine/messaging';
 
 import { AppConfigModule } from '../config/app-config.module.js';
+import { EMAIL_DELIVERY_SENDER } from '../email-delivery/tokens.js';
+import { EmailDeliveryModule } from '../email-delivery/email-delivery.module.js';
 import { InfrastructureModule } from '../infrastructure/infrastructure.module.js';
 
 import { AuthController } from './auth.controller.js';
@@ -93,27 +94,20 @@ function webPublicUrl(): string {
 }
 
 /**
- * Builds the email sender from configuration.
- *
- * `EMAIL_TRANSPORT=http` without its endpoint throws inside `createEmailSender`
- * rather than degrading to a no-op, because a deployment that believes it is
- * sending password resets and is not is worse than one that refuses to start.
+ * The email sender is built by EmailDeliveryModule: it resolves the active
+ * database-managed provider when one exists and otherwise falls back to the
+ * legacy environment transport, recording every outcome in the delivery
+ * logs. `EMAIL_TRANSPORT=http` without its endpoint still throws at first
+ * resolution, because a deployment that believes it is sending password
+ * resets and is not is worse than one that refuses to start.
  */
-function emailSender(): EmailSender {
-  return createEmailSender({
-    transport: (process.env['EMAIL_TRANSPORT'] ?? 'none') as 'development' | 'http' | 'none',
-    captureDirectory: process.env['EMAIL_CAPTURE_DIRECTORY'],
-    endpoint: process.env['EMAIL_ENDPOINT'],
-    authorizationHeader: process.env['EMAIL_AUTHORIZATION_HEADER'],
-  });
-}
 
 @Module({
   // Explicit, even though `InfrastructureModule` is `@Global()`. Relying on a
   // global provider being registered before this module is initialised is an
   // ordering assumption, and it fails in a testing module that overrides the
   // client. Declaring the import states the dependency instead of implying it.
-  imports: [AppConfigModule, InfrastructureModule],
+  imports: [AppConfigModule, InfrastructureModule, EmailDeliveryModule],
   controllers: [AuthController],
   providers: [
     { provide: SECURITY_TRANSACTION, useClass: PrismaSecurityTransaction },
@@ -123,7 +117,7 @@ function emailSender(): EmailSender {
     { provide: AUDIT_STORE, useClass: PrismaAuditStore },
     { provide: PROVISIONING_STORE, useClass: PrismaProvisioningStore },
     { provide: RATE_LIMITER, useClass: RedisRateLimiter },
-    { provide: EMAIL_SENDER, useFactory: emailSender },
+    { provide: EMAIL_SENDER, useExisting: EMAIL_DELIVERY_SENDER },
     { provide: WEB_PUBLIC_URL, useFactory: webPublicUrl },
     { provide: SIGN_IN_FAILURE_LIMIT, useValue: DEFAULT_SIGN_IN_FAILURE_LIMIT },
     { provide: SIGN_IN_LOCKOUT_MS, useValue: DEFAULT_SIGN_IN_LOCKOUT_MS },

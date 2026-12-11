@@ -156,6 +156,23 @@ export const AUDIT_ACTIONS = [
   'platform.voice_provider.credentials_rotated',
   'platform.voice_provider.credentials_reencrypted',
 
+  // Email-provider configuration (FE-002). Same rule as payment providers:
+  // these events record that a configuration changed, never credential
+  // values, envelopes, endpoints that could carry a key, or message bodies.
+  'platform.email_provider.configurations_viewed',
+  'platform.email_provider.configuration_viewed',
+  'platform.email_provider.created',
+  'platform.email_provider.configured',
+  'platform.email_provider.credentials_rotated',
+  'platform.email_provider.activated',
+  'platform.email_provider.deactivated',
+  'platform.email_provider.enabled_changed',
+  'platform.email_provider.connection_tested',
+  'platform.email_provider.test_email_sent',
+  'platform.email_provider.template_updated',
+  'platform.email_provider.delivery_logs_viewed',
+  'platform.email_provider.readiness_viewed',
+
   'platform.admin.roles_viewed',
   'platform.admin.role_granted',
   'platform.admin.role_revoked',

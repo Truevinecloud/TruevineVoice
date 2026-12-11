@@ -55,6 +55,23 @@ export default function SettingsPage() {
           </p>
         </section>
       )}
+      {access === null && (
+        <section className="card">
+          <div className="section-heading">
+            <h2>Email providers</h2>
+            <span>Super Admin only</span>
+          </div>
+          <p>
+            Configure the transactional email provider used for registration verification,
+            password resets and invitations. Credentials are encrypted at rest and never shown
+            again after they are saved. Configuring email does not by itself enable public
+            registration.
+          </p>
+          <p>
+            <Link href="/settings/email-providers">Open email providers</Link>
+          </p>
+        </section>
+      )}
     </main>
   );
 }
