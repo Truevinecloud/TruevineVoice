@@ -18,6 +18,14 @@
 
 import { assertKnownAuditAction, isSafeAuditMetadata } from '@truevine/auth';
 import { userInfo } from 'node:os';
+
+function safeOsUsername(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return process.env['USER'] ?? process.env['USERNAME'] ?? 'unknown';
+  }
+}
 import { mutationAudit } from './sensitive-audit.js';
 import { auditRequestId } from './audit-context.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -805,7 +813,7 @@ export class PrismaProvisioningStore {
           outcome: 'SUCCESS',
           metadata: {
             actorKind: 'provisioning_context',
-            operatorReference: userInfo().username,
+            operatorReference: safeOsUsername(),
             actorAuthentication: 'operating_system',
             ...mutationAudit({
               targetType: 'membership',
