@@ -6,11 +6,12 @@ import { GroupsView } from './GroupsView';
 import type { ContactGroup } from '../../../lib/contact-groups';
 import type { Contact } from '../../../lib/contacts';
 
-const initial = {
+const initial: ContactGroup = {
   id: 'group-1',
   name: 'Customers',
   memberCount: 0,
   createdAt: '2026-10-24T00:00:00Z',
+  updatedAt: '2026-10-25T00:00:00Z',
 };
 const contact: Contact = {
   id: 'contact-1',
@@ -21,20 +22,31 @@ const contact: Contact = {
   voiceConsentAt: null,
   suppressed: false,
   suppressedAt: null,
+  groups: [],
   createdAt: initial.createdAt,
   updatedAt: initial.createdAt,
 };
+const secondContact: Contact = {
+  ...contact,
+  id: 'contact-2',
+  name: 'Synthetic Bea',
+  phone: '+12025550102',
+};
+
 let root: Root;
 let host: HTMLDivElement;
 let fetchMock: ReturnType<typeof vi.fn>;
 let groups: ContactGroup[];
 let members: Contact[];
 const base = '/api/organizations/org-a/contact-groups';
+
 function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 function button(label: string) {
-  const found = [...host.querySelectorAll('button')].find((entry) => entry.textContent === label);
+  const found = [...host.querySelectorAll('button')].find(
+    (entry) => entry.textContent?.trim() === label,
+  );
   if (!found) throw new Error('Missing button ' + label);
   return found;
 }
@@ -45,7 +57,7 @@ async function click(label: string) {
 }
 async function fill(id: string, value: string) {
   await act(async () => {
-    const input = host.querySelector<HTMLInputElement>('#' + id)!;
+    const input = host.querySelector<HTMLInputElement>('#' + CSS.escape(id))!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
@@ -56,6 +68,17 @@ async function submit(selector: string) {
       .querySelector(selector)!
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
   });
+}
+async function submitFormOf(id: string) {
+  await submit(
+    '#' +
+      CSS.escape(id) +
+      ' form, form:has(> #' +
+      CSS.escape(id) +
+      '), form:has(#' +
+      CSS.escape(id) +
+      ')',
+  );
 }
 async function mount(canCreate = true, canUpdate = true) {
   await act(async () => {
@@ -68,6 +91,25 @@ async function mount(canCreate = true, canUpdate = true) {
       />,
     );
   });
+}
+function menuButton(label: string) {
+  const found = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!found) throw new Error('Missing menu button ' + label);
+  return found;
+}
+async function openMenu(groupName = 'Customers') {
+  await act(async () => {
+    menuButton(`Actions for ${groupName}`).click();
+  });
+}
+async function viewGroup(groupName = 'Customers') {
+  await openMenu(groupName);
+  await click('View group');
+}
+function drawer() {
+  return [...host.querySelectorAll<HTMLElement>('[role="dialog"]')].find((entry) =>
+    (entry.getAttribute('aria-label') ?? '').startsWith('Group details for'),
+  );
 }
 
 beforeEach(() => {
@@ -85,11 +127,15 @@ beforeEach(() => {
       const method = options.method;
       if (url.pathname === base && method === 'GET') return reply(groups);
       if (url.pathname === base && method === 'POST') {
-        const added = { ...initial, id: 'group-2', name: JSON.parse(options.body!).name };
+        const added: ContactGroup = {
+          ...initial,
+          id: 'group-2',
+          name: JSON.parse(options.body!).name,
+        };
         groups.push(added);
         return reply(added, 201);
       }
-      if (url.pathname === base + '/group-1' || url.pathname === base + '/group-2') {
+      if (/^\/api\/organizations\/org-a\/contact-groups\/[^/]+$/.test(url.pathname)) {
         const found = groups.find((group) => url.pathname.endsWith('/' + group.id))!;
         if (method === 'PATCH') {
           groups = groups.map((group) =>
@@ -103,17 +149,26 @@ beforeEach(() => {
         }
         return reply(found);
       }
-      if (url.pathname.endsWith('/contacts/contact-1')) {
-        members = method === 'POST' ? [contact] : [];
-        groups = groups.map((group, index) =>
-          index === 0 ? { ...group, memberCount: members.length } : group,
+      if (
+        url.pathname.endsWith('/contacts/contact-1') ||
+        url.pathname.endsWith('/contacts/contact-2')
+      ) {
+        const contactId = url.pathname.split('/').at(-1)!;
+        if (method === 'POST') {
+          if (!members.some((entry) => entry.id === contactId))
+            members = [...members, contactId === 'contact-1' ? contact : secondContact];
+        } else {
+          members = members.filter((entry) => entry.id !== contactId);
+        }
+        groups = groups.map((group) =>
+          group.id === 'group-1' ? { ...group, memberCount: members.length } : group,
         );
         return reply({ member: method === 'POST', changed: true }, method === 'POST' ? 201 : 200);
       }
       if (url.pathname.includes('/contact-groups/') && url.pathname.endsWith('/contacts'))
         return reply({ items: members, nextCursor: null });
       if (url.pathname === '/api/organizations/org-a/contacts')
-        return reply({ items: [contact], nextCursor: null });
+        return reply({ items: [contact, secondContact], nextCursor: null });
       throw new Error('Unexpected request ' + method + ' ' + path);
     });
   vi.stubGlobal('fetch', fetchMock);
@@ -124,13 +179,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe('Contact groups interactive API integration', () => {
-  it('creates, views, renames and deletes only the group after explicit confirmation', async () => {
+describe('Contact groups directory, drawer and dialogs', () => {
+  it('creates a group from the modal dialog and refreshes the directory', async () => {
     await mount();
     expect(host.textContent).toContain('Customers');
     await click('Create group');
+    expect(host.querySelector('.group-editor-form')).not.toBeNull();
     await fill('group-name', 'New segment');
-    await submit('[aria-label="Group editor"] form');
+    await submit('.group-editor-form');
     expect(host.textContent).toContain('Group created.');
     expect(fetchMock.mock.calls).toContainEqual([
       base,
@@ -140,45 +196,140 @@ describe('Contact groups interactive API integration', () => {
         headers: expect.objectContaining({ 'x-truevine-csrf': 'synthetic-csrf' }),
       }),
     ]);
-    await click('Rename group');
+    expect(host.textContent).toContain('New segment');
+  });
+
+  it('validates the group name before any request and preserves the values', async () => {
+    await mount();
+    await click('Create group');
+    await fill('group-name', '   ');
+    const callsBefore = fetchMock.mock.calls.length;
+    await submit('.group-editor-form');
+    expect(host.textContent).toContain('Group name is required.');
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+    await fill('group-name', 'a'.repeat(121));
+    await submit('.group-editor-form');
+    expect(host.textContent).toContain('Group name must be 1 to 120 characters.');
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
+  });
+
+  it('shows the three-dot menu with only the actions the permissions allow', async () => {
+    await mount();
+    await openMenu();
+    for (const label of ['View group', 'Edit group', 'Manage members', 'Delete group'])
+      expect(host.textContent).toContain(label);
+    await act(async () => {
+      menuButton('Actions for Customers').click();
+    });
+    await mount(false, false);
+    await openMenu();
+    expect(host.textContent).toContain('View group');
+    expect(host.textContent).not.toContain('Edit group');
+    expect(host.textContent).not.toContain('Manage members');
+    expect(host.textContent).not.toContain('Delete group');
+    expect(host.textContent).not.toContain('Create group');
+  });
+
+  it('edits from the drawer with a discard confirmation, then returns to the drawer', async () => {
+    await mount();
+    await viewGroup();
+    expect(drawer()).not.toBeUndefined();
+    expect(drawer()!.textContent).toContain('This group has no contacts.');
+    await click('Edit group');
+    expect(host.querySelector<HTMLInputElement>('#group-name')!.value).toBe('Customers');
     await fill('group-name', 'Renamed segment');
-    await submit('[aria-label="Group editor"] form');
-    expect(host.textContent).toContain('Group renamed.');
-    expect(host.querySelector('[aria-label="Group details"]')!.textContent).toContain(
-      'Renamed segment',
-    );
-    await click('Delete group');
-    expect(fetchMock.mock.calls.some(([, options]) => options.method === 'DELETE')).toBe(false);
-    expect(host.textContent).toContain('Contacts and campaign history will be kept');
     await click('Cancel');
-    expect(host.textContent).not.toContain('Confirm group deletion');
+    expect(host.textContent).toContain('Discard your changes?');
+    await click('Keep editing');
+    expect(host.querySelector<HTMLInputElement>('#group-name')!.value).toBe('Renamed segment');
+    await submit('.group-editor-form');
+    expect(drawer()).not.toBeUndefined();
+    expect(drawer()!.textContent).toContain('Renamed segment');
+    expect(drawer()!.textContent).toContain('Group renamed.');
+    expect(
+      fetchMock.mock.calls.some(
+        ([path, options]) =>
+          path === base + '/group-1' && (options as { method: string }).method === 'PATCH',
+      ),
+    ).toBe(true);
+  });
+
+  it('discarding an edit restores the drawer with the original group', async () => {
+    await mount();
+    await viewGroup();
+    await click('Edit group');
+    await fill('group-name', 'Unsaved name');
+    await click('Cancel');
+    await click('Discard changes');
+    expect(drawer()).not.toBeUndefined();
+    expect(drawer()!.textContent).toContain('Customers');
+    expect(drawer()!.textContent).not.toContain('Unsaved name');
+    expect(
+      fetchMock.mock.calls.some(
+        ([, options]) => (options as { method: string }).method === 'PATCH',
+      ),
+    ).toBe(false);
+  });
+
+  it('deletes only after confirmation, explains membership and campaign effects, and keeps contacts', async () => {
+    await mount();
+    await viewGroup();
     await click('Delete group');
-    await submit('[aria-label="Group editor"] form');
+    expect(host.textContent).toContain('Delete “Customers”?');
+    expect(host.textContent).toContain('campaign history are kept');
+    expect(host.textContent).toContain('cannot be undone');
+    await click('Cancel');
+    expect(
+      fetchMock.mock.calls.some(
+        ([, options]) => (options as { method: string }).method === 'DELETE',
+      ),
+    ).toBe(false);
+    expect(drawer()).not.toBeUndefined();
+    await click('Delete group');
+    const confirm = [...host.querySelectorAll('button')].find(
+      (entry) => entry.textContent?.trim() === 'Delete group',
+    )!;
+    await act(async () => confirm.click());
     expect(host.textContent).toContain('Group deleted. Contacts were kept.');
     expect(
       fetchMock.mock.calls
-        .filter(([, options]) => options.method === 'DELETE')
+        .filter(([, options]) => (options as { method: string }).method === 'DELETE')
         .map(([path]) => path),
-    ).toEqual([base + '/group-2']);
+    ).toEqual([base + '/group-1']);
   });
 
-  it('finds existing contacts, adds and removes membership without deleting the contact', async () => {
+  it('finds contacts, adds several at once, marks duplicates, and removes without deleting the contact', async () => {
     await mount();
-    await click('View group');
-    expect(host.textContent).toContain('This group has no contacts.');
-    await fill('group-contact-search', 'Ada');
-    await submit('[aria-label="Group details"] form');
+    await viewGroup();
+    await fill('group-contact-search', 'Synthetic');
+    await submitFormOf('group-contact-search');
     expect(host.textContent).toContain('Synthetic Ada');
-    await click('Add to group');
-    expect(host.textContent).toContain('Contact added to group.');
-    expect(button('Add to group').disabled).toBe(true);
-    expect(host.querySelector('[aria-label="Group details"]')!.textContent).toContain('1 contacts');
-    await click('Remove from group');
-    expect(host.textContent).toContain('Contact removed from group. The contact was kept.');
-    expect(button('Add to group').disabled).toBe(false);
+    expect(host.textContent).toContain('Synthetic Bea');
+    const checkboxes = [
+      ...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ].filter((entry) => entry.getAttribute('aria-label')?.startsWith('Select'));
+    expect(checkboxes).toHaveLength(2);
+    for (const box of checkboxes)
+      await act(async () => {
+        box.click();
+      });
+    await click('Add selected contacts (2)');
+    expect(drawer()!.textContent).toContain('Added 2 contacts to the group.');
+    expect(drawer()!.textContent).toContain('2 contacts');
+    expect(host.textContent).toContain('In group');
+    const disabled = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter(
+      (entry) => entry.disabled,
+    );
+    expect(disabled.length).toBeGreaterThanOrEqual(2);
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>('button[aria-label="Remove Synthetic Ada from group"]')!
+        .click();
+    });
+    expect(drawer()!.textContent).toContain('Contact removed from group. The contact was kept.');
     expect(
       fetchMock.mock.calls
-        .filter(([, options]) => options.method === 'DELETE')
+        .filter(([, options]) => (options as { method: string }).method === 'DELETE')
         .map(([path]) => path),
     ).toEqual([base + '/group-1/contacts/contact-1']);
   });
@@ -191,13 +342,13 @@ describe('Contact groups interactive API integration', () => {
     ['server_error', 500, 'Unable to save group.'],
     ['unauthenticated', 401, 'Sign in again.'],
     ['terms_acceptance_required', 403, 'Review terms.'],
-  ])('shows %s and retains the submitted group editor', async (code, status, message) => {
+  ])('shows %s and retains the submitted editor values', async (code, status, message) => {
     await mount();
-    await click('View group');
-    await click('Rename group');
+    await viewGroup();
+    await click('Edit group');
     await fill('group-name', 'Correction');
     fetchMock.mockResolvedValueOnce(reply({ error: { code, message } }, status));
-    await submit('[aria-label="Group editor"] form');
+    await submit('.group-editor-form');
     expect(host.querySelector('[role="alert"]')!.textContent).toContain(message);
     expect(host.querySelector<HTMLInputElement>('#group-name')!.value).toBe('Correction');
     expect(host.textContent).not.toContain('Group renamed.');
@@ -206,39 +357,103 @@ describe('Contact groups interactive API integration', () => {
       expect(host.querySelector('a[href="/accept-terms"]')).not.toBeNull();
   });
 
-  it('keeps the group visible when deletion is refused', async () => {
+  it('shows a campaign dependency refusal inside the delete confirmation and keeps the group', async () => {
     await mount();
-    await click('View group');
+    await viewGroup();
     await click('Delete group');
     fetchMock.mockResolvedValueOnce(
-      reply({ error: { code: 'permission_denied', message: 'Permission denied.' } }, 403),
+      reply(
+        {
+          error: {
+            code: 'contact_group_in_use',
+            message: 'This group is used by one or more campaigns.',
+          },
+        },
+        409,
+      ),
     );
-    await submit('[aria-label="Group editor"] form');
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('Permission denied');
-    expect(host.querySelector('.contacts-list')!.textContent).toContain('Customers');
+    const confirm = [...host.querySelectorAll('button')].find(
+      (entry) => entry.textContent?.trim() === 'Delete group',
+    )!;
+    await act(async () => confirm.click());
+    expect(host.querySelector('[aria-labelledby="confirm-dialog-title"]')).not.toBeNull();
+    expect(host.textContent).toContain('used by one or more campaigns');
+    await click('Cancel');
+    expect(drawer()).not.toBeUndefined();
+    expect(host.querySelector('tbody')!.textContent).toContain('Customers');
   });
 
-  it('hides each write according to its permission while retaining group viewing', async () => {
+  it('hides every write for read-only members while retaining viewing', async () => {
     await mount(false, false);
     expect(host.textContent).not.toContain('Create group');
-    await click('View group');
-    expect(host.textContent).not.toContain('Rename group');
-    expect(host.textContent).not.toContain('Delete group');
+    await viewGroup();
+    expect(drawer()).not.toBeUndefined();
+    expect(host.textContent).not.toContain('Edit group');
     expect(host.textContent).not.toContain('Add existing contacts');
-    expect(fetchMock.mock.calls.every(([, options]) => options.method === 'GET')).toBe(true);
+    expect(host.textContent).not.toContain('Delete group');
+    expect(
+      fetchMock.mock.calls.every(([, options]) => (options as { method: string }).method === 'GET'),
+    ).toBe(true);
   });
 
-  it('can close group detail and refresh after a concurrently deleted selection', async () => {
+  it('preserves the directory search after closing the drawer', async () => {
+    groups = [{ ...initial }, { ...initial, id: 'group-9', name: 'Vendors' }];
     await mount();
-    await click('View group');
-    groups = [];
-    await click('Close group');
-    await click('Refresh groups');
-    expect(host.querySelector('[aria-label="Group details"]')).toBeNull();
-    expect(host.textContent).toContain('No groups yet.');
+    await fill('group-search', 'vend');
+    await submitFormOf('group-search');
+    expect(host.querySelector('tbody')!.textContent).toContain('Vendors');
+    expect(host.querySelector('tbody')!.textContent).not.toContain('Customers');
+    await act(async () => viewGroup('Vendors'));
+    expect(drawer()).not.toBeUndefined();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Close group details"]')!.click();
+    });
+    expect(drawer()).toBeUndefined();
+    expect(host.querySelector<HTMLInputElement>('#group-search')!.value).toBe('vend');
+    expect(host.querySelector('tbody')!.textContent).toContain('Vendors');
   });
 
-  it('shows empty groups, loading, load failures and retry', async () => {
+  it('paginates the directory and summarizes what is shown', async () => {
+    groups = Array.from({ length: 30 }, (_, index) => ({
+      ...initial,
+      id: `group-${index + 1}`,
+      name: `Group ${String(index + 1).padStart(2, '0')}`,
+    }));
+    await mount();
+    await act(async () => {
+      const select = host.querySelector<HTMLSelectElement>('#group-page-size')!;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
+        select,
+        '25',
+      );
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(host.querySelector('tbody')!.textContent).toContain('Group 25');
+    expect(host.querySelector('tbody')!.textContent).not.toContain('Group 26');
+    expect(host.textContent).toContain('Showing 25 of 30 groups');
+    await click('Load more groups');
+    expect(host.querySelector('tbody')!.textContent).toContain('Group 30');
+    expect(host.textContent).toContain('Showing 30 of 30 groups');
+  });
+
+  it('searches members inside the drawer and loads further member pages', async () => {
+    await mount();
+    fetchMock
+      .mockResolvedValueOnce(reply(initial))
+      .mockResolvedValueOnce(reply({ items: [contact], nextCursor: 'contact-1' }));
+    await viewGroup();
+    fetchMock.mockResolvedValueOnce(reply({ items: [{ ...secondContact }], nextCursor: null }));
+    await click('Load more group contacts');
+    expect(fetchMock.mock.lastCall![0]).toBe(base + '/group-1/contacts?limit=50&cursor=contact-1');
+    expect(drawer()!.textContent).toContain('Synthetic Ada');
+    expect(drawer()!.textContent).toContain('Synthetic Bea');
+    await fill('group-member-search', 'Ada');
+    await submitFormOf('group-member-search');
+    await act(async () => undefined);
+    expect(String(fetchMock.mock.lastCall![0])).toContain('search=Ada');
+  });
+
+  it('shows empty, loading and load-failure states with retry', async () => {
     let release!: (value: Response) => void;
     fetchMock.mockImplementationOnce(
       () =>
@@ -247,33 +462,33 @@ describe('Contact groups interactive API integration', () => {
         }),
     );
     await mount();
-    expect(host.textContent).toContain('Loading or saving groups');
+    expect(host.querySelector('.contact-skeleton')).not.toBeNull();
     await act(async () => {
       release(reply({ error: { code: 'server_error', message: 'Unavailable' } }, 500));
     });
     expect(host.querySelector('[role="alert"]')!.textContent).toContain('Unavailable');
     groups = [];
-    await click('Refresh groups');
-    expect(host.textContent).toContain('No groups yet.');
+    await click('Try again');
+    expect(host.textContent).toContain('No groups yet');
   });
 
-  it('tells the user when a broad search is capped instead of silently omitting matches', async () => {
+  it('tells the user when a broad candidate search is capped instead of silently omitting matches', async () => {
     await mount();
-    await click('View group');
+    await viewGroup();
     fetchMock.mockImplementation(async (path: string) => {
       const url = new URL(path, 'https://test.invalid');
       if (url.pathname === '/api/organizations/org-a/contacts') {
         const cursor = url.searchParams.get('cursor');
         const page = cursor ? Number(cursor.split('-')[1]) + 1 : 1;
         return reply({
-          items: [{ ...contact, id: `contact-${page}` }],
+          items: [{ ...contact, id: `contact-${page}`, groups: [] }],
           nextCursor: `cursor-${page}`,
         });
       }
       throw new Error('Unexpected request ' + path);
     });
     await fill('group-contact-search', 'Ada');
-    await submit('[aria-label="Group details"] form');
+    await submitFormOf('group-contact-search');
     await act(async () => undefined);
     const searchCalls = fetchMock.mock.calls.filter(([path]) =>
       String(path).includes('/organizations/org-a/contacts?'),
@@ -281,21 +496,5 @@ describe('Contact groups interactive API integration', () => {
     expect(searchCalls).toHaveLength(20);
     expect(host.textContent).toContain('Refine your search to see other matches');
     expect(host.textContent).toContain('Showing the first 20 matching contacts');
-  });
-
-  it('loads further member pages within the selected organization and group', async () => {
-    await mount();
-    fetchMock
-      .mockResolvedValueOnce(reply([initial]))
-      .mockResolvedValueOnce(reply(initial))
-      .mockResolvedValueOnce(reply({ items: [contact], nextCursor: 'contact-1' }));
-    await click('View group');
-    fetchMock.mockResolvedValueOnce(
-      reply({ items: [{ ...contact, id: 'contact-2', name: 'Synthetic Bea' }], nextCursor: null }),
-    );
-    await click('Load more group contacts');
-    expect(fetchMock.mock.lastCall![0]).toBe(base + '/group-1/contacts?limit=50&cursor=contact-1');
-    expect(host.textContent).toContain('Synthetic Ada');
-    expect(host.textContent).toContain('Synthetic Bea');
   });
 });

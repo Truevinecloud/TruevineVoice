@@ -2580,6 +2580,61 @@ button:disabled {
   text-align: right;
   overflow-wrap: anywhere;
 }
+.group-member-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+.group-member-search .field {
+  flex: 1 1 12rem;
+  margin-bottom: 0;
+}
+.group-member-list {
+  list-style: none;
+  margin: 0 0 0.9rem;
+  padding: 0;
+}
+.group-member-list > li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid #f2f4f7;
+}
+.group-member-list__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.group-member-list__text strong {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.group-member-list__text span {
+  color: var(--app-muted);
+  font-size: 0.82rem;
+}
+.group-candidate {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+}
+.group-candidate input {
+  flex: 0 0 auto;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: #0f6757;
+}
+.group-candidate input:disabled {
+  cursor: not-allowed;
+}
 .contact-import-dialog {
   max-width: 44rem;
 }
