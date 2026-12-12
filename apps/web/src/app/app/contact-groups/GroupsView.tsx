@@ -534,7 +534,7 @@ export function GroupsView({
       </header>
 
       {!loading && (
-        <dl className="contact-metrics" aria-label="Group summary">
+        <dl className="contact-metrics contact-metrics--three" aria-label="Group summary">
           <div>
             <dt>Total groups</dt>
             <dd>{groups.length}</dd>
@@ -671,7 +671,7 @@ export function GroupsView({
 
       <div className="contacts-list" aria-busy={loading}>
         {(visible.length > 0 || loading) && (
-          <table className="table contacts-table">
+          <table className="table contacts-table groups-table">
             <caption className="visually-hidden">Contact groups in {organizationName}</caption>
             <thead>
               <tr>
@@ -828,7 +828,11 @@ export function GroupsView({
       )}
 
       {mode === 'view' && selected && (
-        <DrawerShell title={`Group details for ${selected.name}`} onClose={closeOverlay}>
+        <DrawerShell
+          title={`Group details for ${selected.name}`}
+          onClose={closeOverlay}
+          className="contact-drawer--group"
+        >
           <div className="contact-drawer__header">
             <span className="contact-avatar" aria-hidden="true">
               {groupInitials(selected.name)}
@@ -990,7 +994,7 @@ export function GroupsView({
                 <p className="field-hint">
                   Group membership does not grant consent or change suppression.
                 </p>
-                <form onSubmit={searchCandidates}>
+                <form className="group-candidate-search" onSubmit={searchCandidates}>
                   <div className="field">
                     <label htmlFor="group-contact-search">
                       Find contacts by name, phone or email
@@ -1072,7 +1076,7 @@ export function GroupsView({
             )}
 
             {canUpdate && (
-              <section aria-labelledby="group-danger-heading">
+              <section className="group-danger-zone" aria-labelledby="group-danger-heading">
                 <h3 id="group-danger-heading">Danger zone</h3>
                 <p className="field-hint">
                   Deleting removes the group and its memberships only. Contacts and campaign history
