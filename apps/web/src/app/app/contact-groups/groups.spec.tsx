@@ -44,9 +44,11 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 function button(label: string) {
-  const found = [...host.querySelectorAll('button')].find(
-    (entry) => entry.textContent?.trim() === label,
-  );
+  const found =
+    [...host.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === label) ??
+    [...document.body.querySelectorAll('button')].find(
+      (entry) => entry.textContent?.trim() === label,
+    );
   if (!found) throw new Error('Missing button ' + label);
   return found;
 }
@@ -275,9 +277,9 @@ describe('Contact groups directory, drawer and dialogs', () => {
     await mount();
     await viewGroup();
     await click('Delete group');
-    expect(host.textContent).toContain('Delete “Customers”?');
-    expect(host.textContent).toContain('campaign history are kept');
-    expect(host.textContent).toContain('cannot be undone');
+    expect(document.body.textContent).toContain('Delete “Customers”?');
+    expect(document.body.textContent).toContain('campaign history are kept');
+    expect(document.body.textContent).toContain('cannot be undone');
     await click('Cancel');
     expect(
       fetchMock.mock.calls.some(
@@ -286,7 +288,7 @@ describe('Contact groups directory, drawer and dialogs', () => {
     ).toBe(false);
     expect(drawer()).not.toBeUndefined();
     await click('Delete group');
-    const confirm = [...host.querySelectorAll('button')].find(
+    const confirm = [...document.body.querySelectorAll('button')].find(
       (entry) => entry.textContent?.trim() === 'Delete group',
     )!;
     await act(async () => confirm.click());
@@ -296,6 +298,31 @@ describe('Contact groups directory, drawer and dialogs', () => {
         .filter(([, options]) => (options as { method: string }).method === 'DELETE')
         .map(([path]) => path),
     ).toEqual([base + '/group-1']);
+  });
+
+  it('renders the delete confirmation in a viewport portal with Escape, focus and scroll lock', async () => {
+    await mount();
+    await viewGroup();
+    await click('Delete group');
+    const backdrop = document.body.querySelector('.dialog-backdrop');
+    expect(backdrop).not.toBeNull();
+    expect(host.contains(backdrop)).toBe(false);
+    expect(document.body.querySelector('[aria-labelledby="confirm-dialog-title"]')).not.toBeNull();
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.activeElement?.textContent?.trim()).toBe('Cancel');
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    expect(document.body.querySelector('[aria-labelledby="confirm-dialog-title"]')).toBeNull();
+    // The details drawer underneath still owns the scroll lock.
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(
+      fetchMock.mock.calls.some(([, options]) => (options as { method: string }).method === 'DELETE'),
+    ).toBe(false);
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Close group details"]')!.click();
+    });
+    expect(document.body.style.overflow).toBe('');
   });
 
   it('finds contacts, adds several at once, marks duplicates, and removes without deleting the contact', async () => {
@@ -372,12 +399,12 @@ describe('Contact groups directory, drawer and dialogs', () => {
         409,
       ),
     );
-    const confirm = [...host.querySelectorAll('button')].find(
+    const confirm = [...document.body.querySelectorAll('button')].find(
       (entry) => entry.textContent?.trim() === 'Delete group',
     )!;
     await act(async () => confirm.click());
-    expect(host.querySelector('[aria-labelledby="confirm-dialog-title"]')).not.toBeNull();
-    expect(host.textContent).toContain('used by one or more campaigns');
+    expect(document.querySelector('[aria-labelledby="confirm-dialog-title"]')).not.toBeNull();
+    expect(document.body.textContent).toContain('used by one or more campaigns');
     await click('Cancel');
     expect(drawer()).not.toBeUndefined();
     expect(host.querySelector('tbody')!.textContent).toContain('Customers');

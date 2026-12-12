@@ -256,10 +256,12 @@ export function DrawerShell({
   title,
   onClose,
   children,
+  className = '',
 }: {
   readonly title: string;
   readonly onClose: () => void;
   readonly children: ReactNode;
+  readonly className?: string;
 }): React.JSX.Element {
   const ref = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
@@ -277,6 +279,19 @@ export function DrawerShell({
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRef.current();
+        return;
+      }
+      if (event.key !== 'Tab' || !node) return;
+      const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     }
     document.addEventListener('keydown', onKey);
@@ -297,7 +312,7 @@ export function DrawerShell({
     >
       <section
         ref={ref}
-        className="contact-drawer"
+        className={`contact-drawer ${className}`.trim()}
         role="dialog"
         aria-modal="true"
         aria-label={title}

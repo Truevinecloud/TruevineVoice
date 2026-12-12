@@ -24,9 +24,11 @@ function reply(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status });
 }
 function button(label: string): HTMLButtonElement {
-  const element = [...host.querySelectorAll('button')].find(
-    (entry) => entry.textContent?.trim() === label,
-  );
+  const element =
+    [...host.querySelectorAll('button')].find((entry) => entry.textContent?.trim() === label) ??
+    [...document.body.querySelectorAll('button')].find(
+      (entry) => entry.textContent?.trim() === label,
+    );
   if (!element) throw new Error(`Missing button: ${label}`);
   return element;
 }
@@ -58,7 +60,7 @@ function menuItem(label: string): HTMLButtonElement {
 }
 async function clickIn(selector: string, label: string) {
   await act(async () => {
-    const scope = host.querySelector(selector)!;
+    const scope = host.querySelector(selector) ?? document.body.querySelector(selector)!;
     const element = [...scope.querySelectorAll<HTMLButtonElement>('button')].find(
       (entry) => entry.textContent?.trim() === label,
     );
@@ -257,7 +259,7 @@ describe('Contacts interactive integration through the same-origin API client', 
     expect(host.textContent).toContain('Contact updated.');
     await openActions();
     await clickMenu('Delete contact');
-    expect(host.textContent).toContain('cannot be deleted');
+    expect(document.body.textContent).toContain('cannot be deleted');
     fetchMock.mockResolvedValueOnce(reply({ deleted: true }));
     await clickIn('.dialog', 'Delete contact');
     expect(lastCallTo('/contacts/contact-2', 'DELETE')![1].method).toBe('DELETE');
@@ -359,7 +361,10 @@ describe('Contacts interactive integration through the same-origin API client', 
       ),
     );
     await clickIn('.dialog', 'Delete contact');
-    expect(host.querySelector('[role="alert"]')!.textContent).toContain('cannot be deleted');
+    expect(
+      (host.querySelector('[role="alert"]') ?? document.querySelector('[role="alert"]'))!
+        .textContent,
+    ).toContain('cannot be deleted');
     expect(host.textContent).toContain('Synthetic Ada');
   });
 

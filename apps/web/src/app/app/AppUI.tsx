@@ -107,43 +107,7 @@ export function Tag({
   return <span className={`tag tag--${variant}`}>{children}</span>;
 }
 
-export function ConfirmDialog({
-  title,
-  message,
-  confirmLabel = 'Confirm',
-  confirmVariant = 'primary',
-  busy = false,
-  error,
-  onConfirm,
-  onCancel,
-}: {
-  readonly title: string;
-  readonly message: ReactNode;
-  readonly confirmLabel?: string;
-  readonly confirmVariant?: 'primary' | 'secondary' | 'danger';
-  readonly busy?: boolean;
-  readonly error?: string;
-  readonly onConfirm: () => void | Promise<void>;
-  readonly onCancel: () => void;
-}): React.JSX.Element {
-  return (
-    <div className="dialog-backdrop" role="presentation">
-      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-dialog-title">
-        <h2 id="confirm-dialog-title">{title}</h2>
-        <p>{message}</p>
-        {error && <p className="notice notice-error" role="alert">{error}</p>}
-        <div className="dialog__actions">
-          <Button variant="secondary" disabled={busy} onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button variant={confirmVariant} disabled={busy} onClick={() => void onConfirm()}>
-            {confirmLabel}
-          </Button>
-        </div>
-      </section>
-    </div>
-  );
-}
+export { ConfirmDialog } from './ConfirmDialog';
 
 export function Button({
   children,
