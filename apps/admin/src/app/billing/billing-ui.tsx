@@ -512,11 +512,11 @@ export function WalletAdjustmentConfirmation({
         </p>
       )}
       <div className="button-row">
-        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
-          {busy ? 'Recording…' : 'Confirm adjustment'}
-        </button>
         <button type="button" className="quiet-button" disabled={busy} onClick={onCancel}>
           Cancel
+        </button>
+        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
+          {busy ? 'Recording…' : 'Confirm adjustment'}
         </button>
       </div>
     </div>

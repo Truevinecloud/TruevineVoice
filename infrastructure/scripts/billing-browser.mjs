@@ -45,7 +45,7 @@ const org = {
 };
 const profile = { name: 'Acacia Cooperative', email: 'finance@example.test', address: 'Kampala' };
 const writes = [];
-const api = createServer((req, res) => {
+const api = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname.replace(`/organizations/${id}`, '').replace('/platform/billing', '');
   const json = (data) => {
@@ -53,8 +53,13 @@ const api = createServer((req, res) => {
     res.end(JSON.stringify(data));
   };
   if (req.method !== 'GET') {
-    writes.push(path);
-    req.resume();
+    let text = '';
+    for await (const chunk of req) text += chunk;
+    writes.push({ route: `${req.method} ${url.pathname}`, body: JSON.parse(text) });
+    if (path === '/wallet/adjustments' && writes.length === 1) {
+      res.statusCode = 503;
+      return json({ error: { code: 'unavailable', message: 'Fixture unavailable' } });
+    }
     return json({ id: 'new', status: 'PENDING', profile });
   }
   const fixtures = {
@@ -128,7 +133,10 @@ try {
         if (/ready/i.test(String(chunk))) resolve();
       });
     });
-    const page = await browser.newPage();
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 844 },
+      reducedMotion: 'reduce',
+    });
     page.setDefaultTimeout(10000);
     await page
       .context()
@@ -159,7 +167,8 @@ try {
         );
       if ([320, 390, 1440].includes(width))
         await page.screenshot({
-          fullPage: true,
+          fullPage: !['confirmation', 'Edit', 'Request'].includes(label),
+          animations: 'disabled',
           path: `billing-browser-artifacts/${before ? 'before' : 'after'}-${app}-${label}-${width}.png`,
         });
     };
@@ -168,6 +177,16 @@ try {
       : [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
       await page.evaluate(() => globalThis.scrollTo(0, 0));
+      if (!admin && !before) {
+        const clear = await page.evaluate(() => {
+          const { document } = globalThis;
+          return (
+            document.querySelector('.page-header').getBoundingClientRect().top >=
+            document.querySelector('.app-topbar').getBoundingClientRect().bottom
+          );
+        });
+        assert.ok(clear, `Customer heading under sticky bar at ${width}px`);
+      }
       await capture(width, 'overview');
       if (before) continue;
       if (admin) {
@@ -220,7 +239,8 @@ try {
           await capture(width, name.split(' ')[0]);
           assert.ok(
             await dialog.evaluate(
-              (el) => el.contains(el.ownerDocument.activeElement) && el.scrollWidth <= el.clientWidth,
+              (el) =>
+                el.contains(el.ownerDocument.activeElement) && el.scrollWidth <= el.clientWidth,
             ),
           );
           await page.keyboard.press('Escape');
@@ -230,9 +250,44 @@ try {
       }
       process.stdout.write(`${app} ${width}px passed\n`);
     }
+    assert.deepEqual(writes, [], 'No writes on review or cancellation');
+    if (!before && admin) {
+      await section('Wallets').click();
+      await button('Adjust wallet').click();
+      await page.getByLabel('Amount (UGX)').fill('-5000');
+      await page.getByLabel('Reason', { exact: true }).fill('Fixture correction');
+      await button('Review adjustment').click();
+      await button('Confirm adjustment').click();
+      await page.getByText('Fixture unavailable').waitFor();
+      await button('Confirm adjustment').click();
+      await page.getByText(`Adjustment recorded for ${org.name}.`).waitFor();
+      assert.equal(writes.length, 2);
+      assert.equal(
+        writes[0].route,
+        `POST /platform/billing/organizations/${id}/wallet/adjustments`,
+      );
+      assert.equal(writes[0].body.amountMinor, '-5000');
+      assert.ok(writes[0].body.idempotencyKey);
+      assert.deepEqual(writes[0], writes[1], 'Retry must reuse the original adjustment key');
+    } else if (!before) {
+      await button('Edit billing details').click();
+      await button('Save billing details').click();
+      await page.getByText('Billing details saved.').waitFor();
+      await button('Request top-up').click();
+      await page.getByLabel('Amount (UGX)').fill('5000');
+      await button('Review request').click();
+      await button('Confirm request').click();
+      await page.getByText(/Request pending\. No payment/).waitFor();
+      assert.equal(await page.locator('.billing-balance').innerText(), 'UGX 56,900');
+      assert.deepEqual(
+        writes.map((write) => write.route),
+        [`PATCH /organizations/${id}/billing`, `POST /organizations/${id}/wallet/top-ups`],
+      );
+      assert.equal(writes[1].body.amountMinor, '5000');
+    }
+    writes.length = 0;
     await page.close();
   }
-  assert.deepEqual(writes, []);
 } finally {
   for (const child of servers) child.kill();
   api.close();

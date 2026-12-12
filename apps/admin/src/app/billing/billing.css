@@ -11,6 +11,14 @@
   align-items: end;
   gap: 0.75rem;
 }
+.billing-workspace a.quiet-button {
+  display: inline-block;
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.75rem;
+}
+.billing-workspace a.quiet-button:hover {
+  border-color: var(--accent);
+}
 .billing-workspace :is(label, input, select, .modal-panel, .health-card) {
   min-width: 0;
   max-width: 100%;
