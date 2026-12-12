@@ -406,7 +406,13 @@ export interface AuditStore {
   recordIdentity(event: IdentityAuditEventInput): Promise<void>;
 }
 
-/** Creates a user and an organization, making the user its first owner. */
+/**
+ * Creates a user and an organization, making the user its first owner.
+ *
+ * The implementation records the provisioning audit row. It must not depend on
+ * the host OS account: this runs in containers and service accounts that may
+ * have no passwd entry.
+ */
 export interface ProvisioningStore {
   createUserWithOrganization(
     user: NewUser,
