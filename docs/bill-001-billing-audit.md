@@ -1102,7 +1102,8 @@ These are commercial or policy decisions; the audit does not choose them.
   audited revision.
 - `GET https://voice.truevinecloud.online/health` — returned `status: ok`,
   `environment: production`, `version: cacb133...`, PostgreSQL and Redis `up`.
-- Hosted CI for this documentation-only PR: <!-- CI_LINK -->
+- Hosted CI for this documentation-only PR:
+  <https://github.com/Truevinecloud/TruevineVoice/pull/269/checks>
 - No local automated application tests were run. No provider API, callback,
   payment, wallet write, database migration or production change was performed.
 - No Prisma schema or migration was modified.
@@ -1144,7 +1145,7 @@ BILL-G-02 and BILL-G-03 are fixed and the P1 items are closed.
 
 ### J.7 PR
 
-Dedicated pull request: <!-- PR_LINK -->
+Dedicated pull request: <https://github.com/Truevinecloud/TruevineVoice/pull/269>
 
 ---
 
