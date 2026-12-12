@@ -22,10 +22,10 @@ campaigns, modify production configuration or records, or begin BILL-002.
   permission registry, tests, CI workflows, ADRs and runbooks.
 - Hosted CI results for the audited revision were used; no local automated
   application tests were run for this audit.
-- The only production interaction was a read-only `GET /health` probe. No
-  database, admin console, provider API, payment, callback or wallet write was
-  performed. Production provider-configuration rows and migration state are
-  therefore **unverified** and are recorded as such.
+- The only production interaction used as evidence here was a read-only `GET
+  /health` probe. No database, admin console, provider API, payment, callback or
+  wallet write was performed. Production provider-configuration rows and
+  migration state are therefore **unverified** and are recorded as such.
 - `cacb133` (production) and `8ca7ac6` (audited) differ by one commit, the
   registration fix in PR #267. `git diff` shows no difference in
   `apps/api/src/billing`, `apps/api/src/billing-admin`,
@@ -86,11 +86,11 @@ settlement foundations can be accepted. Payment collection must not be enabled
 until BILL-G-01, BILL-G-02 and BILL-G-03 are fixed and verified. BILL-G-04 to
 BILL-G-08 should be fixed in the same hardening sequence.
 
-Production currently reports `uptimeSeconds` and a healthy API, but billing is
-effectively disabled only because readiness fails closed and (unverified)
-because no production provider is configured. That is an operational accident,
-not a control: the payment endpoints are registered and the reconciliation
-worker runs on every API instance.
+At the time of the audit read, production reported a healthy API and healthy
+PostgreSQL/Redis, but billing is effectively disabled only because readiness
+fails closed and (unverified) because no production provider is configured.
+That is an operational accident, not a control: the payment endpoints are
+registered and the reconciliation worker runs on every API instance.
 
 ---
 
@@ -101,27 +101,27 @@ worker runs on every API instance.
 ```mermaid
 flowchart LR
   subgraph Browser
-    WEB[apps/web\n/app/billing]
-    ADMIN[apps/admin\n/billing + /settings/payments]
+    WEB[apps/web<br/>/app/billing]
+    ADMIN[apps/admin<br/>/billing + /settings/payments]
   end
 
   subgraph API[apps/api]
-    BILL[BillingModule\ncustomer wallet, profile, top-ups]
-    BADMIN[BillingAdminModule\nplatform read + adjustments]
-    PROV[PaymentProvidersModule\ncredentials, activation, readiness]
-    INTENT[PaymentIntentsModule\nintents, MTN initiation, callback]
-    CB[MtnCallbackController\nPOST /payments/mtn/callback]
-    RECON[MtnReconciliationWorker\nevery 30s]
-    TARIFF[PricingModule\ntariffs + pricing resolver]
+    BILL[BillingModule<br/>customer wallet, profile, top-ups]
+    BADMIN[BillingAdminModule<br/>platform read + adjustments]
+    PROV[PaymentProvidersModule<br/>credentials, activation, readiness]
+    INTENT[PaymentIntentsModule<br/>intents, MTN initiation, callback]
+    CB[MtnCallbackController<br/>POST /payments/mtn/callback]
+    RECON[MtnReconciliationWorker<br/>every 30s]
+    TARIFF[PricingModule<br/>tariffs + pricing resolver]
   end
 
   subgraph Data
-    PG[(PostgreSQL\nsystem of record)]
-    REDIS[(Redis / BullMQ\nqueue only)]
+    PG[(PostgreSQL<br/>system of record)]
+    REDIS[(Redis / BullMQ<br/>queue only)]
   end
 
-  MTN[MTN MoMo Collections API\nsandbox base URL]
-  AT[Africa's Talking\nvoice callbacks]
+  MTN[MTN MoMo Collections API<br/>sandbox base URL]
+  AT[Africa's Talking<br/>voice callbacks]
 
   WEB -->|BFF proxy /api| BILL
   WEB -->|BFF proxy /api| INTENT
@@ -165,6 +165,10 @@ sequenceDiagram
   A->>M: GET transaction status (sandbox host)
   A->>DB: provider event + wallet entry + SUCCEEDED
 ```
+
+The upper half is the browser journey today: it stops at the BFF proxy. The
+lower half is the API route as implemented; it is reachable by a direct
+authenticated client and would run if the allowlist entry existed.
 
 ### B.3 Usage settlement path
 
@@ -634,8 +638,8 @@ required control; **P2** hardening or operational correctness; **P3** minor.
   then fails at the database, surfacing as a 500.
 - **Expected behaviour:** unsupported currencies are rejected with a 400 and a
   stable code, or the ledger becomes currency-registry driven.
-- **Impact:** operator-facing 500 and an audit event that may describe a
-  rejected attempt as an internal error; no financial mutation occurs.
+- **Impact:** operator-facing 500 with no audit evidence for the rejected
+  attempt; no financial mutation occurs.
 - **Resolution:** validate against the supported currency list before the
   transaction.
 - **Dependencies:** BILL-D-07 (currency roadmap).
@@ -861,7 +865,7 @@ required control; **P2** hardening or operational correctness; **P3** minor.
 | Append-only ledger                     | `wallet_entries` update/delete/truncate triggers; `top_up_requests` same; usage tables same                                             | Sound      |
 | Balance is a projection                | `SUM(amount_minor)` in reads, dispatch guard, admin adjustments and settlement                                                          | Sound      |
 | Integer minor units                    | `BIGINT` + JavaScript `bigint`; decimal strings over HTTP; no float in reviewed paths                                                   | Sound      |
-| Currency is part of the amount         | DB `CHECK (currency = 'UGX')` on ledger, top-ups, intents; API rejects non-UGX                                                          | Sound      |
+| Currency is part of the amount         | DB `CHECK (currency = 'UGX')` on ledger, top-ups and intents; customer APIs reject non-UGX (platform adjustment validates late — BILL-G-10) | Sound at the database; one late-validation gap |
 | No negative balance                    | Admin adjustment checks under advisory lock; settlement checks under the same org/currency lock and records reconciliation on shortfall | Sound in application code; not a DB constraint |
 | Idempotent credit                      | Unique `(organization_id, payment_intent_id)` on `wallet_entries`                                                                       | Prevents double credit, but recovery is broken (BILL-G-02) |
 | Compensating corrections               | `reverse()` writes a credit plus immutable reversal evidence                                                                            | Sound      |
@@ -888,9 +892,9 @@ required control; **P2** hardening or operational correctness; **P3** minor.
    customer balances but insufficient for finance reconciliation.
 6. **Negative balances are prevented by code, not by the database.** A future
    code path that inserts a debit without the advisory lock could overdraw.
-   The ledger's append-only design intentionally allows negative entries
-   (reversals/refunds), so a blanket DB constraint is not appropriate; the
-   control must remain the locked application invariant.
+   Individual entries are legitimately negative (they are debits), so a blanket
+   `amount_minor > 0` constraint is not appropriate; the non-negative balance
+   invariant must remain in the locked application path.
 
 ### E.3 Money-path conclusion
 
@@ -1000,7 +1004,7 @@ Legend: **U** unit, **H** HTTP/guard, **E** PostgreSQL e2e, **B** browser/UI.
 | Dispatch guard                        | ✓ | - | ✓ | - | Good.                                                                                |
 | Tariffs                               | ✓ | ✓ | - | ✓ | Authorization and overlap tested; no DB constraint test (G-09).                      |
 | Admin billing UI                      | - | - | - | ✓ | Good.                                                                                |
-| Payment settings UI                   | - | - | - | ✓ | Good.                                                                                |
+| Payment settings UI                   | - | - | - | ✓ | Present; the connection-test fixture still hardcodes `available: false` (G-16).      |
 | Environment selection                 | - | - | - | - | **Vacuous:** `mtn-payment-lifecycle.spec.ts:371-387` only reads a fake store.        |
 
 CI coverage:
@@ -1153,7 +1157,7 @@ Dedicated pull request: <https://github.com/Truevinecloud/TruevineVoice/pull/269
 
 | Evidence                                                     | Location                                                                 |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| Billing models and enums                                     | `packages/database/prisma/schema.prisma:524-528,615-890,1204-...`        |
+| Billing models and enums                                     | `packages/database/prisma/schema.prisma` (`Organization.spendingCapMinor`, `BillingProfile`, `WalletEntry`, `TopUpRequest`, `VoiceTariff`, `PaymentIntent`, `PaymentAttempt`, `PaymentProviderEvent`, `PaymentProviderConfiguration`, usage quote/event/reversal/settlement models) |
 | Ledger and top-up constraints/triggers                       | `packages/database/prisma/migrations/20261019160000_customer_billing_rbac_004/migration.sql` |
 | Payment intent foundation                                    | `packages/database/prisma/migrations/20261107120000_payment_intent_foundation/migration.sql` |
 | Provider configuration                                       | `packages/database/prisma/migrations/20261030120000_payment_provider_configuration/migration.sql` |
