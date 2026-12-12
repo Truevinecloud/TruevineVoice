@@ -17,7 +17,6 @@
  */
 
 import { assertKnownAuditAction, isSafeAuditMetadata } from '@truevine/auth';
-import { userInfo } from 'node:os';
 import { mutationAudit } from './sensitive-audit.js';
 import { auditRequestId } from './audit-context.js';
 import { Inject, Injectable } from '@nestjs/common';
@@ -775,6 +774,17 @@ export class PrismaAuditStore implements AuditStore {
   }
 }
 
+/**
+ * Stable audit identity for initial-owner provisioning.
+ *
+ * Customer self-registration must not depend on the host operating system.
+ * Containers and service accounts may have no passwd entry, and
+ * `os.userInfo()` throws `ENOENT` there, which previously aborted the
+ * provisioning transaction before the verification email was sent. This value
+ * is an application fact, not an operating-system or operator identity claim.
+ */
+const SELF_SERVICE_PROVISIONING_REFERENCE = 'self-service-registration';
+
 /** Creates a user and an organization, making the user its first owner. */
 @Injectable()
 export class PrismaProvisioningStore {
@@ -805,8 +815,8 @@ export class PrismaProvisioningStore {
           outcome: 'SUCCESS',
           metadata: {
             actorKind: 'provisioning_context',
-            operatorReference: userInfo().username,
-            actorAuthentication: 'operating_system',
+            operatorReference: SELF_SERVICE_PROVISIONING_REFERENCE,
+            actorAuthentication: 'not_applicable',
             ...mutationAudit({
               targetType: 'membership',
               targetId: createdUser.id,

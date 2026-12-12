@@ -33,7 +33,7 @@ export const PLATFORM_ROLE_STORE = Symbol('PLATFORM_ROLE_STORE');
 /** {@link AuditStore} implementation. */
 export const AUDIT_STORE = Symbol('AUDIT_STORE');
 
-/** {@link ProvisioningStore} implementation, used by the operator CLI only. */
+/** {@link ProvisioningStore} implementation, used by public registration. */
 export const PROVISIONING_STORE = Symbol('PROVISIONING_STORE');
 
 /** Minimum milliseconds between password-reset requests for one account. */

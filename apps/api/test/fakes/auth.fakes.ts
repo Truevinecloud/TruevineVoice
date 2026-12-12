@@ -38,6 +38,7 @@ import type {
   UserRecord,
 } from '@truevine/auth';
 import type { MembershipRole, PlatformRole } from '@truevine/auth';
+import { assertKnownAuditAction } from '@truevine/auth';
 
 /**
  * A mutable view of a record type.
@@ -569,10 +570,12 @@ export class FakeAuditStore implements AuditStore {
   identityEvents: IdentityAuditEventInput[] = [];
 
   async record(event: AuditEventInput): Promise<void> {
+    assertKnownAuditAction(event.action);
     this.events.push(event);
   }
 
   async recordIdentity(event: IdentityAuditEventInput): Promise<void> {
+    assertKnownAuditAction(event.action);
     this.identityEvents.push(event);
   }
 
