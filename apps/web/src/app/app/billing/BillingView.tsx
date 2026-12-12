@@ -4,8 +4,17 @@ import { useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
-import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
+import { BillingProfileForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
+import './billing.css';
+
+function when(iso: string) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? 'Unavailable'
+    : date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) +
+        ' UTC';
+}
 
 interface SectionResult<T> {
   readonly data: T | null;
@@ -80,14 +89,24 @@ export function BillingView({
     );
   }
 
-  // Fail closed on collection readiness: the MTN form is only offered when the
-  // server has positively confirmed collection is available. A loading,
-  // failed, or malformed billing read must never imply a payment can be
-  // submitted now.
-  const collectionAvailable = billingState.data?.collectionAvailable === true;
+  const [popup, open] = useState<'profile' | 'funding' | null>(null);
+  const [notice, notify] = useState('');
+  const workflow = {
+    organizationId,
+    onClose: () => open(null),
+    onSaved: (message: string) => {
+      open(null);
+      notify(message);
+      retryBilling();
+    },
+  };
+  const profile = billingState.data?.profile;
+  // BILL-G-06: provider readiness cannot make collection available through the portal proxy.
   const collectionMessage =
-    billingState.data?.collectionMessage ??
-    'MTN Mobile Money collection is not available right now. No payment can be submitted.';
+    billingState.data?.collectionAvailable === true
+      ? 'MTN Mobile Money collection is unavailable in this portal.'
+      : (billingState.data?.collectionMessage ??
+        'MTN Mobile Money collection is not available right now. No payment can be submitted.');
   const topUps = Array.isArray(billingState.data?.topUps) ? billingState.data.topUps : null;
   const entries = Array.isArray(transactionsState.data?.entries)
     ? transactionsState.data.entries
@@ -105,42 +124,53 @@ export function BillingView({
   );
 
   return (
-    <>
-      <SectionCard title="Wallet balance" description="Calculated from confirmed ledger entries.">
-        {walletState.error !== null && walletState.data === null ? (
-          <>
-            <p className="notice form-error" role="alert">
-              {walletState.error}
-            </p>
-            <button type="button" onClick={retryWallet}>
-              Retry
+    <div className="customer-billing grid gap-4">
+      {notice && (
+        <p className="notice" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <SectionCard title="Wallet balance" description="Calculated from confirmed ledger entries.">
+          {walletState.error !== null && walletState.data === null ? (
+            <>
+              <p className="notice form-error" role="alert">
+                {walletState.error}
+              </p>
+              <button type="button" onClick={retryWallet}>
+                Retry
+              </button>
+            </>
+          ) : walletState.data !== null ? (
+            <>
+              <p className="billing-balance">{formatUgx(walletState.data.amountMinor)}</p>
+            </>
+          ) : (
+            <p role="status">Loading wallet balance…</p>
+          )}
+        </SectionCard>
+        <SectionCard
+          title="Wallet funding"
+          description="Requests are pending only. They do not collect payment or credit your wallet."
+        >
+          {canUpdate && (
+            <button
+              className="button-primary"
+              onClick={() => {
+                notify('');
+                open('funding');
+              }}
+            >
+              Request top-up
             </button>
-          </>
-        ) : walletState.data !== null ? (
-          <>
-            <p className="billing-balance">{formatUgx(walletState.data.amountMinor)}</p>
-            <p>Only confirmed ledger entries affect this balance.</p>
-          </>
-        ) : (
-          <p role="status">Loading wallet balance…</p>
-        )}
-      </SectionCard>
-      <SectionCard
-        title="Top-ups"
-        description={
-          collectionAvailable
-            ? 'Request wallet funding. MTN Mobile Money payments are initiated immediately.'
-            : 'Request wallet funding. A request stays pending until it is confirmed; submitting it does not collect payment or credit the wallet.'
-        }
-      >
-        {canUpdate && <TopUpForm organizationId={organizationId} />}
-        {canUpdate && collectionAvailable && <MtnTopUpForm organizationId={organizationId} />}
-        {!collectionAvailable && (
+          )}
+          {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
           <p className="field-hint" role="note">
             {collectionMessage}
           </p>
-        )}
-        <h3 className="subsection-title">Recent requests</h3>
+        </SectionCard>
+      </div>
+      <SectionCard title="Recent payment requests">
         {billingState.error !== null && billingState.data === null ? (
           billingError
         ) : topUps === null ? (
@@ -154,11 +184,14 @@ export function BillingView({
         ) : topUps.length === 0 ? (
           <EmptyState title="No top-up requests">Submitted requests will appear here.</EmptyState>
         ) : (
-          <ul>
+          <ul className="billing-requests">
             {topUps.map((entry) => (
               <li key={entry.id}>
-                {formatUgx(entry.amountMinor)} — <StatusBadge tone="warning">Pending</StatusBadge>{' '}
-                — {entry.createdAt}
+                <details>
+                  <summary>{formatUgx(entry.amountMinor)}</summary>Request: {entry.id}
+                </details>
+                <StatusBadge tone="warning">Pending</StatusBadge>
+                <span>{when(entry.createdAt)}</span>
               </li>
             ))}
           </ul>
@@ -192,9 +225,9 @@ export function BillingView({
                 Confirmed wallet activity will appear here.
               </EmptyState>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
+              <div>
                 <table className="table">
-                  <caption>Confirmed wallet entries</caption>
+                  <caption className="sr-only">Confirmed wallet entries</caption>
                   <thead>
                     <tr>
                       <th>Date</th>
@@ -205,8 +238,15 @@ export function BillingView({
                   <tbody>
                     {entries.map((entry) => (
                       <tr key={entry.id}>
-                        <td>{entry.createdAt}</td>
-                        <td>{entry.description}</td>
+                        <td>{when(entry.createdAt)}</td>
+                        <td>
+                          <details>
+                            <summary>{entry.description}</summary>
+                            {entry.description}
+                            <br />
+                            Entry: {entry.id}
+                          </details>
+                        </td>
                         <td>{formatUgx(entry.amountMinor)}</td>
                       </tr>
                     ))}
@@ -232,13 +272,35 @@ export function BillingView({
           billingError
         ) : billingState.data === null ? (
           <p role="status">Loading billing details…</p>
-        ) : canUpdate ? (
-          <BillingProfileForm organizationId={organizationId} profile={billingState.data.profile ?? null} />
         ) : (
-          <p>{billingState.data.profile?.name ?? 'No billing details saved.'}</p>
+          <>
+            {profile ? (
+              <address className="not-italic">
+                {profile.name} · {profile.email}
+                <br />
+                {profile.address}
+              </address>
+            ) : (
+              <p>No billing details saved.</p>
+            )}
+            {canUpdate && (
+              <button
+                className="button-primary mt-3"
+                onClick={() => {
+                  notify('');
+                  open('profile');
+                }}
+              >
+                Edit billing details
+              </button>
+            )}
+            {canUpdate && popup === 'profile' && (
+              <BillingProfileForm {...workflow} profile={profile ?? null} />
+            )}
+          </>
         )}
-        <p className="field-hint">Invoice generation is not available in this workspace yet. Payment collection availability is shown above based on the configured provider status.</p>
+        <p className="field-hint">Invoice generation is not available in this workspace yet.</p>
       </SectionCard>
-    </>
+    </div>
   );
 }

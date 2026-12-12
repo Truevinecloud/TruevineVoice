@@ -1,7 +1,45 @@
 ﻿import Link from 'next/link';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
+import type { PlatformRole } from '@truevine/auth/client';
 
-export type BillingOperator = { platformRole: string };
+export type BillingOperator = { platformRole: PlatformRole };
+
+export const actions = {
+  'platform.billing.wallet_adjusted': 'Wallet adjusted',
+  'platform.billing.overview_viewed': 'Overview viewed',
+  'platform.billing.organizations_viewed': 'Organizations viewed',
+  'platform.billing.organization_viewed': 'Organization viewed',
+  'platform.billing.wallets_viewed': 'Wallets viewed',
+  'platform.billing.transactions_viewed': 'Transactions viewed',
+  'platform.billing.payments_viewed': 'Payments viewed',
+  'platform.billing.reconciliation_viewed': 'Reconciliation viewed',
+  'platform.billing.audit_viewed': 'Audit viewed',
+};
+
+function money(amount: string, currency: string) {
+  return /^-?\d+$/.test(amount)
+    ? `${currency} ${BigInt(amount).toLocaleString('en-UG')}`
+    : `${currency} unavailable`;
+}
+
+function date(iso: string) {
+  const value = new Date(iso);
+  return Number.isNaN(value.getTime())
+    ? 'Unavailable'
+    : value.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) +
+        ' UTC';
+}
+
+function Details({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details>
+      <summary>
+        <span>{label}</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
 
 export type WalletBalance = {
   currency: string;
@@ -97,20 +135,28 @@ export function BillingHeader({ title }: { title: string }) {
   );
 }
 
-export function BillingNav({ current }: { current: 'overview' | 'wallets' | 'payments' | 'reconciliation' | 'audit' }) {
+export function BillingNav({
+  current,
+}: {
+  current: 'overview' | 'wallets' | 'payments' | 'reconciliation' | 'audit';
+}) {
   const sections = [
-    { key: 'overview', href: '/billing', label: 'Overview' },
-    { key: 'wallets', href: '/billing#wallets', label: 'Wallets' },
-    { key: 'payments', href: '/billing#payments', label: 'Payments' },
-    { key: 'reconciliation', href: '/billing#reconciliation', label: 'Reconciliation' },
-    { key: 'audit', href: '/billing#audit', label: 'Audit' },
+    { key: 'overview', label: 'Overview' },
+    { key: 'wallets', label: 'Wallets' },
+    { key: 'payments', label: 'Payments' },
+    { key: 'reconciliation', label: 'Reconciliation' },
+    { key: 'audit', label: 'Audit' },
   ] as const;
   return (
     <nav className="technical-nav" aria-label="Billing sections">
       {sections.map((section) => (
-        <Link key={section.key} href={section.href} aria-current={current === section.key ? 'page' : undefined}>
+        <a
+          key={section.key}
+          href={`#${section.key}`}
+          aria-current={current === section.key ? 'page' : undefined}
+        >
           {section.label}
-        </Link>
+        </a>
       ))}
     </nav>
   );
@@ -131,7 +177,8 @@ export function AccessNotice({ status }: { status: number | null }) {
   if (status === 403) {
     return (
       <p className="notice" role="status">
-        This account does not have Billing Admin access. A Platform Owner can assign the BILLING_ADMIN role from Platform Admins.
+        This account does not have Billing Admin access. A Platform Owner can assign the
+        BILLING_ADMIN role from Platform Admins.
       </p>
     );
   }
@@ -159,14 +206,14 @@ export function OverviewPanels({ overview }: { overview: OverviewView }) {
         </div>
         {overview.walletTotals.map((total) => (
           <div className="health-card" key={total.currency}>
-            <span>Wallet {total.currency}</span>
-            <strong>{total.amountMinor}</strong>
+            <span>Ledger balance</span>
+            <strong>{money(total.amountMinor, total.currency)}</strong>
             <small>{total.entryCount} entries</small>
           </div>
         ))}
       </section>
       <p className="footnote">
-        Not modelled yet, so not shown: {overview.notAvailable.join(', ')}.
+        Summary covers up to 500 organizations. Pending requests are excluded from ledger balances.
       </p>
     </>
   );
@@ -178,7 +225,7 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
   }
   return (
     <div className="table-wrap">
-      <table className="platform-admin-table">
+      <table className="billing-table">
         <thead>
           <tr>
             <th>Organization</th>
@@ -192,33 +239,38 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
         <tbody>
           {organizations.map((organization) => (
             <tr key={organization.id}>
-              <td className="email-cell">
-                {organization.name}
-                <small>{organization.slug}</small>
+              <td data-label="Organization">
+                <Details label={organization.name}>
+                  {organization.name} · {organization.slug}
+                  <br />
+                  {organization.id}
+                </Details>
               </td>
-              <td>
+              <td data-label="Status">
                 <Status value={organization.status} />
               </td>
-              <td>{organization.billingProfilePresent ? 'On file' : 'None'}</td>
-              <td>
+              <td data-label="Billing profile">
+                {organization.billingProfilePresent ? 'On file' : 'None'}
+              </td>
+              <td data-label="Wallets">
                 {organization.walletBalances.length === 0
                   ? 'No wallet entries'
                   : organization.walletBalances.map((balance) => (
                       <div key={balance.currency}>
-                        {balance.currency} {balance.amountMinor} ({balance.entryCount})
+                        {money(balance.amountMinor, balance.currency)} ({balance.entryCount})
                       </div>
                     ))}
               </td>
-              <td>
+              <td data-label="Top-ups">
                 {organization.topUpRequests.length === 0
                   ? '—'
                   : organization.topUpRequests.map((topUp) => (
                       <div key={topUp.currency}>
-                        {topUp.currency} {topUp.totalRequestedMinor} ({topUp.requestCount})
+                        {money(topUp.totalRequestedMinor, topUp.currency)} ({topUp.requestCount})
                       </div>
                     ))}
               </td>
-              <td>
+              <td data-label="Tariffs">
                 {/* BasePath-relative href: Next prepends the /admin basePath
                     (next.config.ts), so an /admin/... href would render as
                     /admin/admin/... and 404. Same pattern as every other
@@ -244,12 +296,11 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
   }
   return (
     <div className="table-wrap">
-      <table className="platform-admin-table">
+      <table className="billing-table">
         <thead>
           <tr>
             <th>Organization</th>
             <th>Amount</th>
-            <th>Currency</th>
             <th>Status</th>
             <th>Created</th>
           </tr>
@@ -257,16 +308,22 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
         <tbody>
           {payments.map((payment) => (
             <tr key={payment.id}>
-              <td className="email-cell">
-                {payment.organizationName}
-                <small>{payment.organizationSlug}</small>
+              <td data-label="Organization">
+                <Details label={payment.organizationName}>
+                  {payment.organizationName} · {payment.organizationSlug}
+                  <br />
+                  Request: {payment.id}
+                  <br />
+                  Organization: {payment.organizationId}
+                  <br />
+                  Requested by: {payment.createdById}
+                </Details>
               </td>
-              <td>{payment.amountMinor}</td>
-              <td>{payment.currency}</td>
-              <td>
+              <td data-label="Amount">{money(payment.amountMinor, payment.currency)}</td>
+              <td data-label="Status">
                 <Status value={payment.status} />
               </td>
-              <td>{payment.createdAt}</td>
+              <td data-label="Created">{date(payment.createdAt)}</td>
             </tr>
           ))}
         </tbody>
@@ -286,7 +343,7 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
         <p className="footnote">No reconciliation alerts.</p>
       ) : (
         <div className="table-wrap">
-          <table className="platform-admin-table">
+          <table className="billing-table">
             <thead>
               <tr>
                 <th>Organization</th>
@@ -297,9 +354,13 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
             <tbody>
               {reconciliation.alerts.map((alert, index) => (
                 <tr key={`${alert.organizationId}:${alert.currency}:${index}`}>
-                  <td>{alert.organizationName}</td>
-                  <td>{alert.currency}</td>
-                  <td>{alert.reason}</td>
+                  <td data-label="Organization">
+                    <Details label={alert.organizationName}>
+                      {alert.organizationName} · {alert.organizationId}
+                    </Details>
+                  </td>
+                  <td data-label="Currency">{alert.currency}</td>
+                  <td data-label="Reason">{alert.reason.replaceAll('_', ' ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -307,7 +368,8 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
         </div>
       )}
       <p className="footnote">
-        Not modelled yet, so not shown: {reconciliation.notAvailable.join(', ')}.
+        Checks for negative balances across up to 500 organizations. Provider settlement is
+        unavailable.
       </p>
     </div>
   );
@@ -319,24 +381,28 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
   }
   return (
     <div className="table-wrap">
-      <table className="platform-admin-table">
+      <table className="billing-table">
         <thead>
           <tr>
             <th>When</th>
             <th>Amount</th>
-            <th>Currency</th>
-            <th>Reference</th>
             <th>Description</th>
           </tr>
         </thead>
         <tbody>
           {entries.map((entry) => (
             <tr key={entry.id}>
-              <td>{entry.createdAt}</td>
-              <td>{entry.amountMinor}</td>
-              <td>{entry.currency}</td>
-              <td>{entry.reference}</td>
-              <td>{entry.description}</td>
+              <td data-label="When">{date(entry.createdAt)}</td>
+              <td data-label="Amount">{money(entry.amountMinor, entry.currency)}</td>
+              <td data-label="Description">
+                <Details label={entry.description}>
+                  {entry.description}
+                  <br />
+                  Reference: {entry.reference}
+                  <br />
+                  Entry: {entry.id}
+                </Details>
+              </td>
             </tr>
           ))}
         </tbody>
@@ -346,11 +412,11 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
 }
 export function BillingAuditTable({ events }: { events: AuditEventRow[] }) {
   if (events.length === 0) {
-    return <p className="footnote">No platform audit events on this trail.</p>;
+    return <p className="footnote">No matching billing events.</p>;
   }
   return (
     <div className="table-wrap">
-      <table className="platform-admin-table">
+      <table className="billing-table">
         <thead>
           <tr>
             <th>When</th>
@@ -362,16 +428,24 @@ export function BillingAuditTable({ events }: { events: AuditEventRow[] }) {
         <tbody>
           {events.map((event) => (
             <tr key={`${event.trail}:${event.id}`}>
-              <td>{event.occurredAt}</td>
-              <td>
-                <strong>{event.action}</strong>
-                <small>{event.trail} trail</small>
+              <td data-label="When">{date(event.occurredAt)}</td>
+              <td data-label="Action">
+                <Details label={actions[event.action as keyof typeof actions]}>
+                  {event.action}
+                  <br />
+                  {event.trail}: {event.id}
+                  <br />
+                  {event.targetType} {event.targetId}
+                </Details>
               </td>
-              <td>
-                {event.actor.email}
-                <small>{event.actor.userId}</small>
+              <td data-label="Actor">
+                <Details label={event.actor.email || 'Unknown actor'}>
+                  {event.actor.email}
+                  <br />
+                  {event.actor.userId}
+                </Details>
               </td>
-              <td>
+              <td data-label="Outcome">
                 <Status value={event.outcome} />
               </td>
             </tr>
@@ -421,21 +495,28 @@ export function WalletAdjustmentConfirmation({
     >
       <h3 id={titleId}>Confirm wallet adjustment</h3>
       <p id={detailId} className="footnote">
-        This writes an append-only ledger entry and its audit evidence. A later correction
-        must be a compensating entry; history is never edited.
+        This writes an append-only ledger entry and its audit evidence. A later correction must be a
+        compensating entry; history is never edited.
       </p>
       <dl>
-        <dt>Organization</dt><dd>{preview.organizationName}</dd>
-        <dt>Amount</dt><dd>{preview.amountMinor} {preview.currency} (minor units)</dd>
-        <dt>Reason</dt><dd>{preview.reason}</dd>
+        <dt>Organization</dt>
+        <dd>{preview.organizationName}</dd>
+        <dt>Amount</dt>
+        <dd>{money(preview.amountMinor, preview.currency)}</dd>
+        <dt>Reason</dt>
+        <dd>{preview.reason}</dd>
       </dl>
-      {error && <p className="notice form-error" role="alert">{error}</p>}
+      {error && (
+        <p className="notice form-error" role="alert">
+          {error}
+        </p>
+      )}
       <div className="button-row">
-        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
-          {busy ? 'Recording…' : 'Confirm adjustment'}
-        </button>
         <button type="button" className="quiet-button" disabled={busy} onClick={onCancel}>
           Cancel
+        </button>
+        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
+          {busy ? 'Recording…' : 'Confirm adjustment'}
         </button>
       </div>
     </div>

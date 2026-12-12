@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { canActAsPlatform, PLATFORM_ROLES } from '@truevine/auth/client';
 import { ApiError, api } from '../../lib/api';
+import { ModalDialog } from '../modal-dialog';
 import {
   AccessNotice,
   BillingAuditTable,
@@ -13,401 +14,430 @@ import {
   PaymentsTable,
   ReconciliationPanel,
   WalletAdjustmentConfirmation,
-  type AuditEventRow,
-  type OrganizationBilling,
-  type OverviewView,
-  type WalletAdjustmentPreview,
   WalletEntriesTable,
+  actions,
+  type BillingOperator,
+  type OrganizationBilling,
+  type AuditEventRow,
+  type OverviewView,
   type PaymentRow,
-  type WalletEntryRow,
   type ReconciliationView,
+  type WalletAdjustmentPreview,
+  type WalletEntryRow,
 } from './billing-ui';
+import './billing.css';
 
-type OrganizationSearch = { organizations: OrganizationBilling[]; nextCursor: string | null };
-
-function messageFor(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return 'Your session has expired. Sign in again.';
-    if (error.status === 403) return 'This account does not have Billing Admin access.';
-    if (error.status === 404) return 'Billing endpoint not found. Contact support if this persists.';
-    if (error.status >= 500) return 'Billing service is temporarily unavailable. Try again.';
+function subscribe(listener: () => void) {
+  window.addEventListener('hashchange', listener);
+  return () => window.removeEventListener('hashchange', listener);
+}
+function section() {
+  switch (location.hash) {
+    case '#wallets':
+    case '#wallet-ledger':
+    case '#wallet-adjustment':
+      return 'wallets';
+    case '#payments':
+      return 'payments';
+    case '#audit':
+      return 'audit';
+    case '#reconciliation':
+      return 'reconciliation';
+    default:
+      return 'overview';
   }
-  return fallback;
 }
 
-export default function BillingAdminPage() {
-  const [access, setAccess] = useState<number | null | 'checking'>('checking');
-  const [overview, setOverview] = useState<OverviewView | null>(null);
-  const [organizations, setOrganizations] = useState<OrganizationBilling[]>([]);
-  const [payments, setPayments] = useState<PaymentRow[]>([]);
-  const [walletEntries, setWalletEntries] = useState<WalletEntryRow[]>([]);
-  const [walletCursor, setWalletCursor] = useState<string | null>(null);
-  const [walletOrganizationId, setWalletOrganizationId] = useState('');
-  const [walletLoading, setWalletLoading] = useState(false);
-  const [adjustmentOrganizationId, setAdjustmentOrganizationId] = useState('');
-  const [adjustmentAmount, setAdjustmentAmount] = useState('');
-  const [adjustmentCurrency, setAdjustmentCurrency] = useState('UGX');
-  const [adjustmentReason, setAdjustmentReason] = useState('');
-  const [adjustmentIdempotencyKey, setAdjustmentIdempotencyKey] = useState(() => crypto.randomUUID());
-  const [adjustmentBusy, setAdjustmentBusy] = useState(false);
-  const [adjustmentStatus, setAdjustmentStatus] = useState('');
-  const [adjustmentError, setAdjustmentError] = useState('');
-  const [adjustmentPreview, setAdjustmentPreview] = useState<WalletAdjustmentPreview | null>(null);
-  const [reconciliation, setReconciliation] = useState<ReconciliationView | null>(null);
-  const [auditEvents, setAuditEvents] = useState<AuditEventRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [sectionErrors, setSectionErrors] = useState<Record<string, string>>({});
-  const [orgSearch, setOrgSearch] = useState('');
-  const [orgStatus, setOrgStatus] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const load = async () => {
-    setLoading(true);
-    setError('');
-    setSectionErrors({});
-    try {
-      await api('/platform/billing/me');
-      setAccess(null);
-    } catch (caught) {
-      const status = caught instanceof ApiError ? caught.status : 500;
-      setAccess(status);
-      setError(messageFor(caught, 'Billing data is temporarily unavailable.'));
-      setLoading(false);
-      return;
-    }
-
-    const results = await Promise.allSettled([
-      api<OverviewView>('/platform/billing/overview'),
-      api<OrganizationSearch>('/platform/billing/organizations'),
-      api<{ payments: PaymentRow[] }>('/platform/billing/payments'),
-      api<ReconciliationView>('/platform/billing/reconciliation'),
-      api<{ events: AuditEventRow[] }>('/platform/billing/audit'),
-    ]);
-
-    const [overviewResult, orgResult, paymentResult, reconciliationResult, auditResult] = results;
-    const nextErrors: Record<string, string> = {};
-
-    if (overviewResult.status === 'fulfilled') setOverview(overviewResult.value);
-    else nextErrors.overview = messageFor(overviewResult.reason, 'Overview unavailable.');
-
-    if (orgResult.status === 'fulfilled') {
-      setOrganizations(orgResult.value.organizations);
-      if (orgResult.value.organizations.length > 0 && !walletOrganizationId) {
-        const first = orgResult.value.organizations[0]?.id;
-        if (first) {
-          setWalletOrganizationId(first);
-          void loadWalletEntries(first);
-        }
-      }
-    }
-    else nextErrors.organizations = messageFor(orgResult.reason, 'Organizations unavailable.');
-
-    if (paymentResult.status === 'fulfilled') setPayments(paymentResult.value.payments);
-    else nextErrors.payments = messageFor(paymentResult.reason, 'Payments unavailable.');
-
-    if (reconciliationResult.status === 'fulfilled') setReconciliation(reconciliationResult.value);
-    else nextErrors.reconciliation = messageFor(reconciliationResult.reason, 'Reconciliation unavailable.');
-
-    if (auditResult.status === 'fulfilled') setAuditEvents(auditResult.value.events);
-    else nextErrors.audit = messageFor(auditResult.reason, 'Audit history unavailable.');
-
-    setSectionErrors(nextErrors);
-    if (Object.keys(nextErrors).length === results.length) {
-      setError('Billing data is temporarily unavailable.');
-    }
-    setLoading(false);
-  };
-
-  const loadRef = useRef(load);
-  loadRef.current = load;
-
+// Key responses to the complete request so changing tenant, filter or cursor
+// never renders a previous request's records under the new heading.
+function Read<T>({
+  path,
+  children,
+  revision = 0,
+}: {
+  path: string;
+  children: (data: T) => ReactNode;
+  revision?: number;
+}) {
+  const [attempt, retry] = useState(0);
+  const key = JSON.stringify([path, attempt, revision]);
+  const [result, set] = useState<{ key: string; data: T } | { key: string; status: number }>();
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void loadRef.current();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  async function loadWalletEntries(organizationId: string, cursor?: string) {
-    setWalletLoading(true);
-    try {
-      const result = await api<{ entries: WalletEntryRow[]; nextCursor: string | null }>(
-        `/platform/billing/organizations/${organizationId}/wallet/transactions${cursor ? `?cursor=${cursor}` : ''}`,
-      );
-      setWalletEntries((current) => (cursor ? [...current, ...result.entries] : result.entries));
-      setWalletCursor(result.nextCursor);
-      setSectionErrors((current) => {
-        const next = { ...current };
-        delete next.wallets;
-        return next;
-      });
-    } catch (caught) {
-      setSectionErrors((current) => ({ ...current, wallets: messageFor(caught, 'Wallet ledger unavailable.') }));
-    } finally {
-      setWalletLoading(false);
-    }
-  }
-
-  async function submitAdjustment(event: FormEvent) {
-    event.preventDefault();
-    if (!adjustmentOrganizationId) return;
-    const organization = organizations.find((item) => item.id === adjustmentOrganizationId);
-    if (!organization) return;
-    const preview: WalletAdjustmentPreview = {
-      organizationId: adjustmentOrganizationId,
-      organizationName: organization.name,
-      amountMinor: adjustmentAmount,
-      currency: adjustmentCurrency,
-      reason: adjustmentReason,
+    let active = true;
+    void api<T>(`/platform/billing/${path}`).then(
+      (data) => {
+        if (active) set({ key, data });
+      },
+      (error) => {
+        if (active) set({ key, status: error instanceof ApiError ? error.status : 500 });
+      },
+    );
+    return () => {
+      active = false;
     };
-    setAdjustmentPreview(preview);
-  }
+  }, [path, key]);
+  if (result?.key !== key) return <p role="status">Loading billing data…</p>;
+  if ('status' in result)
+    return (
+      <>
+        <AccessNotice status={result.status} />
+        <button onClick={() => retry(attempt + 1)}>Retry</button>
+      </>
+    );
+  return children(result.data);
+}
 
-  function confirmAdjustment() {
-    if (!adjustmentPreview) return;
-    setAdjustmentBusy(true);
-    setAdjustmentError('');
-    setAdjustmentStatus('');
-    setAdjustmentPreview(null);
-    void (async () => {
-      try {
-        await api(`/platform/billing/organizations/${adjustmentPreview.organizationId}/wallet/adjustments`, {
-          method: 'POST',
-          body: JSON.stringify({
-            amountMinor: adjustmentPreview.amountMinor,
-            currency: adjustmentPreview.currency,
-            reason: adjustmentPreview.reason,
-            idempotencyKey: adjustmentIdempotencyKey,
-          }),
-        });
-        setAdjustmentStatus('Adjustment recorded.');
-        setAdjustmentAmount('');
-        setAdjustmentReason('');
-        setAdjustmentIdempotencyKey(crypto.randomUUID());
-        if (adjustmentPreview.organizationId === walletOrganizationId) {
-          void loadWalletEntries(adjustmentPreview.organizationId);
-        }
-      } catch (caught) {
-        setAdjustmentError(
-          caught instanceof ApiError && caught.detail
-            ? caught.detail
-            : messageFor(caught, 'Adjustment failed.'),
-        );
-      } finally {
-        setAdjustmentBusy(false);
+function Pages<T extends { nextCursor: string | null }>({
+  path,
+  children,
+  label,
+  revision = 0,
+}: {
+  path: string;
+  children: (data: T) => ReactNode;
+  label: string;
+  revision?: number;
+}) {
+  const [previous, set] = useState<string[]>([]);
+  const cursor = previous.at(-1);
+  return (
+    <Read<T>
+      revision={revision}
+      path={
+        cursor
+          ? `${path}${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`
+          : path
       }
-    })();
-  }
+    >
+      {(data) => (
+        <>
+          {children(data)}
+          {(cursor || data.nextCursor) && (
+            <div className="button-row">
+              <button
+                className="quiet-button"
+                disabled={!cursor}
+                onClick={() => set(previous.slice(0, -1))}
+              >
+                Previous
+              </button>
+              <span>
+                {label} · Page {previous.length + 1}
+              </span>
+              <button
+                className="quiet-button"
+                disabled={!data.nextCursor}
+                onClick={() => {
+                  if (data.nextCursor) set([...previous, data.nextCursor]);
+                }}
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </Read>
+  );
+}
 
-  function cancelAdjustment() {
-    setAdjustmentPreview(null);
-  }
+function Audit() {
+  const [action, set] = useState('platform.billing.wallet_adjusted');
+  return (
+    <section className="card">
+      <h2>Financial audit history</h2>
+      <label>
+        Billing action
+        <select value={action} onChange={(e) => set(e.target.value)}>
+          {Object.entries(actions).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Pages<{ events: AuditEventRow[]; nextCursor: string | null }>
+        label="Audit"
+        key={action}
+        path={`audit?action=${encodeURIComponent(action)}`}
+      >
+        {(data) => (
+          <BillingAuditTable events={data.events.filter((event) => event.action === action)} />
+        )}
+      </Pages>
+    </section>
+  );
+}
 
-  async function searchOrganizations(event?: FormEvent) {
-    event?.preventDefault();
+function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () => void }) {
+  const [open, show] = useState(false);
+  const [preview, review] = useState<WalletAdjustmentPreview>();
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [key, newKey] = useState(() => crypto.randomUUID());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  function close() {
+    show(false);
+    review(undefined);
+    setError('');
+  }
+  async function confirm() {
+    if (!preview || busy) return;
     setBusy(true);
+    setError('');
     try {
-      const parameters = new URLSearchParams();
-      if (orgSearch.trim()) parameters.set('q', orgSearch.trim());
-      if (orgStatus) parameters.set('status', orgStatus);
-      const result = await api<OrganizationSearch>(`/platform/billing/organizations${parameters.size > 0 ? `?${parameters.toString()}` : ''}`);
-      setOrganizations(result.organizations);
-      setSectionErrors((current) => {
-        const next = { ...current };
-        delete next.organizations;
-        return next;
+      await api(`/platform/billing/organizations/${org.id}/wallet/adjustments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amountMinor: preview.amountMinor,
+          currency: preview.currency,
+          reason: preview.reason,
+          idempotencyKey: key,
+        }),
       });
-    } catch (caught) {
-      setSectionErrors((current) => ({ ...current, organizations: messageFor(caught, 'Organization search failed.') }));
+      close();
+      onSaved();
+    } catch (cause) {
+      setError(
+        cause instanceof ApiError && cause.detail
+          ? cause.detail
+          : 'Adjustment could not be confirmed. Retry without changing the details.',
+      );
     } finally {
       setBusy(false);
     }
   }
-
   return (
-    <main className="operations-shell platform-admin-shell">
-      <BillingHeader title="Billing Admin" />
-      <BillingNav current="overview" />
-      <AccessNotice status={typeof access === 'number' ? access : null} />
-      {access === null && (
-        <>
-          <div className="button-row">
-            <button type="button" className="quiet-button" disabled={loading} onClick={() => void load()}>
-              {loading ? 'Refreshing…' : 'Retry'}
-            </button>
-          </div>
-          {error && <p className="notice form-error" role="alert">{error}</p>}
-          {loading ? (
-            <p>Loading billing data…</p>
+    <>
+      <button onClick={() => show(true)}>Adjust wallet</button>
+      {open && (
+        <ModalDialog
+          key={preview ? 'review' : 'edit'}
+          busy={busy}
+          title="Wallet adjustment"
+          onCancel={close}
+        >
+          {preview ? (
+            <WalletAdjustmentConfirmation
+              preview={preview}
+              busy={busy}
+              error={error}
+              onCancel={close}
+              onConfirm={() => void confirm()}
+            />
           ) : (
-            <>
-              {sectionErrors.overview ? (
-                <p className="notice form-error" role="alert">{sectionErrors.overview}</p>
-              ) : (
-                overview && <OverviewPanels overview={overview} />
-              )}
-              <section className="card" id="wallets">
-                <div className="section-heading">
-                  <h2>Wallets by organization</h2>
-                  <span>{organizations.length} shown</span>
-                </div>
-                {sectionErrors.organizations && <p className="notice form-error" role="alert">{sectionErrors.organizations}</p>}
-                <form className="search-bar" onSubmit={(event) => void searchOrganizations(event)}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                review({
+                  organizationId: org.id,
+                  organizationName: org.name,
+                  amountMinor: amount,
+                  currency: 'UGX',
+                  reason: reason.trim(),
+                });
+              }}
+            >
+              <p>
+                {org.name} · {org.slug}
+              </p>
+              <p className="footnote">
+                Enter a positive whole amount to credit or a negative amount to debit. Review before
+                recording.
+              </p>
+              <label>
+                Amount (UGX)
+                <input
+                  required
+                  pattern="-?[1-9][0-9]{0,18}"
+                  title="Enter a non-zero whole amount, e.g. -5000 or 5000"
+                  value={amount}
+                  onChange={(e) => {
+                    setAmount(e.target.value);
+                    newKey(crypto.randomUUID());
+                  }}
+                />
+              </label>
+              <label>
+                Reason
+                <input
+                  required
+                  minLength={3}
+                  maxLength={500}
+                  pattern=".*\S.*\S.*\S.*"
+                  title="Enter a reason with at least three non-space characters"
+                  value={reason}
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                    newKey(crypto.randomUUID());
+                  }}
+                />
+              </label>
+              <div className="button-row">
+                <button>Review adjustment</button>
+                <button type="button" className="quiet-button" onClick={close}>
+                  Cancel
+                </button>
+              </div>
+            </form>
+          )}
+        </ModalDialog>
+      )}
+    </>
+  );
+}
+
+type Organizations = { organizations: OrganizationBilling[]; nextCursor: string | null };
+function Directory({
+  payments = false,
+  canAdjust = false,
+}: {
+  payments?: boolean;
+  canAdjust?: boolean;
+}) {
+  const [query, setQuery] = useState('');
+  const [selected, select] = useState('');
+  const [revision, refresh] = useState(0);
+  const [notice, message] = useState('');
+  return (
+    <>
+      {notice && (
+        <p role="status" className="notice">
+          {notice}
+        </p>
+      )}
+      <section className="card">
+        <h2>{payments ? 'Payments and top-up requests' : 'Wallets by organization'}</h2>
+        <form
+          className="search-bar"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            const params = new URLSearchParams();
+            for (const field of ['q', 'status']) {
+              const value = String(fields.get(field) ?? '').trim();
+              if (value) params.set(field, value);
+            }
+            select('');
+            setQuery(params.toString());
+            refresh(revision + 1);
+          }}
+        >
+          <label>
+            Find organization
+            <input name="q" maxLength={200} placeholder="Name or slug" />
+          </label>
+          <label>
+            Status
+            <select name="status">
+              <option value="">All</option>
+              <option>ACTIVE</option>
+              <option>SUSPENDED</option>
+            </select>
+          </label>
+          <button>Search</button>
+        </form>
+        <Pages<Organizations>
+          label="Organizations"
+          revision={revision}
+          key={query}
+          path={`organizations${query ? '?' + query : ''}`}
+        >
+          {({ organizations }) => {
+            const org =
+              organizations.find((o) => o.id === selected) ??
+              (payments ? undefined : organizations[0]);
+            return (
+              <>
+                {!payments && <OrganizationsTable organizations={organizations} />}
+                {payments && !organizations.length && <p>No organizations matched.</p>}
+                <div className="button-row">
                   <label>
-                    Search
-                    <input value={orgSearch} onChange={(event) => setOrgSearch(event.target.value)} placeholder="Name or slug" />
-                  </label>
-                  <label>
-                    Status
-                    <select value={orgStatus} onChange={(event) => setOrgStatus(event.target.value)}>
-                      <option value="">All</option>
-                      <option value="ACTIVE">Active</option>
-                      <option value="SUSPENDED">Suspended</option>
+                    {payments ? 'Filter requests by organization' : 'Wallet ledger'}
+                    <select value={org?.id ?? ''} onChange={(e) => select(e.target.value)}>
+                      {payments && <option value="">All organizations</option>}
+                      {organizations.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name} · {o.slug}
+                        </option>
+                      ))}
                     </select>
                   </label>
-                  <button disabled={busy} type="submit">
-                    {busy ? 'Searching…' : 'Search'}
-                  </button>
-                </form>
-                <OrganizationsTable organizations={organizations} />
-              </section>
-              <section className="card" id="wallet-ledger">
-                <div className="section-heading">
-                  <h2>Wallet ledger</h2>
-                  <span>{walletEntries.length} shown</span>
-                </div>
-                <label>
-                  Organization
-                  <select
-                    value={walletOrganizationId}
-                    onChange={(event) => {
-                       const value = event.target.value;
-                       setWalletOrganizationId(value);
-                       setWalletEntries([]);
-                       setWalletCursor(null);
-                       setSectionErrors((current) => {
-                         const next = { ...current };
-                         delete next.wallets;
-                         return next;
-                       });
-                       if (value) void loadWalletEntries(value);
-                    }}
-                  >
-                    <option value="">Select an organization</option>
-                    {organizations.map((organization) => (
-                      <option key={organization.id} value={organization.id}>
-                        {organization.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                 {sectionErrors.wallets && <p className="notice form-error" role="alert">{sectionErrors.wallets}</p>}
-                 {!sectionErrors.wallets && (walletLoading ? <p>Loading ledger…</p> : <WalletEntriesTable entries={walletEntries} />)}
-                {walletCursor && (
-                  <button className="quiet-button" disabled={walletLoading} onClick={() => void loadWalletEntries(walletOrganizationId, walletCursor)}>
-                    Load more
-                  </button>
-                )}
-              </section>
-<section className="card" id="wallet-adjustment">
-                  <div className="section-heading">
-                    <h2>Wallet adjustment</h2>
-                  </div>
-                  <form className="search-bar" onSubmit={(event) => void submitAdjustment(event)}>
-                    <label>
-                      Organization
-                      <select
-                        value={adjustmentOrganizationId}
-                        onChange={(event) => {
-                          setAdjustmentOrganizationId(event.target.value);
-                          setAdjustmentIdempotencyKey(crypto.randomUUID());
-                        }}
-                      >
-                        <option value="">Select an organization</option>
-                        {organizations.map((organization) => (
-                          <option key={organization.id} value={organization.id}>
-                            {organization.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      Amount (minor units)
-                      <input
-                        value={adjustmentAmount}
-                        onChange={(event) => {
-                          setAdjustmentAmount(event.target.value);
-                          setAdjustmentIdempotencyKey(crypto.randomUUID());
-                        }}
-                        placeholder="-5000 or 5000"
-                      />
-                    </label>
-                    <label>
-                      Currency
-                      <input
-                        value={adjustmentCurrency}
-                        onChange={(event) => {
-                          setAdjustmentCurrency(event.target.value.toUpperCase());
-                          setAdjustmentIdempotencyKey(crypto.randomUUID());
-                        }}
-                        maxLength={3}
-                      />
-                    </label>
-                    <label>
-                      Reason
-                      <input
-                        value={adjustmentReason}
-                        onChange={(event) => {
-                          setAdjustmentReason(event.target.value);
-                          setAdjustmentIdempotencyKey(crypto.randomUUID());
-                        }}
-                        placeholder="Required audit reason"
-                      />
-                    </label>
-                    <button disabled={adjustmentBusy || !adjustmentOrganizationId} type="submit">
-                      {adjustmentBusy ? 'Recording…' : 'Record adjustment'}
-                    </button>
-                  </form>
-                  {adjustmentPreview && (
-                    <WalletAdjustmentConfirmation
-                      preview={adjustmentPreview}
-                      busy={adjustmentBusy}
-                      error={adjustmentError}
-                      onConfirm={confirmAdjustment}
-                      onCancel={cancelAdjustment}
+                  {org && canAdjust && (
+                    <Adjustment
+                      key={org.id}
+                      org={org}
+                      onSaved={() => {
+                        message(`Adjustment recorded for ${org.name}.`);
+                        refresh(revision + 1);
+                      }}
                     />
                   )}
-                  {adjustmentError && !adjustmentPreview && <p className="notice form-error" role="alert">{adjustmentError}</p>}
-                  {adjustmentStatus && <p className="notice" role="status">{adjustmentStatus}</p>}
-                </section>
-               <section className="card" id="payments">
-                <div className="section-heading">
-                  <h2>Payments and top-up requests</h2>
-                  <span>{payments.length} shown</span>
                 </div>
-                {sectionErrors.payments && <p className="notice form-error" role="alert">{sectionErrors.payments}</p>}
-                <PaymentsTable payments={payments} />
-              </section>
-              <section id="reconciliation">
-                {sectionErrors.reconciliation ? (
-                  <p className="notice form-error" role="alert">{sectionErrors.reconciliation}</p>
+                {payments ? (
+                  <>
+                    <p className="footnote">
+                      Latest requests only. Pending requests are not collected funds.
+                    </p>
+                    <Read<{ payments: PaymentRow[] }>
+                      path={`payments${org ? '?organizationId=' + encodeURIComponent(org.id) : ''}`}
+                    >
+                      {(data) => <PaymentsTable payments={data.payments} />}
+                    </Read>
+                  </>
                 ) : (
-                  reconciliation && <ReconciliationPanel reconciliation={reconciliation} />
+                  org && (
+                    <Pages<{ entries: WalletEntryRow[]; nextCursor: string | null }>
+                      label="Ledger"
+                      key={org.id}
+                      path={`organizations/${org.id}/wallet/transactions`}
+                    >
+                      {(data) => <WalletEntriesTable entries={data.entries} />}
+                    </Pages>
+                  )
                 )}
-              </section>
-              <section className="card" id="audit">
-                <div className="section-heading">
-                  <h2>Financial audit history</h2>
-                  <span>{auditEvents.length} shown</span>
-                </div>
-                {sectionErrors.audit && <p className="notice form-error" role="alert">{sectionErrors.audit}</p>}
-                <BillingAuditTable events={auditEvents} />
-              </section>
-            </>
-          )}
-        </>
-      )}
+              </>
+            );
+          }}
+        </Pages>
+      </section>
+    </>
+  );
+}
+
+export default function BillingAdminPage() {
+  const current = useSyncExternalStore(subscribe, section, () => 'overview' as const);
+  return (
+    <main className="operations-shell platform-admin-shell billing-workspace">
+      <BillingHeader title="Billing Admin" />
+      <BillingNav current={current} />
+      <Read<BillingOperator> path="me">
+        {({ platformRole }) => (
+          <>
+            {current === 'overview' && (
+              <Read<OverviewView> path="overview">
+                {(data) => <OverviewPanels overview={data} />}
+              </Read>
+            )}
+            {current === 'wallets' && (
+              <Directory
+                canAdjust={
+                  PLATFORM_ROLES.includes(platformRole) &&
+                  canActAsPlatform(platformRole, 'platform:billing:refund')
+                }
+              />
+            )}
+            {current === 'payments' && <Directory payments />}
+            {current === 'reconciliation' && (
+              <Read<ReconciliationView> path="reconciliation">
+                {(data) => <ReconciliationPanel reconciliation={data} />}
+              </Read>
+            )}
+            {current === 'audit' && <Audit />}
+          </>
+        )}
+      </Read>
     </main>
   );
 }

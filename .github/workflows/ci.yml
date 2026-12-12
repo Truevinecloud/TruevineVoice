@@ -297,3 +297,55 @@ jobs:
 
       - name: Build packages and apps
         run: npm run build
+
+  billing-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm run ci:setup-npm
+      - run: npm ci
+      - run: npm run prisma:generate
+      - run: npm run build:packages
+      - run: npm run build --workspace @truevine/web --workspace @truevine/admin
+      - name: Exercise billing with disposable browser fixtures
+        run: |
+          npm exec --yes --package=playwright@1.58.2 -- playwright install --with-deps chromium
+          npm exec --yes --package=playwright@1.58.2 -c '
+            export PLAYWRIGHT_MODULE="$(dirname "$(readlink -f "$(command -v playwright)")")/index.mjs"
+            npm run test:billing:browser
+          '
+      - name: Check out comparison revision for billing screenshots
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: billing-before
+      - name: Capture the same fixtures on the PR base
+        if: github.event_name == 'pull_request'
+        run: |
+          mv billing-before "$RUNNER_TEMP/billing-before"
+          cd "$RUNNER_TEMP/billing-before"
+          npm ci
+          npm run prisma:generate
+          npm run build:packages
+          npm run build --workspace @truevine/web --workspace @truevine/admin
+          npm exec --yes --package=playwright@1.58.2 -c '
+            export PLAYWRIGHT_MODULE="$(dirname "$(readlink -f "$(command -v playwright)")")/index.mjs"
+            node "$GITHUB_WORKSPACE/infrastructure/scripts/billing-browser.mjs" --baseline
+          '
+          cp billing-browser-artifacts/*.png "$GITHUB_WORKSPACE/billing-browser-artifacts/"
+      - name: Upload billing screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: billing-browser-screenshots
+          path: billing-browser-artifacts/*.png
+          if-no-files-found: warn

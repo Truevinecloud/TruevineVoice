@@ -1,0 +1,109 @@
+.billing-workspace {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.billing-workspace :is(.topbar, .section-heading, .button-row) {
+  flex-wrap: wrap;
+}
+.billing-workspace .button-row {
+  margin-block: 1rem;
+  align-items: end;
+  gap: 0.75rem;
+}
+.billing-workspace a.quiet-button {
+  display: inline-block;
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.75rem;
+}
+.billing-workspace a.quiet-button:hover {
+  border-color: var(--accent);
+}
+.billing-workspace :is(label, input, select, .modal-panel, .health-card) {
+  min-width: 0;
+  max-width: 100%;
+}
+.billing-workspace label {
+  display: grid;
+  gap: 0.3rem;
+}
+.billing-workspace .health-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+.billing-table {
+  table-layout: fixed;
+  margin-block: 0.75rem;
+}
+.billing-table td {
+  height: 54px;
+  padding: 0.4rem;
+  font-size: 0.875rem;
+}
+.billing-table summary {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  gap: 0.3rem;
+}
+.billing-table summary::before {
+  content: '▸';
+  color: var(--accent);
+}
+.billing-table details[open] summary::before {
+  content: '▾';
+}
+.billing-table summary span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.billing-table .quiet-button {
+  padding: 0.35rem 0.55rem;
+}
+@container (max-width: 52rem) {
+  .billing-table,
+  .billing-table tbody {
+    display: block;
+  }
+  .billing-table thead {
+    display: none;
+  }
+  .billing-table tr {
+    display: block;
+    border-block-start: 1px solid var(--card-border);
+    padding-block: 0.5rem;
+  }
+  .billing-table td {
+    display: grid;
+    grid-template-columns: 32% minmax(0, 1fr);
+    gap: 0.5rem;
+    height: auto;
+    padding: 0.2rem 0;
+    border: 0;
+    align-items: center;
+  }
+  .billing-table td::before {
+    content: attr(data-label);
+    font-size: 0.75rem;
+    color: var(--muted-fg);
+  }
+  .billing-table td > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .billing-table td :is(a, .status) {
+    justify-self: start;
+    white-space: normal;
+  }
+}
+@media (max-width: 640px) {
+  .platform-admin-shell.billing-workspace {
+    padding: 1rem 0.625rem;
+  }
+  .billing-workspace .card {
+    padding: 0.75rem;
+  }
+  .billing-workspace .modal-panel dl {
+    grid-template-columns: 1fr;
+  }
+}

@@ -48,12 +48,13 @@ export default async function BillingPage({
         eyebrow={membership.organizationName}
         description="Review ledger balance, transaction history, and billing details."
       />
-      <nav aria-label="Billing organization">
+      <nav className="billing-organizations" aria-label="Billing organization">
         {session.me.memberships
           .filter((entry) => hasPermission(entry, 'billing:read'))
           .map((entry) => (
             <a
               key={entry.organizationId}
+              aria-current={entry.organizationId === membership.organizationId ? 'page' : undefined}
               href={`/app/billing?organization=${encodeURIComponent(entry.organizationId)}`}
             >
               {entry.organizationName}

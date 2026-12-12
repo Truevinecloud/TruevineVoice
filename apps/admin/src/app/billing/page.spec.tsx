@@ -97,7 +97,7 @@ describe('WalletAdjustmentConfirmation interactions', () => {
     );
 
     expect(screen.getByText('Test Org')).toBeInTheDocument();
-    expect(screen.getByText('5000 UGX (minor units)')).toBeInTheDocument();
+    expect(screen.getByText('UGX 5,000')).toBeInTheDocument();
     expect(screen.getByText('Correction for overcharge')).toBeInTheDocument();
   });
 });

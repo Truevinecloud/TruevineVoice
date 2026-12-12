@@ -63,3 +63,4 @@ qa-owner-recovery-*.txt
 .email-capture/
 audio-browser-artifacts/
 auth-ui-artifacts/
+billing-browser-artifacts/
