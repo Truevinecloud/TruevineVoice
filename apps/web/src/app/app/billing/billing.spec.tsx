@@ -71,6 +71,9 @@ describe('billing-only customer screen', () => {
       await BillingPage({ searchParams: Promise.resolve({ organization: 'a' }) }),
     );
     expect(markup).toContain('UGX 9,007,199,254,740,993');
+    expect(markup).toContain('19 Oct 2026, 00:00 UTC');
+    expect(markup).toContain('Edit billing details');
+    expect(markup).not.toContain('<form');
     for (const label of [
       'Transaction history',
       'Confirmed payment',
@@ -126,6 +129,8 @@ describe('billing-only customer screen', () => {
       />,
     );
     expect(markup).not.toContain('<form');
+    expect(markup).not.toContain('Edit billing details');
+    expect(markup).not.toContain('Request top-up');
     expect(markup).toContain('organization=a&amp;cursor=cursor');
   });
   it('formats zero, signed corrections and large integer amounts exactly', () => {
@@ -174,7 +179,7 @@ describe('billing-only customer screen', () => {
     expect(markup).not.toContain('No transactions yet');
     expect(markup).not.toContain('UGX 0');
   });
-  it('offers MTN collection only when the server confirms it is available', () => {
+  it('does not offer collection through an unsupported proxy even with provider readiness', () => {
     const unavailable = renderToStaticMarkup(
       <BillingView
         organizationId="a"
@@ -213,6 +218,8 @@ describe('billing-only customer screen', () => {
         transactions={data.transactions}
       />,
     );
-    expect(available).toContain('Pay with MTN Mobile Money');
+    expect(available).not.toContain('Pay with MTN Mobile Money');
+    expect(available).toContain('collection is unavailable in this portal');
+    expect(available).toContain('Request top-up');
   });
 });

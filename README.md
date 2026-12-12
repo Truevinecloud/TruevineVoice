@@ -1,5 +1,11 @@
 # Truevine Voice
 
+After building both Next apps, `npm run test:billing:browser` runs the billing
+screens against loopback-only fixtures. Set `PLAYWRIGHT_MODULE` to the installed
+Playwright 1.58.2 `index.mjs` path and install Chromium as in CI. Screenshots
+go to `billing-browser-artifacts/`. Use `-- --baseline` on pre-change builds
+for comparison screenshots only.
+
 The hosted **Audio Library browser regression** workflow runs
 `npm run test:audio:browser` against a disposable customer portal with synthetic
 sessions and audio. It publishes desktop and mobile screenshot artifacts.

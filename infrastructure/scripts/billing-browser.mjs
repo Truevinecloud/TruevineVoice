@@ -1,0 +1,240 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+
+const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const before = process.argv.includes('--baseline');
+const id = '11111111-1111-4111-8111-111111111111';
+const membership = {
+  organizationId: id,
+  organizationName: 'Acacia Cooperative',
+  organizationSlug: 'acacia',
+  role: 'BILLING',
+  permissions: ['billing:read', 'wallet:read', 'billing:update', 'organization:read'],
+};
+const wallet = { currency: 'UGX', amountMinor: '56900' };
+const createdAt = '2026-11-30T13:45:00Z';
+const entry = {
+  ...wallet,
+  id: 'ledger',
+  createdAt,
+  description: 'Opening credit',
+  reference: 'test-credit',
+};
+const payment = {
+  ...membership,
+  id: 'request',
+  createdAt,
+  currency: 'UGX',
+  amountMinor: '5000',
+  status: 'PENDING',
+  createdById: 'user',
+};
+const action = 'platform.billing.wallet_adjusted';
+const org = {
+  id,
+  name: membership.organizationName,
+  slug: 'acacia',
+  status: 'ACTIVE',
+  billingProfilePresent: true,
+  walletBalances: [{ ...wallet, entryCount: 1 }],
+  topUpRequests: [{ currency: 'UGX', totalRequestedMinor: '5000', requestCount: 1 }],
+};
+const profile = { name: 'Acacia Cooperative', email: 'finance@example.test', address: 'Kampala' };
+const writes = [];
+const api = createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname.replace(`/organizations/${id}`, '').replace('/platform/billing', '');
+  const json = (data) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify(data));
+  };
+  if (req.method !== 'GET') {
+    writes.push(path);
+    req.resume();
+    return json({ id: 'new', status: 'PENDING', profile });
+  }
+  const fixtures = {
+    '/me': {
+      userId: 'user',
+      email: 'operator@example.test',
+      platformRole: 'BILLING_ADMIN',
+      termsAccepted: true,
+      memberships: [membership],
+    },
+    '/billing': { profile, topUps: [payment], collectionAvailable: false },
+    '/overview': {
+      organizations: { total: 1 },
+      topUpRequests: { total: 1 },
+      walletTotals: org.walletBalances,
+      notAvailable: ['invoices'],
+    },
+    '/wallet': wallet,
+    '/wallet/transactions': { entries: [entry], nextCursor: null },
+    '/organizations': { organizations: [org], nextCursor: null },
+    '/payments': { payments: [payment] },
+    '/reconciliation': { alerts: [], notAvailable: ['settlement'] },
+    '/audit': {
+      events: [
+        {
+          id: 'event',
+          trail: 'identity',
+          occurredAt: createdAt,
+          actor: { email: 'operator@example.test', userId: 'user' },
+          outcome: 'SUCCESS',
+          action:
+            url.searchParams.get('action') === action
+              ? action
+              : 'platform.email_provider.configured',
+        },
+      ],
+      nextCursor: null,
+    },
+  };
+  if (!fixtures[path]) res.statusCode = 404;
+  json(fixtures[path] ?? {});
+});
+api.listen(0, '127.0.0.1');
+await once(api, 'listening');
+const browser = await chromium.launch();
+const servers = [];
+await mkdir('billing-browser-artifacts', { recursive: true });
+try {
+  for (const app of ['web', 'admin']) {
+    const admin = app === 'admin';
+    const port = admin ? 3372 : 3371;
+    const origin = `http://127.0.0.1:${port}`;
+    const child = spawn(
+      process.execPath,
+      [
+        'node_modules/next/dist/bin/next',
+        'start',
+        `apps/${app}`,
+        '-H',
+        '127.0.0.1',
+        '-p',
+        String(port),
+      ],
+      { env: { ...process.env, TRUEVINE_API_URL: `http://127.0.0.1:${api.address().port}` } },
+    );
+    servers.push(child);
+    child.stderr.pipe(process.stderr);
+    await new Promise((resolve, reject) => {
+      child.on('exit', () => reject(new Error(`${app} failed to start`)));
+      child.stdout.on('data', (chunk) => {
+        if (/ready/i.test(String(chunk))) resolve();
+      });
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page
+      .context()
+      .addCookies(
+        ['tv_session', 'tv_csrf'].map((name) => ({ name, value: 'synthetic', url: origin })),
+      );
+    await page.goto(origin + (admin ? '/admin/billing' : `/app/billing?organization=${id}`));
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    const section = (name) =>
+      page
+        .getByRole('navigation', { name: 'Billing sections' })
+        .getByRole('link', { name, exact: true });
+    await page
+      .getByText(admin ? 'Top-up requests' : 'Opening credit', { exact: true })
+      .first()
+      .waitFor();
+    const capture = async (width, label) => {
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+      });
+      if (!before)
+        assert.equal(
+          await page.evaluate(
+            () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+          ),
+          true,
+          `${app} ${label} overflow at ${width}`,
+        );
+      if ([320, 390, 1440].includes(width))
+        await page.screenshot({
+          fullPage: true,
+          path: `billing-browser-artifacts/${before ? 'before' : 'after'}-${app}-${label}-${width}.png`,
+        });
+    };
+    for (const width of before
+      ? [320, 390, 1440]
+      : [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await capture(width, 'overview');
+      if (before) continue;
+      if (admin) {
+        for (const [name, text] of [
+          ['Wallets', 'Opening credit'],
+          ['Payments', 'UGX 5,000'],
+          ['Reconciliation', 'No reconciliation alerts.'],
+          ['Audit', 'Wallet adjusted'],
+        ]) {
+          await section(name).click();
+          if (name === 'Audit')
+            await page.locator('tbody summary').getByText(text, { exact: true }).waitFor();
+          else await page.getByText(text, { exact: true }).first().waitFor();
+          assert.equal(await section(name).getAttribute('aria-current'), 'page');
+          await capture(width, name);
+          if (width >= 1280 && name !== 'Reconciliation')
+            for (const height of await page
+              .locator('tbody tr')
+              .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))
+              assert.ok(height >= 48 && height <= 64, `${name} row ${height}`);
+          if (name === 'Wallets') {
+            await button('Adjust wallet').click();
+            await page.getByLabel('Amount (UGX)').fill('-5000');
+            await page.getByLabel('Reason', { exact: true }).fill('Correction');
+            await button('Review adjustment').click();
+            await page.getByRole('alertdialog').waitFor();
+            await capture(width, 'confirmation');
+            await page.keyboard.press('Escape');
+            await page.getByRole('dialog').waitFor({ state: 'hidden' });
+          }
+        }
+        await page.goBack();
+        await page.getByText('No reconciliation alerts.').waitFor();
+        await section('Overview').click();
+        await page.getByText('Top-up requests', { exact: true }).waitFor();
+      } else {
+        for (const name of ['Edit billing details', 'Request top-up']) {
+          await button(name).click();
+          const dialog = page.getByRole('dialog');
+          await dialog.waitFor();
+          if (name === 'Request top-up') {
+            const field = dialog.getByLabel('Amount (UGX)');
+            await field.fill('0');
+            await button('Review request').click();
+            assert.equal(await field.evaluate((input) => input.validity.valid), false);
+            await field.fill('5000');
+            await button('Review request').click();
+            await button('Confirm request').waitFor();
+          }
+          await capture(width, name.split(' ')[0]);
+          assert.ok(
+            await dialog.evaluate(
+              (el) => el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth,
+            ),
+          );
+          await page.keyboard.press('Escape');
+          await dialog.waitFor({ state: 'hidden' });
+          assert.ok(await button(name).evaluate((el) => el === document.activeElement));
+        }
+      }
+      console.log(`${app} ${width}px passed`);
+    }
+    await page.close();
+  }
+  assert.deepEqual(writes, []);
+} finally {
+  for (const child of servers) child.kill();
+  api.close();
+  await browser.close();
+}

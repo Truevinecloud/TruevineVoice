@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   OrganizationsTable,
+  WalletEntriesTable,
   WalletAdjustmentConfirmation,
   type OrganizationBilling,
   type WalletAdjustmentPreview,
@@ -17,6 +18,25 @@ const preview: WalletAdjustmentPreview = {
 };
 
 describe('WalletAdjustmentConfirmation', () => {
+  it('renders exact signed ledger amounts, UTC and expandable references', () => {
+    const markup = renderToStaticMarkup(
+      <WalletEntriesTable
+        entries={[
+          {
+            id: 'entry',
+            amountMinor: '-9007199254740993',
+            currency: 'UGX',
+            reference: 'reference-1',
+            description: 'Correction',
+            createdAt: '2026-10-19T03:30:00+03:00',
+          },
+        ]}
+      />,
+    );
+    expect(markup).toContain('UGX -9,007,199,254,740,993');
+    expect(markup).toContain('19 Oct 2026, 00:30 UTC');
+    expect(markup).toMatch(/<details>.*reference-1.*<\/details>/);
+  });
   it('renders confirmation dialog with preview details', () => {
     const markup = renderToStaticMarkup(
       <WalletAdjustmentConfirmation
@@ -29,7 +49,7 @@ describe('WalletAdjustmentConfirmation', () => {
     );
     expect(markup).toContain('Confirm wallet adjustment');
     expect(markup).toContain('Test Org');
-    expect(markup).toContain('5000 UGX (minor units)');
+    expect(markup).toContain('UGX 5,000');
     expect(markup).toContain('Correction for overcharge');
     expect(markup).toContain('append-only ledger entry');
     expect(markup).toContain('role="alertdialog"');
