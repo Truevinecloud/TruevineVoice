@@ -147,7 +147,7 @@ try {
       .waitFor();
     const capture = async (width, label) => {
       await page.evaluate(async () => {
-        await document.fonts.ready;
+        await globalThis.document.fonts.ready;
       });
       if (!before)
         assert.equal(
@@ -167,7 +167,7 @@ try {
       ? [320, 390, 1440]
       : [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
-      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.evaluate(() => globalThis.scrollTo(0, 0));
       await capture(width, 'overview');
       if (before) continue;
       if (admin) {
@@ -220,15 +220,15 @@ try {
           await capture(width, name.split(' ')[0]);
           assert.ok(
             await dialog.evaluate(
-              (el) => el.contains(document.activeElement) && el.scrollWidth <= el.clientWidth,
+              (el) => el.contains(el.ownerDocument.activeElement) && el.scrollWidth <= el.clientWidth,
             ),
           );
           await page.keyboard.press('Escape');
           await dialog.waitFor({ state: 'hidden' });
-          assert.ok(await button(name).evaluate((el) => el === document.activeElement));
+          assert.ok(await button(name).evaluate((el) => el === el.ownerDocument.activeElement));
         }
       }
-      console.log(`${app} ${width}px passed`);
+      process.stdout.write(`${app} ${width}px passed\n`);
     }
     await page.close();
   }
