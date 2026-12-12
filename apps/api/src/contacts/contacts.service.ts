@@ -164,8 +164,17 @@ export class ContactsService {
 
   async deleteGroup(organizationId: string, actorUserId: string, groupIdValue: unknown) {
     const groupId = this.uuid(groupIdValue, 'Group id');
-    if (!(await this.store.deleteGroup({ organizationId, actorUserId, groupId })))
-      throw this.groupNotFound();
+    const result = await this.store.deleteGroup({ organizationId, actorUserId, groupId });
+    if (result === 'NOT_FOUND') throw this.groupNotFound();
+    if (result === 'IN_USE') {
+      throw new ConflictException({
+        error: {
+          code: 'contact_group_in_use',
+          message:
+            'This group is used by one or more campaigns. Remove the group from those campaigns before deleting it. Contacts and campaign history are kept.',
+        },
+      });
+    }
     return { deleted: true };
   }
 
@@ -633,6 +642,7 @@ export class ContactsService {
       id: group.id,
       name: group.name,
       createdAt: group.createdAt.toISOString(),
+      ...(group.updatedAt ? { updatedAt: group.updatedAt.toISOString() } : {}),
       ...(group.memberCount === undefined ? {} : { memberCount: group.memberCount }),
     };
   }

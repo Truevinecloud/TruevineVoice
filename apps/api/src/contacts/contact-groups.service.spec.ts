@@ -10,6 +10,7 @@ const group = {
   name: 'Customers',
   normalizedName: 'customers',
   createdAt: new Date('2026-10-24T00:00:00Z'),
+  updatedAt: new Date('2026-10-25T00:00:00Z'),
   memberCount: 2,
 };
 function service(store: Partial<ContactStore>) {
@@ -82,7 +83,12 @@ describe('Contact group service contracts', () => {
     const findGroup = vi.fn().mockResolvedValue(group);
     const listContacts = vi.fn().mockResolvedValue([]);
     const contacts = service({ findGroup, listContacts });
-    expect(await contacts.getGroup('org-a', id)).toMatchObject({ id, memberCount: 2 });
+    expect(await contacts.getGroup('org-a', id)).toMatchObject({
+      id,
+      memberCount: 2,
+      createdAt: '2026-10-24T00:00:00.000Z',
+      updatedAt: '2026-10-25T00:00:00.000Z',
+    });
     expect(await contacts.groupContacts('org-a', id, { limit: '25', cursor: contactId })).toEqual({
       items: [],
       nextCursor: null,
@@ -103,7 +109,7 @@ describe('Contact group service contracts', () => {
       findGroup: vi.fn().mockResolvedValue(undefined),
       listContacts,
       updateGroup: vi.fn().mockResolvedValue(undefined),
-      deleteGroup: vi.fn().mockResolvedValue(false),
+      deleteGroup: vi.fn().mockResolvedValue('NOT_FOUND'),
     });
     await expect(contacts.getGroup('org-b', id)).rejects.toMatchObject({ status: 404 });
     await expect(contacts.groupContacts('org-b', id, {})).rejects.toMatchObject({ status: 404 });
@@ -112,6 +118,17 @@ describe('Contact group service contracts', () => {
     ).rejects.toMatchObject({ status: 404 });
     await expect(contacts.deleteGroup('org-b', 'actor', id)).rejects.toMatchObject({ status: 404 });
     expect(listContacts).not.toHaveBeenCalled();
+  });
+  it('refuses to delete a group that campaigns still use as an audience', async () => {
+    const contacts = service({
+      deleteGroup: vi.fn().mockResolvedValue('IN_USE'),
+    });
+    await expect(contacts.deleteGroup('org-a', 'actor', id)).rejects.toMatchObject({
+      status: 409,
+      response: { error: { code: 'contact_group_in_use' } },
+    });
+    const removable = service({ deleteGroup: vi.fn().mockResolvedValue('DELETED') });
+    await expect(removable.deleteGroup('org-a', 'actor', id)).resolves.toEqual({ deleted: true });
   });
   it.each([true, false])(
     'scopes membership changes and preserves replay result for member=%s',

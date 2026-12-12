@@ -231,10 +231,26 @@ export class PrismaContactStore implements ContactStore {
   async deleteGroup(i: { organizationId: string; actorUserId: string; groupId: string }) {
     return this.prisma.$transaction(async (tx) => {
       await authorizeTenantWrite(tx, i.organizationId, i.actorUserId, 'contact:update');
+      const existing = await tx.contactGroup.findUnique({
+        where: { organizationId_id: { organizationId: i.organizationId, id: i.groupId } },
+        select: { id: true },
+      });
+      if (!existing) return 'NOT_FOUND' as const;
+      // A group named as a campaign audience must not vanish from draft
+      // campaigns through the cascade on CampaignAudienceGroup: recipients are
+      // resolved from these links at execution time, so deleting the group
+      // would silently shrink a prepared audience. Refuse instead and let the
+      // caller remove the group from those campaigns first. Contacts and
+      // campaign history (recipient snapshots) are never touched either way.
+      const inUse = await tx.campaignAudienceGroup.findFirst({
+        where: { organizationId: i.organizationId, groupId: i.groupId },
+        select: { campaignId: true },
+      });
+      if (inUse) return 'IN_USE' as const;
       const deleted = await tx.contactGroup.deleteMany({
         where: { organizationId: i.organizationId, id: i.groupId },
       });
-      if (!deleted.count) return false;
+      if (!deleted.count) return 'NOT_FOUND' as const;
       await this.audit(
         tx,
         i.organizationId,
@@ -243,7 +259,7 @@ export class PrismaContactStore implements ContactStore {
         'contact_group',
         i.groupId,
       );
-      return true;
+      return 'DELETED' as const;
     });
   }
 

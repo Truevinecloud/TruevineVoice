@@ -245,6 +245,41 @@ describe('W2-02 Increment 2 PostgreSQL contact groups', () => {
     ).toBe(1);
   });
 
+  it('refuses to delete a group still used as a campaign audience until campaigns release it', async () => {
+    const original = await group('Audience locked group');
+    const campaignId = randomUUID();
+    await database.campaign.create({
+      data: {
+        organizationId,
+        id: campaignId,
+        name: 'Audience lock regression',
+        createdById: actorUserId,
+      },
+    });
+    await database.campaignAudienceGroup.create({
+      data: { organizationId, campaignId, groupId: original.id },
+    });
+    await expect(
+      service.deleteGroup(organizationId, actorUserId, original.id),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { error: { code: 'contact_group_in_use' } },
+    });
+    expect(await service.getGroup(organizationId, original.id)).toMatchObject({ id: original.id });
+    await database.campaignAudienceGroup.delete({
+      where: {
+        organizationId_campaignId_groupId: {
+          organizationId,
+          campaignId,
+          groupId: original.id,
+        },
+      },
+    });
+    await expect(service.deleteGroup(organizationId, actorUserId, original.id)).resolves.toEqual({
+      deleted: true,
+    });
+  });
+
   it('serializes concurrent membership retries and duplicate group creation', async () => {
     const original = await group('Concurrent group');
     const item = await contact('+12025550106');

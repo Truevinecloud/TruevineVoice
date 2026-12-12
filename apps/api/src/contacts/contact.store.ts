@@ -13,6 +13,7 @@ export interface ContactGroupRecord {
   readonly name: string;
   readonly normalizedName: string;
   readonly createdAt: Date;
+  readonly updatedAt?: Date;
   readonly memberCount?: number;
 }
 
@@ -137,7 +138,7 @@ export interface ContactStore {
     readonly organizationId: string;
     readonly actorUserId: string;
     readonly groupId: string;
-  }): Promise<boolean>;
+  }): Promise<'DELETED' | 'NOT_FOUND' | 'IN_USE'>;
   setGroupMembership(input: {
     readonly organizationId: string;
     readonly actorUserId: string;

@@ -43,12 +43,23 @@ Group names are trimmed, whitespace-normalized, limited to 120 characters and
 unique ignoring case within an organization. A contact can belong to multiple
 groups. Member lists are paginated; the contact picker searches existing contacts.
 
+The FE-004 interface presents the directory as a searchable, paginated table
+with creation/update dates and member counts, creates and edits groups in
+modal dialogs, shows group details and membership management in a drawer
+(member search, multi-select add, per-member remove), and routes row actions
+through a three-dot menu gated by the same effective permissions. Groups
+expose `createdAt`/`updatedAt`; there is no description field in the model.
+
 Existing `contact:read`, `contact:create` and `contact:update` permissions apply
-(Owner, Admin and Campaign Manager). Viewer/Billing gain no group access.
-Group writes recheck current permissions in the database transaction and audit
-the committed change. Membership retries are idempotent and do not duplicate
-links/audits. Deleting a group removes its links while preserving contacts,
-consent/suppression and campaign/call history. Membership grants no consent.
+(Owner, Admin and Campaign Manager; custom roles follow their granted subset,
+and `contact:update` is not delegable to custom roles). Viewer/Billing gain no
+group access. Group writes recheck current permissions in the database
+transaction and audit the committed change. Membership retries are idempotent
+and do not duplicate links/audits. Deleting a group removes its membership
+links while preserving contacts, consent/suppression and campaign/call
+history; deletion is refused with `contact_group_in_use` (409) while a campaign
+still lists the group as an audience, so prepared campaigns never lose an
+audience silently. Membership grants no consent.
 
 The existing schema's composite tenant keys/foreign keys and normalized-name
 uniqueness are reused; no migration or dependency is required. CSV import,
