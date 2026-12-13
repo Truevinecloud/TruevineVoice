@@ -505,11 +505,11 @@ export function reconcileImportSummary(summary: ContactImportSummary): {
 /** A short, safe description of a finished import. */
 export function summariseImport(summary: ContactImportSummary): string {
   return [
-    `${summary.rowsProcessed} rows processed`,
+    `${summary.rowsProcessed} ${summary.rowsProcessed === 1 ? 'row' : 'rows'} processed`,
     `${summary.created} created`,
     `${summary.updated} updated`,
     `${summary.unchanged} unchanged`,
     `${summary.rejected} rejected`,
-    `${summary.warnings} warnings`,
+    `${summary.warnings} ${summary.warnings === 1 ? 'warning' : 'warnings'}`,
   ].join(', ');
 }

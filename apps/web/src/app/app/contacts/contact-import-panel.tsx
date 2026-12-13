@@ -204,6 +204,9 @@ export function ContactImportPanel({
     if (!candidate) return;
     setError('');
     try {
+      if (!candidate.name.toLowerCase().endsWith('.csv')) {
+        throw new Error('Only CSV files can be imported. Save or export the file as .csv and try again.');
+      }
       if (candidate.size > MAX_IMPORT_BATCH_BYTES * 40) {
         throw new Error('This file is too large to import in one session. Split it and try again.');
       }
@@ -331,6 +334,25 @@ export function ContactImportPanel({
 
   const reconciliation = summary ? reconcileImportSummary(summary) : null;
   const progressPercent = batchCount ? Math.round((processedBatches / batchCount) * 100) : 0;
+  const totalRows = validation?.summary.total ?? 0;
+  const importNoun = totalRows === 1 ? 'contact' : 'contacts';
+  const rowNoun = totalRows === 1 ? 'row' : 'rows';
+  const reportOutcome = !summary
+    ? null
+    : summary.rejected === 0 && summary.created + summary.updated + summary.unchanged > 0
+      ? 'success'
+      : summary.created + summary.updated > 0
+        ? 'partial'
+        : 'failure';
+
+  function copyImportReference(): void {
+    if (!summary) return;
+    try {
+      void navigator.clipboard?.writeText(summary.importId);
+    } catch {
+      // Clipboard access is optional; the reference stays visible to copy manually.
+    }
+  }
 
   return (
     <DialogShell
@@ -342,38 +364,47 @@ export function ContactImportPanel({
         if (step !== 'running' && !confirmOpen) onClose();
       }}
       labelledBy="contact-import"
-      className="contact-import-dialog"
+      className={`contact-import-dialog${
+        step === 'upload' || step === 'running' ? ' contact-import-dialog--compact' : ''
+      }`}
     >
-      <ol className="contact-import-stepper" aria-label="Import steps">
-        {WIZARD_STEPS.map((entry, index) => (
-          <li
-            key={entry.id}
-            className={
-              index < currentStep
-                ? 'is-complete'
-                : index === currentStep
-                  ? 'is-current'
-                  : undefined
-            }
-            aria-current={index === currentStep ? 'step' : undefined}
-          >
-            <span className="contact-import-stepper__number" aria-hidden="true">
-              {index < currentStep ? '✓' : index + 1}
-            </span>
-            {entry.label}
-          </li>
-        ))}
-      </ol>
-      <p className="notice notice-info">
-        An import never records voice consent. A “consent” or “opted in” column is stored as a
-        warning only; record consent evidence separately for each contact before it can be
-        called.
-      </p>
-      {error && (
-        <p className="notice notice-error" role="alert">
-          {error}
-        </p>
-      )}
+      <div className="contact-import-shell">
+        <div className="contact-import-fixed-top">
+          <ol className="contact-import-stepper" aria-label="Import steps">
+            {WIZARD_STEPS.map((entry, index) => (
+              <li
+                key={entry.id}
+                className={
+                  index < currentStep
+                    ? 'is-complete'
+                    : index === currentStep
+                      ? 'is-current'
+                      : undefined
+                }
+                aria-current={index === currentStep ? 'step' : undefined}
+              >
+                <span className="contact-import-stepper__number" aria-hidden="true">
+                  {index < currentStep ? '✓' : index + 1}
+                </span>
+                <span className="contact-import-stepper__label">{entry.label}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="contact-import-stepper__progress" role="status">
+            Step {currentStep + 1} of 5: {WIZARD_STEPS[currentStep]?.label}
+          </p>
+          <p className="notice notice-info contact-import-consent-notice">
+            An import never records voice consent. A “consent” or “opted in” column is stored as a
+            warning only; record consent evidence separately for each contact before it can be
+            called.
+          </p>
+          {error && (
+            <p className="notice notice-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="contact-import-body">
 
       {step === 'upload' && (
         <div>
@@ -418,21 +449,13 @@ export function ContactImportPanel({
             files are split automatically in this browser. The first row must name the columns;
             a phone column is required.
           </p>
-          <div className="button-row">
-            <button type="button" className="button-secondary" onClick={downloadTemplate}>
-              <ContactIcon name="download" size={15} /> Download CSV template
-            </button>
-            <button type="button" className="button-secondary" onClick={onClose}>
-              Cancel
-            </button>
-          </div>
         </div>
       )}
 
       {step === 'map' && file && (
         <div>
           <p className="field-hint">
-            {file.name} · {file.rows.length} rows detected. Columns you do not map are ignored.
+            {file.name} · {file.rows.length} {file.rows.length === 1 ? 'row' : 'rows'} detected. Columns you do not map are ignored.
             A column can be mapped to only one field; the phone column is auto-detected where
             possible and can always be changed here.
           </p>
@@ -474,7 +497,7 @@ export function ContactImportPanel({
             </p>
           )}
           <div className="contact-import-table-wrap">
-            <table className="table contact-import-table">
+            <table className="table contact-import-table contact-import-table--sample">
               <caption className="visually-hidden">
                 Sample data from {file.name} (first {Math.min(3, file.rows.length)} rows)
               </caption>
@@ -504,22 +527,10 @@ export function ContactImportPanel({
             </table>
           </div>
           <p className="field-hint">
-            Sample of the first {Math.min(3, file.rows.length)} rows in your file. Check the
+            Sample of the first {Math.min(3, file.rows.length)}{' '}
+            {Math.min(3, file.rows.length) === 1 ? 'row' : 'rows'} in your file. Check the
             mapping against these values before continuing.
           </p>
-          <div className="button-row">
-            <button
-              type="button"
-              className="button-primary"
-              disabled={mapping.phone < 0}
-              onClick={() => setStep('validate')}
-            >
-              Continue to validation
-            </button>
-            <button type="button" className="button-secondary" onClick={reset}>
-              Choose another file
-            </button>
-          </div>
         </div>
       )}
 
@@ -654,24 +665,6 @@ export function ContactImportPanel({
             exist are updated. A duplicate phone number later in the same batch is rejected by
             the server; a rejected row does not stop the rest of the file.
           </p>
-          {mapping.consent >= 0 && (
-            <p className="notice notice-warning">
-              Your file has a consent column. It is imported as a warning only and is not consent
-              evidence.
-            </p>
-          )}
-          <div className="button-row">
-            <button type="button" className="button-primary" onClick={() => setStep('review')}>
-              Continue to review
-            </button>
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => setStep('map')}
-            >
-              Back to mapping
-            </button>
-          </div>
         </div>
       )}
 
@@ -705,39 +698,23 @@ export function ContactImportPanel({
             report. Preview counts are guidance only — the server result is the final report.
           </p>
           {mapping.consent >= 0 && (
-            <p className="notice notice-warning">
+            <p className="notice notice-warning contact-import-consent-notice">
               Your file has a consent column. It is imported as a warning only and is not consent
               evidence.
             </p>
           )}
-          <div className="button-row">
-            <button
-              type="button"
-              className="button-primary"
-              onClick={() => (startedImportId ? void run() : setConfirmOpen(true))}
-            >
-              {startedImportId ? 'Resume import' : `Import ${validation.summary.total} contacts`}
-            </button>
-            <button
-              type="button"
-              className="button-secondary"
-              onClick={() => setStep('validate')}
-            >
-              Back to validation
-            </button>
-          </div>
         </div>
       )}
 
       {confirmOpen && file && validation && (
         <ConfirmDialog
           title="Import contacts?"
-          confirmLabel={`Import ${validation.summary.total} contacts`}
+          confirmLabel={`Import ${validation.summary.total} ${importNoun}`}
           message={
             <>
-              Import {validation.summary.total} rows from {file.name}?{' '}
-              {validation.summary.validRows} rows look ready and{' '}
-              {validation.summary.rowsWithIssues} rows have preview issues that the server may
+              Import {validation.summary.total} {rowNoun} from {file.name}?{' '}
+              {validation.summary.validRows} {validation.summary.validRows === 1 ? 'row looks' : 'rows look'} ready and{' '}
+              {validation.summary.rowsWithIssues} {validation.summary.rowsWithIssues === 1 ? 'row has' : 'rows have'} preview issues that the server may
               reject. Existing contacts with the same phone number will be updated. An import
               never records voice consent.
             </>
@@ -769,17 +746,30 @@ export function ContactImportPanel({
             />
           </div>
           <p className="field-hint">Keep this dialog open until the import finishes.</p>
-          {error && (
-            <button type="button" className="button-primary" onClick={() => void run()}>
-              Resume import
-            </button>
-          )}
         </div>
       )}
 
       {step === 'done' && summary && (
-        <div role="status">
-          <h3>Import complete</h3>
+        <div className="contact-import-result" role="status">
+          <h3 className="contact-import-result__heading">
+            <span
+              className={`contact-import-result__icon contact-import-result__icon--${reportOutcome}`}
+              aria-hidden="true"
+            >
+              {reportOutcome === 'success' ? '✓' : reportOutcome === 'partial' ? '!' : '×'}
+            </span>
+            Import complete
+            <span className="visually-hidden">
+              {' '}
+              (
+              {reportOutcome === 'success'
+                ? 'successful'
+                : reportOutcome === 'partial'
+                  ? 'partial success, some rows were rejected'
+                  : 'failed, no contacts were created or updated'}
+              )
+            </span>
+          </h3>
           <dl className="contact-import-summary contact-import-summary--result">
             <div>
               <dt>File</dt>
@@ -787,7 +777,17 @@ export function ContactImportPanel({
             </div>
             <div>
               <dt>Import reference</dt>
-              <dd className="contact-import-summary__file">{summary.importId}</dd>
+              <dd className="contact-import-summary__file">
+                {summary.importId}{' '}
+                <button
+                  type="button"
+                  className="button-secondary contact-import-copy"
+                  onClick={copyImportReference}
+                  aria-label="Copy import reference"
+                >
+                  Copy
+                </button>
+              </dd>
             </div>
             <div>
               <dt>Status</dt>
@@ -839,7 +839,7 @@ export function ContactImportPanel({
                 Rejected rows were not imported:{' '}
                 {rejectedRows.length > 0
                   ? `${formatRejectedRows(rejectedRows)}.`
-                  : `${summary.rejected} rows.`}
+                  : `${summary.rejected} ${summary.rejected === 1 ? 'row' : 'rows'}.`}
               </p>
               {rejectedRows.length > 0 && (
                 <button type="button" className="button-secondary" onClick={downloadErrorReport}>
@@ -858,16 +858,85 @@ export function ContactImportPanel({
             Contacts are now in the directory. Consent and suppression still determine who can be
             called.
           </p>
-          <div className="button-row">
-            <button type="button" className="button-primary" onClick={onClose}>
-              Return to Contacts
-            </button>
-            <button type="button" className="button-secondary" onClick={reset}>
-              Import another file
-            </button>
-          </div>
         </div>
       )}
+        </div>
+        <div className="contact-import-footer">
+          {step === 'upload' && (
+            <>
+              <button type="button" className="button-secondary" onClick={downloadTemplate}>
+                <ContactIcon name="download" size={15} /> Download CSV template
+              </button>
+              <span className="contact-import-footer__spacer" />
+              <button type="button" className="button-secondary" onClick={onClose}>
+                Cancel
+              </button>
+            </>
+          )}
+          {step === 'map' && (
+            <>
+              <button type="button" className="button-secondary" onClick={reset}>
+                Choose another file
+              </button>
+              <span className="contact-import-footer__spacer" />
+              <button
+                type="button"
+                className="button-primary"
+                disabled={mapping.phone < 0}
+                onClick={() => setStep('validate')}
+              >
+                Continue to validation
+              </button>
+            </>
+          )}
+          {step === 'validate' && (
+            <>
+              <button type="button" className="button-secondary" onClick={() => setStep('map')}>
+                Back to mapping
+              </button>
+              <span className="contact-import-footer__spacer" />
+              <button type="button" className="button-primary" onClick={() => setStep('review')}>
+                Continue to review
+              </button>
+            </>
+          )}
+          {step === 'review' && validation && (
+            <>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => setStep('validate')}
+              >
+                Back to validation
+              </button>
+              <span className="contact-import-footer__spacer" />
+              <button
+                type="button"
+                className="button-primary"
+                onClick={() => (startedImportId ? void run() : setConfirmOpen(true))}
+              >
+                {startedImportId ? 'Resume import' : `Import ${totalRows} ${importNoun}`}
+              </button>
+            </>
+          )}
+          {step === 'running' && error && (
+            <button type="button" className="button-primary" onClick={() => void run()}>
+              Resume import
+            </button>
+          )}
+          {step === 'done' && (
+            <>
+              <button type="button" className="button-secondary" onClick={reset}>
+                Import another file
+              </button>
+              <span className="contact-import-footer__spacer" />
+              <button type="button" className="button-primary" onClick={onClose}>
+                Return to Contacts
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     </DialogShell>
   );
 }
