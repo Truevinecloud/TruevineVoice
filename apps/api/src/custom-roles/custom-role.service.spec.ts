@@ -598,6 +598,61 @@ describe('CustomRoleService', () => {
     });
   });
 
+  describe('duplicate and archival', () => {
+    it('duplicates a custom role with its permissions and audits the copy', async () => {
+      const source = await service.createRole('org-1', 'actor-1', ownerRole, [], {
+        name: 'Source',
+        permissions: ['organization:read', 'contact:read'],
+      });
+
+      const copy = await service.duplicateRole('org-1', source.id, 'actor-1', ownerRole, [], {
+        name: 'Source Copy',
+      });
+
+      expect(copy.name).toBe('Source Copy');
+      expect(copy.permissions).toEqual(['organization:read', 'contact:read']);
+      expect(audit.events.some((event) => event.action === 'custom_role.duplicated')).toBe(true);
+    });
+
+    it('archives an unassigned role and restores it without assignments', async () => {
+      const role = await service.createRole('org-1', 'actor-1', ownerRole, [], {
+        name: 'Archivable',
+        permissions: ['organization:read'],
+      });
+
+      await service.archiveRole('org-1', role.id, 'actor-1', ownerRole, [], {
+        reasonCode: 'routine_administration',
+        justification: 'No longer needed',
+      });
+      expect(customRoles.roles.find((item) => item.id === role.id)?.archivedAt).not.toBeNull();
+      expect(await customRoles.listCustomRoles('org-1')).toHaveLength(0);
+
+      await service.restoreRole('org-1', role.id, 'actor-1', ownerRole, [], {
+        reasonCode: 'correction',
+        justification: 'Role required again',
+      });
+      expect(customRoles.roles.find((item) => item.id === role.id)?.archivedAt).toBeNull();
+      expect(audit.events.some((event) => event.action === 'custom_role.archived')).toBe(true);
+      expect(audit.events.some((event) => event.action === 'custom_role.restored')).toBe(true);
+    });
+
+    it('refuses archival while a role is assigned', async () => {
+      const role = await service.createRole('org-1', 'actor-1', ownerRole, [], {
+        name: 'Assigned',
+        permissions: ['organization:read'],
+      });
+      organizations.addMembership('member-1', viewerRole);
+      await service.assignUser('org-1', role.id, 'actor-1', ownerRole, [], 'member-1');
+
+      await expect(
+        service.archiveRole('org-1', role.id, 'actor-1', ownerRole, [], {
+          reasonCode: 'routine_administration',
+          justification: 'Should fail',
+        }),
+      ).rejects.toMatchObject({ code: 'role_assigned' });
+    });
+  });
+
   describe('deleteRole', () => {
     it('deletes a custom role for OWNER', async () => {
       await service.createRole('org-1', 'actor-1', ownerRole, [], {

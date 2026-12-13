@@ -10,6 +10,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 
@@ -71,6 +72,7 @@ export class CustomRolesController {
   async listRoles(
     @CurrentOrganization() context: OrganizationContext,
     @CurrentPrincipal() principal: Principal,
+    @Query('status') status?: string,
   ): Promise<{
     readonly system: readonly CustomRoleView[];
     readonly custom: readonly CustomRoleView[];
@@ -80,7 +82,14 @@ export class CustomRolesController {
       principal.userId,
       context.role,
       [] as const satisfies readonly OrganizationPermission[],
+      { includeArchived: status === 'all' || status === 'archived' },
     );
+    const filtered =
+      status === 'archived'
+        ? custom.filter((role) => role.archivedAt !== null)
+        : status === 'all'
+          ? custom
+          : custom.filter((role) => role.archivedAt === null);
     const now = new Date(0).toISOString();
     const system = ORGANIZATION_ROLES.map((role) => ({
       id: role,
@@ -91,8 +100,10 @@ export class CustomRolesController {
       assignedUserCount: 0,
       createdAt: now,
       updatedAt: now,
+      archivedAt: null,
+      archivedByUserId: null,
     }));
-    return { system, custom };
+    return { system, custom: filtered };
   }
 
   @Get('organizations/:organizationId/roles/:roleId')
@@ -174,6 +185,69 @@ export class CustomRolesController {
       principal.userId,
       context.role,
       [] as const satisfies readonly OrganizationPermission[],
+    );
+  }
+
+  @Post('organizations/:organizationId/roles/:roleId/duplicate')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('organization:update')
+  async duplicateRole(
+    @CurrentOrganization() context: OrganizationContext,
+    @CurrentPrincipal() principal: Principal,
+    @Param('roleId') roleId: string,
+    @Body() body: { readonly name?: unknown; readonly description?: unknown; readonly reason?: unknown },
+  ): Promise<CustomRoleView> {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    const description = typeof body.description === 'string' ? body.description : null;
+    return this.customRoles.duplicateRole(
+      context.organizationId,
+      roleId,
+      principal.userId,
+      context.role,
+      [] as const satisfies readonly OrganizationPermission[],
+      { name, description },
+      body.reason,
+    );
+  }
+
+  @Post('organizations/:organizationId/roles/:roleId/archive')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('organization:update')
+  async archiveRole(
+    @CurrentOrganization() context: OrganizationContext,
+    @CurrentPrincipal() principal: Principal,
+    @Param('roleId') roleId: string,
+    @Body() body: { readonly reason?: unknown },
+  ): Promise<void> {
+    await this.customRoles.archiveRole(
+      context.organizationId,
+      roleId,
+      principal.userId,
+      context.role,
+      [] as const satisfies readonly OrganizationPermission[],
+      body.reason,
+    );
+  }
+
+  @Post('organizations/:organizationId/roles/:roleId/restore')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('organization:update')
+  async restoreRole(
+    @CurrentOrganization() context: OrganizationContext,
+    @CurrentPrincipal() principal: Principal,
+    @Param('roleId') roleId: string,
+    @Body() body: { readonly reason?: unknown },
+  ): Promise<void> {
+    await this.customRoles.restoreRole(
+      context.organizationId,
+      roleId,
+      principal.userId,
+      context.role,
+      [] as const satisfies readonly OrganizationPermission[],
+      body.reason,
     );
   }
 

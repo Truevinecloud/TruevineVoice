@@ -217,6 +217,12 @@ export default function PlatformAdminPage() {
   const [statusPreview, setStatusPreview] = useState<RoleActionPreview | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
   const [assignmentFilter, setAssignmentFilter] = useState('');
+  const [selectedAdmin, setSelectedAdmin] = useState<Assignment | null>(null);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [sessionRevokeOpen, setSessionRevokeOpen] = useState<Assignment | null>(null);
   const activeOwnerCount = assignments.filter((item) => item.role === 'PLATFORM_OWNER' && item.revokedAt === null).length;
   const visibleAssignments = filterAssignments(assignments, assignmentFilter);
 
@@ -421,6 +427,59 @@ export default function PlatformAdminPage() {
     setRevokePreview(null);
   }
 
+  async function saveAdministratorProfile() {
+    if (!selectedAdmin || !justification.trim()) {
+      setError('A justification is required.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/platform/admin/users/${encodeURIComponent(selectedAdmin.userId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          firstName: editFirstName.trim() || null,
+          lastName: editLastName.trim() || null,
+          phone: editPhone.trim() || null,
+          reason: { reasonCode, justification },
+        }),
+      });
+      setMessage(`Updated administrator information for ${selectedAdmin.email}.`);
+      setEditOpen(false);
+      setJustification('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.detail ?? 'Administrator update failed.' : 'Administrator update failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeAdministratorSessions() {
+    if (!sessionRevokeOpen || !justification.trim()) {
+      setError('A justification is required.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api<{ revoked: number }>(
+        `/platform/admin/users/${encodeURIComponent(sessionRevokeOpen.userId)}/sessions/revoke`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ reason: { reasonCode, justification } }),
+        },
+      );
+      setMessage(`${result.revoked} active administrator session(s) revoked.`);
+      setSessionRevokeOpen(null);
+      setJustification('');
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.detail ?? 'Session revocation failed.' : 'Session revocation failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="operations-shell platform-admin-shell">
       <header className="topbar">
@@ -430,6 +489,9 @@ export default function PlatformAdminPage() {
           <p className="subtitle">Manage platform operator roles securely. Only active users without an existing platform role are eligible.</p>
         </div>
       </header>
+      <p className="footnote">
+        <a href="/auditor/audit">Review platform audit history</a> · Effective permissions are shown below and remain enforced server-side.
+      </p>
 
       {error && <p className="notice form-error" role="alert">{error}</p>}
       {message && <p className="notice form-success" role="status">{message}</p>}
@@ -483,7 +545,7 @@ export default function PlatformAdminPage() {
               {results.length > 0 && (
                 <div className="table-wrap" role="listbox" aria-label="Eligible users">
                   {results.map((user) => (
-                    <button
+                                 <button
                       key={user.id}
                       type="button"
                       className="quiet-button"
@@ -654,8 +716,30 @@ export default function PlatformAdminPage() {
                                   >
                                     Reactivate
                                   </button>
-                                )}
-                              </>
+                                 )}
+                                 <button
+                                   type="button"
+                                   className="quiet-button platform-admin-action"
+                                   disabled={busy}
+                                   onClick={() => {
+                                     setSelectedAdmin(assignment);
+                                     setEditFirstName('');
+                                     setEditLastName('');
+                                     setEditPhone('');
+                                     setEditOpen(true);
+                                   }}
+                                 >
+                                   Edit
+                                 </button>
+                                 <button
+                                   type="button"
+                                   className="quiet-button platform-admin-action"
+                                   disabled={busy}
+                                   onClick={() => setSessionRevokeOpen(assignment)}
+                                 >
+                                   Revoke sessions
+                                 </button>
+                               </>
                             )
                           ) : (
                             <span className="footnote">No action</span>
@@ -685,6 +769,23 @@ export default function PlatformAdminPage() {
               onConfirm={confirmStatus}
               onCancel={cancelStatus}
             />
+          )}
+          {editOpen && selectedAdmin && (
+            <ModalDialog title={`Edit ${selectedAdmin.email}`} onCancel={() => setEditOpen(false)} busy={busy}>
+              <p className="footnote">Only permitted profile fields are editable. This change is audited.</p>
+              <label>First name<input value={editFirstName} onChange={(event) => setEditFirstName(event.target.value)} maxLength={100} /></label>
+              <label>Last name<input value={editLastName} onChange={(event) => setEditLastName(event.target.value)} maxLength={100} /></label>
+              <label>Phone<input value={editPhone} onChange={(event) => setEditPhone(event.target.value)} maxLength={32} /></label>
+              <label>Justification<textarea value={justification} onChange={(event) => setJustification(event.target.value)} maxLength={300} required /></label>
+              <button type="button" disabled={busy || !justification.trim()} onClick={() => void saveAdministratorProfile()}>Save changes</button>
+            </ModalDialog>
+          )}
+          {sessionRevokeOpen && (
+            <ModalDialog title={`Revoke sessions for ${sessionRevokeOpen.email}?`} onCancel={() => setSessionRevokeOpen(null)} busy={busy}>
+              <p>All active sessions for this administrator will be invalidated immediately.</p>
+              <label>Justification<textarea value={justification} onChange={(event) => setJustification(event.target.value)} maxLength={300} required /></label>
+              <button className="danger-button" type="button" disabled={busy || !justification.trim()} onClick={() => void revokeAdministratorSessions()}>Confirm revocation</button>
+            </ModalDialog>
           )}
         </>
       )}

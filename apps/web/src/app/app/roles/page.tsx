@@ -21,7 +21,7 @@ function roleLabel(name: string): string {
 export default async function RolesPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ readonly organization?: string | string[] }>;
+  readonly searchParams: Promise<{ readonly organization?: string | string[]; readonly status?: string }>;
 }): Promise<React.JSX.Element> {
   const session = await currentSession();
   if (!session.ok) redirect('/sign-in');
@@ -39,7 +39,8 @@ export default async function RolesPage({
     );
   }
 
-  const roles = await fetchRoles(membership.organizationId);
+  const status = params.status === 'archived' || params.status === 'all' ? params.status : 'active';
+  const roles = await fetchRoles(membership.organizationId, status);
   const members = await fetchOrganizationMembers(membership.organizationId);
 
   if (roles === null || members === null) {
@@ -71,6 +72,13 @@ export default async function RolesPage({
           )
         }
       />
+      <p className="field-hint">
+        <a href={`/app/roles?organization=${encodeURIComponent(membership.organizationId)}&status=active`}>Active</a>
+        {' · '}
+        <a href={`/app/roles?organization=${encodeURIComponent(membership.organizationId)}&status=archived`}>Archived</a>
+        {' · '}
+        <a href={`/app/roles?organization=${encodeURIComponent(membership.organizationId)}&status=all`}>All</a>
+      </p>
       <SectionCard
         title="Custom Roles"
         description={`${roles.custom.length} custom role${roles.custom.length === 1 ? '' : 's'} defined in this organization.`}

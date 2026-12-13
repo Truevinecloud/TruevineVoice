@@ -32,6 +32,8 @@ export function aCustomRole(overrides: Partial<CustomRoleRecord> = {}): Mutable<
     type: 'CUSTOM',
     createdAt: new Date('2026-01-01T00:00:00Z'),
     updatedAt: new Date('2026-01-01T00:00:00Z'),
+    archivedAt: null,
+    archivedByUserId: null,
     ...overrides,
   };
 }
@@ -60,7 +62,7 @@ export class FakeCustomRoleStore {
   }
 
   async listCustomRoles(organizationId: string): Promise<readonly CustomRoleRecord[]> {
-    return this.roles.filter((r) => r.organizationId === organizationId);
+    return this.roles.filter((r) => r.organizationId === organizationId && r.archivedAt === null);
   }
 
   async createCustomRole(input: NewCustomRole): Promise<CustomRoleRecord> {
@@ -118,6 +120,28 @@ export class FakeCustomRoleStore {
       (a) => !(a.organizationId === organizationId && a.roleId === roleId),
     );
     return true;
+  }
+
+  async archiveCustomRole(organizationId: string, roleId: string, archivedByUserId: string) {
+    const role = this.roles.find((r) => r.organizationId === organizationId && r.id === roleId);
+    if (!role) return 'not_found' as const;
+    if (role.type === 'SYSTEM') return 'system_role' as const;
+    if (role.archivedAt) return 'already_archived' as const;
+    if (this.assignments.some((a) => a.organizationId === organizationId && a.roleId === roleId))
+      return 'assigned' as const;
+    role.archivedAt = new Date();
+    role.archivedByUserId = archivedByUserId;
+    return 'archived' as const;
+  }
+
+  async restoreCustomRole(organizationId: string, roleId: string) {
+    const role = this.roles.find((r) => r.organizationId === organizationId && r.id === roleId);
+    if (!role) return 'not_found' as const;
+    if (role.type === 'SYSTEM') return 'system_role' as const;
+    if (!role.archivedAt) return 'not_archived' as const;
+    role.archivedAt = null;
+    role.archivedByUserId = null;
+    return 'restored' as const;
   }
 
   async listRolePermissions(

@@ -51,5 +51,7 @@ export function systemRoles(): readonly Role[] {
     assignedUserCount: 0,
     createdAt: REGISTRY_TIMESTAMP,
     updatedAt: REGISTRY_TIMESTAMP,
+    archivedAt: null,
+    archivedByUserId: null,
   }));
 }

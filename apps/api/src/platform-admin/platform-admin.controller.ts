@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Patch,
   Get,
   HttpCode,
   HttpStatus,
@@ -114,5 +115,141 @@ export class PlatformAdminController {
   ) {
     const reason = body?.reason ?? { reasonCode: body?.reasonCode, justification: body?.justification };
     return this.admin.setUserSuspended(principal.userId, userId, false, reason);
+  }
+
+  @Patch('users/:userId')
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  updateAdministrator(
+    @Param('userId') userId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.updateAdministrator(principal.userId, userId, body);
+  }
+
+  @Post('users/:userId/sessions/revoke')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  revokeAdministratorSessions(
+    @Param('userId') userId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.revokeAdministratorSessions(principal.userId, userId, body.reason);
+  }
+
+  @Get('customer-users')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  customerUsers(@Query('query') query: string | undefined, @Query('status') status: string | undefined) {
+    return this.admin.listCustomerUsers(query, status);
+  }
+
+  @Get('customer-organizations')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  customerOrganizations(@Query('query') query: string | undefined) {
+    return this.admin.listCustomerOrganizations(query);
+  }
+
+  @Get('customer-users/:userId')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  customerUser(@Param('userId') userId: string) {
+    return this.admin.customerUser(userId);
+  }
+
+  @Patch('customer-users/:userId')
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  updateCustomerUser(
+    @Param('userId') userId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.updateCustomerUser(principal.userId, userId, body);
+  }
+
+  @Post('customer-users/:userId/suspend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  suspendCustomerUser(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @CurrentPrincipal() principal: Principal) {
+    return this.admin.setCustomerUserSuspended(principal.userId, userId, true, body.reason);
+  }
+
+  @Post('customer-users/:userId/reactivate')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  reactivateCustomerUser(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @CurrentPrincipal() principal: Principal) {
+    return this.admin.setCustomerUserSuspended(principal.userId, userId, false, body.reason);
+  }
+
+  @Post('customer-users/:userId/sessions/revoke')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  revokeCustomerSessions(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @CurrentPrincipal() principal: Principal) {
+    return this.admin.revokeCustomerSessions(principal.userId, userId, body.reason);
+  }
+
+  @Post('customer-users/:userId/password-reset')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  resetCustomerPassword(@Param('userId') userId: string, @CurrentPrincipal() principal: Principal) {
+    return this.admin.resetCustomerPassword(principal.userId, userId);
+  }
+
+  @Post('customer-users/:userId/resend-verification')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  resendCustomerVerification(@Param('userId') userId: string, @CurrentPrincipal() principal: Principal) {
+    return this.admin.resendCustomerVerification(principal.userId, userId);
+  }
+
+  @Post('customer-users/invite')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  inviteCustomerUser(@Body() body: Record<string, unknown>, @CurrentPrincipal() principal: Principal) {
+    return this.admin.inviteCustomerUser(principal.userId, body);
+  }
+
+  @Post('customer-users/:userId/memberships/:organizationId/role')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  changeCustomerMembership(
+    @Param('userId') userId: string,
+    @Param('organizationId') organizationId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.changeCustomerMembership(principal.userId, organizationId, userId, body.role, body.reason);
+  }
+
+  @Post('customer-users/:userId/memberships/:organizationId/remove')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  removeCustomerMembership(
+    @Param('userId') userId: string,
+    @Param('organizationId') organizationId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.removeCustomerMembership(principal.userId, organizationId, userId, body.reason);
+  }
+
+  @Get('role-catalog')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  roleCatalog() {
+    return this.admin.roleCatalog();
   }
 }

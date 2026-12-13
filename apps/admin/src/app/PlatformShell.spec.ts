@@ -33,6 +33,8 @@ describe('platform navigation entitlements', () => {
       'Settings',
       'Billing',
       'Platform Admins',
+      'Customer Users',
+      'Roles & Permissions',
     ]);
   });
 });

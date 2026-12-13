@@ -156,8 +156,11 @@ export async function fetchInvitations(
   return readJson<readonly Invitation[]>(`/organizations/${organizationId}/invitations`);
 }
 
-export async function fetchRoles(organizationId: string): Promise<RolesResponse | null> {
-  return readJson<RolesResponse>(`/organizations/${organizationId}/roles`);
+export async function fetchRoles(
+  organizationId: string,
+  status: 'active' | 'archived' | 'all' = 'active',
+): Promise<RolesResponse | null> {
+  return readJson<RolesResponse>(`/organizations/${organizationId}/roles?status=${status}`);
 }
 
 export async function fetchOrganizationMembers(

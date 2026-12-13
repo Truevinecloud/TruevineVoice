@@ -28,8 +28,13 @@ export class PrismaCustomRoleStore {
     return role ?? undefined;
   }
 
-  async listCustomRoles(organizationId: string): Promise<readonly CustomRoleRecord[]> {
-    return this.prisma.customRole.findMany({ where: { organizationId } });
+  async listCustomRoles(
+    organizationId: string,
+    options?: { readonly includeArchived?: boolean },
+  ): Promise<readonly CustomRoleRecord[]> {
+    return this.prisma.customRole.findMany({
+      where: { organizationId, ...(options?.includeArchived ? {} : { archivedAt: null }) },
+    });
   }
 
   async createCustomRole(input: NewCustomRole): Promise<CustomRoleRecord> {
@@ -94,6 +99,46 @@ export class PrismaCustomRoleStore {
       where: { organizationId, id: roleId },
     });
     return result.count === 1;
+  }
+
+  async archiveCustomRole(
+    organizationId: string,
+    roleId: string,
+    archivedByUserId: string,
+  ): Promise<'archived' | 'not_found' | 'system_role' | 'assigned' | 'already_archived'> {
+    return this.prisma.$transaction(async (tx) => {
+      const role = await tx.customRole.findUnique({
+        where: { organizationId_id: { organizationId, id: roleId } },
+        include: { assignments: { select: { userId: true } } },
+      });
+      if (!role) return 'not_found';
+      if (role.type === 'SYSTEM') return 'system_role';
+      if (role.archivedAt) return 'already_archived';
+      if (role.assignments.length > 0) return 'assigned';
+      await tx.customRole.update({
+        where: { organizationId_id: { organizationId, id: roleId } },
+        data: { archivedAt: new Date(), archivedByUserId: archivedByUserId },
+      });
+      return 'archived';
+    });
+  }
+
+  async restoreCustomRole(
+    organizationId: string,
+    roleId: string,
+  ): Promise<'restored' | 'not_found' | 'system_role' | 'not_archived'> {
+    const role = await this.prisma.customRole.findUnique({
+      where: { organizationId_id: { organizationId, id: roleId } },
+      select: { type: true, archivedAt: true },
+    });
+    if (!role) return 'not_found';
+    if (role.type === 'SYSTEM') return 'system_role';
+    if (!role.archivedAt) return 'not_archived';
+    await this.prisma.customRole.update({
+      where: { organizationId_id: { organizationId, id: roleId } },
+      data: { archivedAt: null, archivedByUserId: null },
+    });
+    return 'restored';
   }
 
   async listRolePermissions(organizationId: string, roleId: string): Promise<readonly OrganizationPermission[]> {

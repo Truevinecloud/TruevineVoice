@@ -13,6 +13,8 @@ export interface CustomRoleRecord {
   readonly type: RoleType;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+  readonly archivedAt: Date | null;
+  readonly archivedByUserId: string | null;
 }
 
 export interface RolePermissionRecord {
@@ -65,7 +67,10 @@ export interface CustomRoleStore {
   /**
    * Lists all custom roles in an organization, including system roles if any.
    */
-  listCustomRoles(organizationId: string): Promise<readonly CustomRoleRecord[]>;
+  listCustomRoles(
+    organizationId: string,
+    options?: { readonly includeArchived?: boolean },
+  ): Promise<readonly CustomRoleRecord[]>;
 
   /**
    * Creates a new custom role with its permissions.
@@ -92,6 +97,19 @@ export interface CustomRoleStore {
    * Returns false if the role was not found.
    */
   deleteCustomRole(organizationId: string, roleId: string): Promise<boolean>;
+
+  /** Archives an unassigned custom role without deleting its history. */
+  archiveCustomRole(
+    organizationId: string,
+    roleId: string,
+    archivedByUserId: string,
+  ): Promise<'archived' | 'not_found' | 'system_role' | 'assigned' | 'already_archived'>;
+
+  /** Restores an archived custom role without recreating prior assignments. */
+  restoreCustomRole(
+    organizationId: string,
+    roleId: string,
+  ): Promise<'restored' | 'not_found' | 'system_role' | 'not_archived'>;
 
   /**
    * Lists permissions granted to a custom role.
