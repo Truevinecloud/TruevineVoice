@@ -88,6 +88,15 @@ enum PlatformRole {
   AUDITOR
 }
 
+/// Lifecycle of a platform-administrator invitation. Platform invitations are
+/// identity-scoped, not tenant-scoped, and never grant authority before
+/// acceptance.
+enum PlatformAdminInvitationDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
 /// Whether an account may authenticate and act.
 enum UserStatus {
   ACTIVE
@@ -177,6 +186,8 @@ model User {
   termsAcceptances              TermsAcceptance[]
   platformRole                  PlatformRoleAssignment?        @relation("PlatformRoleHolder")
   platformRoleGranted           PlatformRoleAssignment[]       @relation("PlatformRoleGrantedBy")
+  platformInvitationsSent       PlatformAdminInvitation[]      @relation("PlatformInvitationInviter")
+  platformInvitationsAccepted   PlatformAdminInvitation[]      @relation("PlatformInvitationAccepter")
   invitationsSent               Invitation[]                   @relation("InvitationInviter")
   invitationsAccepted           Invitation[]                   @relation("InvitationAcceptedBy")
   auditEvents                   SecurityAuditEvent[]
@@ -319,6 +330,33 @@ model PlatformOwnerBootstrap {
   auditEvent   IdentityAuditEvent @relation(fields: [auditEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("platform_owner_bootstrap")
+}
+
+/// NOT TENANT-OWNED. A secure invitation to receive one fixed platform role.
+/// Only the token digest is stored; the emailed token is single-use and valid
+/// for seven days.
+model PlatformAdminInvitation {
+  id                 String                                @id @default(uuid()) @db.Uuid
+  email              String                                @db.Citext
+  role               PlatformRole
+  tokenHash          String                                @unique @map("token_hash") @db.VarChar(64)
+  invitedByUserId    String                                @map("invited_by_user_id") @db.Uuid
+  createdAt          DateTime                              @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt          DateTime                              @map("expires_at") @db.Timestamptz(3)
+  acceptedAt         DateTime?                             @map("accepted_at") @db.Timestamptz(3)
+  acceptedByUserId   String?                               @map("accepted_by_user_id") @db.Uuid
+  revokedAt          DateTime?                             @map("revoked_at") @db.Timestamptz(3)
+  supersededAt      DateTime?                             @map("superseded_at") @db.Timestamptz(3)
+  deliveryStatus     PlatformAdminInvitationDeliveryStatus @default(PENDING) @map("delivery_status")
+  deliveryFailureCode String?                             @map("delivery_failure_code") @db.VarChar(64)
+  lastSentAt         DateTime?                             @map("last_sent_at") @db.Timestamptz(3)
+
+  invitedBy          User  @relation("PlatformInvitationInviter", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  acceptedBy         User? @relation("PlatformInvitationAccepter", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([email, acceptedAt, revokedAt, supersededAt])
+  @@index([createdAt])
+  @@map("platform_admin_invitations")
 }
 
 /// TENANT-OWNED. ADR 0006 rule: the primary key leads with `organization_id`, so

@@ -32,6 +32,8 @@ const ALLOWED = [
   /^platform\/admin\/customer-users\/[0-9a-f-]+\/sessions\/revoke$/i,
   /^platform\/admin\/customer-users\/[0-9a-f-]+\/memberships\/[0-9a-f-]+\/(role|remove)$/i,
   /^platform\/admin\/role-catalog$/,
+  /^platform\/admin\/invitations$/,
+  /^platform\/admin\/invitations\/[0-9a-f-]+\/(revoke|resend)$/i,
   /^platform\/billing\/(me|overview|organizations|payments|reconciliation|audit)$/,
   /^platform\/billing\/organizations\/[0-9a-f-]+$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/transactions$/i,

@@ -220,6 +220,41 @@ export class PlatformAdminController {
     return this.admin.inviteCustomerUser(principal.userId, body);
   }
 
+  @Get('invitations')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  listPlatformInvitations() {
+    return this.admin.listPlatformInvitations();
+  }
+
+  @Post('invitations')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  invitePlatformAdministrator(@Body() body: Record<string, unknown>, @CurrentPrincipal() principal: Principal) {
+    return this.admin.invitePlatformAdministrator(principal.userId, body);
+  }
+
+  @Post('invitations/:invitationId/resend')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  resendPlatformInvitation(@Param('invitationId') invitationId: string, @CurrentPrincipal() principal: Principal) {
+    return this.admin.resendPlatformInvitation(principal.userId, invitationId);
+  }
+
+  @Post('invitations/:invitationId/revoke')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)
+  @RequirePlatformPermission('platform:admin:manage')
+  revokePlatformInvitation(
+    @Param('invitationId') invitationId: string,
+    @Body() body: Record<string, unknown>,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.admin.revokePlatformInvitation(principal.userId, invitationId, body.reason);
+  }
+
   @Post('customer-users/:userId/memberships/:organizationId/role')
   @HttpCode(HttpStatus.OK)
   @UseGuards(SessionGuard, SensitiveActionRateLimitGuard, PlatformGuard, CsrfGuard)

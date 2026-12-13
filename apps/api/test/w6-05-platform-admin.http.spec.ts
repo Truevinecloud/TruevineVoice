@@ -195,6 +195,22 @@ class FakePlatformAdminStore implements PlatformAdminStore {
   async countActiveOwners() {
     return [...this.assignments.values()].filter((role) => role === 'PLATFORM_OWNER').length;
   }
+  async listInvitations() {
+    return [];
+  }
+  async createInvitation(): Promise<never> {
+    throw new Error('not used in this HTTP boundary suite');
+  }
+  async findInvitationByTokenHash() {
+    return undefined;
+  }
+  async markInvitationDelivery() {}
+  async revokeInvitation() {
+    return false;
+  }
+  async acceptInvitation() {
+    return { ok: false as const, reason: 'invalid' as const };
+  }
 }
 
 describe('W6-05 platform admin security HTTP boundary', () => {

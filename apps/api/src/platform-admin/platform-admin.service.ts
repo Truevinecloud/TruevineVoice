@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   assertKnownAuditAction,
@@ -10,6 +11,8 @@ import {
   ORGANIZATION_ROLES,
   ORGANIZATION_PERMISSIONS,
   PLATFORM_PERMISSIONS,
+  generateToken,
+  hashToken,
 } from '@truevine/auth';
 
 import { AUDIT_STORE } from '../auth/tokens.js';
@@ -20,7 +23,16 @@ import type { PlatformCustomerUserStore } from './platform-user.store.js';
 import { PLATFORM_CUSTOMER_USER_STORE } from './tokens.js';
 import { EMAIL_SENDER, WEB_PUBLIC_URL } from '../auth/tokens.js';
 import type { EmailSender } from '@truevine/messaging';
-import { emailVerificationMessage, invitationMessage, passwordResetMessage } from '@truevine/messaging';
+import {
+  emailVerificationMessage,
+  invitationMessage,
+  passwordResetMessage,
+  platformAdminInvitationMessage,
+  type EmailTransportError,
+} from '@truevine/messaging';
+import { hashPassword } from '@truevine/auth/passwords';
+
+const PLATFORM_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -178,6 +190,124 @@ export class PlatformAdminService {
       }));
     } catch { /* invitation remains durable and resendable */ }
     return { invitationStatus: 'sent' as const, expiresAt: result.expiresAt.toISOString() };
+  }
+
+  async listPlatformInvitations() {
+    const rows = await this.store.listInvitations();
+    const now = Date.now();
+    return rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      createdAt: row.createdAt.toISOString(),
+      expiresAt: row.expiresAt.toISOString(),
+      status:
+        row.acceptedAt ? 'ACCEPTED' :
+        row.revokedAt ? 'REVOKED' :
+        row.supersededAt ? 'SUPERSEDED' :
+        row.expiresAt.getTime() <= now ? 'EXPIRED' :
+        row.deliveryStatus === 'FAILED' ? 'DELIVERY_FAILED' :
+        row.deliveryStatus,
+      deliveryStatus: row.deliveryStatus,
+      deliveryFailureCode: row.deliveryFailureCode,
+      lastSentAt: row.lastSentAt?.toISOString() ?? null,
+    }));
+  }
+
+  async invitePlatformAdministrator(actorUserId: string, body: Record<string, unknown>) {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+      invalid('invalid_email', 'A valid email is required.');
+    const role = body.role;
+    if (typeof role !== 'string' || !PLATFORM_ROLES.includes(role as PlatformRole))
+      invalid('invalid_role', 'Choose an approved platform administrator role.');
+    const rawToken = generateToken();
+    let invitation: Awaited<ReturnType<PlatformAdminStore['createInvitation']>>;
+    try {
+      invitation = await this.store.createInvitation({
+        actorUserId,
+        email,
+        role: role as PlatformRole,
+        tokenHash: hashToken(rawToken),
+        expiresAt: new Date(Date.now() + PLATFORM_INVITATION_TTL_MS),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'administrator_already_exists') {
+        throw new ConflictException({
+          error: { code: 'administrator_already_exists', message: 'An active platform administrator already uses this email.' },
+        });
+      }
+      throw error;
+    }
+    await this.sendPlatformInvitation(invitation.id, invitation.email, invitation.role, rawToken);
+    return { id: invitation.id, status: 'PENDING', expiresAt: invitation.expiresAt.toISOString() };
+  }
+
+  async resendPlatformInvitation(actorUserId: string, invitationId: string) {
+    const current = (await this.store.listInvitations()).find((row) => row.id === this.uuid(invitationId, 'invitation'));
+    if (!current || current.acceptedAt || current.revokedAt || current.supersededAt)
+      throw new NotFoundException();
+    const rawToken = generateToken();
+    let replacement: Awaited<ReturnType<PlatformAdminStore['createInvitation']>>;
+    try {
+      replacement = await this.store.createInvitation({
+        actorUserId,
+        email: current.email,
+        role: current.role,
+        tokenHash: hashToken(rawToken),
+        expiresAt: new Date(Date.now() + PLATFORM_INVITATION_TTL_MS),
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === 'administrator_already_exists') {
+        throw new ConflictException({
+          error: { code: 'administrator_already_exists', message: 'An active platform administrator already uses this email.' },
+        });
+      }
+      throw error;
+    }
+    await this.sendPlatformInvitation(replacement.id, replacement.email, replacement.role, rawToken);
+    return { id: replacement.id, status: 'PENDING', expiresAt: replacement.expiresAt.toISOString() };
+  }
+
+  async revokePlatformInvitation(actorUserId: string, invitationId: string, rawReason: unknown) {
+    const reason = this.requireReason(rawReason);
+    const revoked = await this.store.revokeInvitation(this.uuid(invitationId, 'invitation'), actorUserId);
+    if (!revoked) throw new NotFoundException();
+    return { revoked: true, reasonCode: reason.reasonCode };
+  }
+
+  async acceptPlatformInvitation(token: string, password: string, existingUserId?: string) {
+    if (typeof token !== 'string' || token.length < 20) invalid('invalid_invitation', 'This invitation is invalid or expired.');
+    if (!existingUserId && typeof password !== 'string') invalid('invalid_password', 'A password is required.');
+    const newUser = existingUserId
+      ? undefined
+      : { id: randomUUID(), passwordHash: await hashPassword(password) };
+    const result = await this.store.acceptInvitation({
+      tokenHash: hashToken(token),
+      now: new Date(),
+      existingUserId,
+      newUser,
+    });
+    if (!result.ok) {
+      if (result.reason === 'account_exists') invalid('account_exists', 'Sign in with the invited email before accepting this invitation.');
+      invalid('invalid_invitation', 'This invitation is invalid or expired.');
+    }
+    return { ok: true as const, userId: result.userId };
+  }
+
+  private async sendPlatformInvitation(id: string, email: string, role: PlatformRole, rawToken: string) {
+    try {
+      const receipt = await this.emailSenderRequired.send(platformAdminInvitationMessage({
+        to: email,
+        role: role.replace(/_/g, ' ').toLowerCase(),
+        expiresInDays: 7,
+        acceptUrl: `${this.webPublicUrlRequired.replace(/\/$/, '')}/accept-platform-invite?token=${encodeURIComponent(rawToken)}`,
+      }));
+      await this.store.markInvitationDelivery({ invitationId: id, delivered: receipt.delivered });
+    } catch (error) {
+      const failureCode = (error as Partial<EmailTransportError>).code ?? 'PROVIDER_ERROR';
+      await this.store.markInvitationDelivery({ invitationId: id, delivered: false, failureCode });
+    }
   }
 
   async resetCustomerPassword(actorUserId: string, userId: string) {

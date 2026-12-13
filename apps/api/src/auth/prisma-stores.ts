@@ -60,6 +60,7 @@ type TransactionClient = Pick<
   | 'membership'
   | 'invitation'
   | 'platformRoleAssignment'
+  | 'platformAdminInvitation'
   | 'securityAuditEvent'
   | 'identityAuditEvent'
   | 'customRole'
@@ -95,6 +96,7 @@ export class PrismaSecurityTransaction implements SecurityTransaction {
         membership: tx.membership,
         invitation: tx.invitation,
         platformRoleAssignment: tx.platformRoleAssignment,
+        platformAdminInvitation: tx.platformAdminInvitation,
         securityAuditEvent: tx.securityAuditEvent,
         identityAuditEvent: tx.identityAuditEvent,
         customRole: tx.customRole,

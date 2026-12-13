@@ -24,6 +24,18 @@ type UserOption = {
   platformRole: string | null;
 };
 
+type PlatformInvitation = {
+  id: string;
+  email: string;
+  role: string;
+  createdAt: string;
+  expiresAt: string;
+  status: string;
+  deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  deliveryFailureCode: string | null;
+  lastSentAt: string | null;
+};
+
 const PLATFORM_ROLES = [
   { value: 'PLATFORM_OWNER', label: 'Platform Owner', description: 'Full platform administration and role management.' },
   { value: 'OPERATIONS_ADMIN', label: 'Operations Admin', description: 'Tenant and campaign operations.' },
@@ -223,6 +235,13 @@ export default function PlatformAdminPage() {
   const [editPhone, setEditPhone] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [sessionRevokeOpen, setSessionRevokeOpen] = useState<Assignment | null>(null);
+  const [rolePermissionCatalog, setRolePermissionCatalog] = useState<Record<string, string[]>>({});
+  const [invitations, setInvitations] = useState<PlatformInvitation[]>([]);
+  const [invitationFilter, setInvitationFilter] = useState('');
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('');
+  const [invitationRevokeOpen, setInvitationRevokeOpen] = useState<PlatformInvitation | null>(null);
   const activeOwnerCount = assignments.filter((item) => item.role === 'PLATFORM_OWNER' && item.revokedAt === null).length;
   const visibleAssignments = filterAssignments(assignments, assignmentFilter);
 
@@ -234,6 +253,9 @@ export default function PlatformAdminPage() {
       setPermissions(me.permissions ?? []);
       const rows = await api<Assignment[]>('/platform/admin/roles');
       setAssignments(rows);
+      setInvitations(await api<PlatformInvitation[]>('/platform/admin/invitations'));
+      const catalog = await api<{ platform: Array<{ id: string; permissions: string[] }> }>('/platform/admin/role-catalog');
+      setRolePermissionCatalog(Object.fromEntries(catalog.platform.map((item) => [item.id, item.permissions])));
       setAccess(null);
     } catch (caught) {
       const status = caught instanceof ApiError ? caught.status : 500;
@@ -427,6 +449,68 @@ export default function PlatformAdminPage() {
     setRevokePreview(null);
   }
 
+  const visibleInvitations = invitations.filter((invitation) => {
+    const needle = invitationFilter.trim().toLowerCase();
+    return !needle || `${invitation.email} ${invitation.role} ${invitation.status}`.toLowerCase().includes(needle);
+  });
+
+  async function createPlatformInvitation(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!inviteEmail.trim() || !inviteRole) return;
+    setBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      await api('/platform/admin/invitations', {
+        method: 'POST',
+        body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+      });
+      setMessage(`Administrator invitation sent to ${inviteEmail.trim()}.`);
+      setInviteEmail('');
+      setInviteRole('');
+      setInviteOpen(false);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.detail ?? 'Administrator invitation failed.' : 'Administrator invitation failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resendPlatformInvitation(invitation: PlatformInvitation) {
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/platform/admin/invitations/${encodeURIComponent(invitation.id)}/resend`, { method: 'POST' });
+      setMessage(`A replacement invitation was sent to ${invitation.email}.`);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.detail ?? 'Invitation resend failed.' : 'Invitation resend failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokePlatformInvitation() {
+    if (!invitationRevokeOpen || !justification.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/platform/admin/invitations/${encodeURIComponent(invitationRevokeOpen.id)}/revoke`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: { reasonCode, justification } }),
+      });
+      setMessage(`Invitation for ${invitationRevokeOpen.email} was revoked.`);
+      setInvitationRevokeOpen(null);
+      setJustification('');
+      await load();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.detail ?? 'Invitation revocation failed.' : 'Invitation revocation failed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveAdministratorProfile() {
     if (!selectedAdmin || !justification.trim()) {
       setError('A justification is required.');
@@ -527,6 +611,61 @@ export default function PlatformAdminPage() {
               ))}
             </section>
           )}
+
+          <section className="card">
+            <div className="section-heading">
+              <div>
+                <h2>Invite administrator</h2>
+                <p className="footnote">Invitations are separate from customer organization invitations, expire in seven days and grant no access until accepted.</p>
+              </div>
+              <button type="button" disabled={busy} onClick={() => setInviteOpen(true)}>Create invitation</button>
+            </div>
+            {inviteOpen && (
+              <ModalDialog title="Create platform administrator invitation" onCancel={() => setInviteOpen(false)} busy={busy}>
+                <form onSubmit={(event) => void createPlatformInvitation(event)} className="credential-form">
+                  <label>Email address<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required autoComplete="email" /></label>
+                  <label>Approved administrator role
+                    <select value={inviteRole} onChange={(event) => setInviteRole(event.target.value)} required>
+                      <option value="" disabled>Select a role</option>
+                      {PLATFORM_ROLES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                    </select>
+                  </label>
+                  {inviteRole && (
+                    <>
+                      <p className="footnote">{PLATFORM_ROLES.find((item) => item.value === inviteRole)?.description}</p>
+                      <details>
+                        <summary>Preview effective permissions ({rolePermissionCatalog[inviteRole]?.length ?? 0})</summary>
+                        <ul>{(rolePermissionCatalog[inviteRole] ?? []).map((permission) => <li key={permission}><code>{permission}</code></li>)}</ul>
+                      </details>
+                    </>
+                  )}
+                  {inviteRole === 'PLATFORM_OWNER' && <p className="notice form-error" role="alert">Platform Owner is the highest privilege. Invite only a trusted owner.</p>}
+                  <button type="submit" disabled={busy || !inviteRole}>{busy ? 'Sending…' : 'Send invitation'}</button>
+                </form>
+              </ModalDialog>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="section-heading"><h2>Administrator invitations</h2><span>{visibleInvitations.length} shown</span></div>
+            <label>Filter invitations<input aria-label="Filter administrator invitations" value={invitationFilter} onChange={(event) => setInvitationFilter(event.target.value)} placeholder="Email, role or status" /></label>
+            {loading ? <p>Loading invitations…</p> : visibleInvitations.length === 0 ? <p>No administrator invitations.</p> : (
+              <div className="table-wrap">
+                <table className="platform-admin-table">
+                  <thead><tr><th>Invitee</th><th>Role</th><th>Status</th><th>Expiry</th><th>Actions</th></tr></thead>
+                  <tbody>{visibleInvitations.map((invitation) => (
+                    <tr key={invitation.id}>
+                      <td data-label="Invitee" className="email-cell">{invitation.email}</td>
+                      <td data-label="Role">{PLATFORM_ROLES.find((item) => item.value === invitation.role)?.label ?? invitation.role}</td>
+                      <td data-label="Status"><span className={`status ${['ACCEPTED', 'SENT'].includes(invitation.status) ? 'status-active' : 'status-suspended'}`}>{invitation.status.replace(/_/g, ' ')}</span>{invitation.deliveryFailureCode && <small>Delivery: {invitation.deliveryFailureCode}</small>}</td>
+                      <td data-label="Expiry"><small>{formatDate(invitation.expiresAt)}</small></td>
+                      <td data-label="Actions">{['PENDING', 'SENT', 'DELIVERY_FAILED'].includes(invitation.status) && <><button type="button" className="quiet-button platform-admin-action" disabled={busy} onClick={() => void resendPlatformInvitation(invitation)}>Resend</button>{' '}<button type="button" className="danger-button platform-admin-action" disabled={busy} onClick={() => setInvitationRevokeOpen(invitation)}>Revoke</button></>}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
 
           <section className="card">
             <h2>Grant platform role</h2>
@@ -785,6 +924,13 @@ export default function PlatformAdminPage() {
               <p>All active sessions for this administrator will be invalidated immediately.</p>
               <label>Justification<textarea value={justification} onChange={(event) => setJustification(event.target.value)} maxLength={300} required /></label>
               <button className="danger-button" type="button" disabled={busy || !justification.trim()} onClick={() => void revokeAdministratorSessions()}>Confirm revocation</button>
+            </ModalDialog>
+          )}
+          {invitationRevokeOpen && (
+            <ModalDialog title={`Revoke invitation for ${invitationRevokeOpen.email}?`} onCancel={() => setInvitationRevokeOpen(null)} busy={busy}>
+              <p>This single-use administrator invitation will stop working immediately. The audit trail is retained.</p>
+              <label>Justification<textarea value={justification} onChange={(event) => setJustification(event.target.value)} maxLength={300} required /></label>
+              <button className="danger-button" type="button" disabled={busy || !justification.trim()} onClick={() => void revokePlatformInvitation()}>Confirm revocation</button>
             </ModalDialog>
           )}
         </>
