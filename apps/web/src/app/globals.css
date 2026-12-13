@@ -213,6 +213,10 @@ a:focus-visible {
 }
 
 .button-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
   width: auto;
   min-height: 2.75rem;
   padding: 0.7rem 1rem;
@@ -241,6 +245,7 @@ a:focus-visible {
   min-height: 2.65rem;
   align-items: center;
   justify-content: center;
+  gap: 0.45rem;
   padding: 0.55rem 0.9rem;
   border: 1px solid #d6dee7;
   border-radius: 0.65rem;
@@ -1129,7 +1134,22 @@ button:disabled {
   flex: 1 1 16rem;
   margin: 0;
 }
+.app-shell .contacts-toolbar .field {
+  margin-bottom: 0;
+}
+.app-shell .contacts-toolbar .field :is(input, select),
+.app-shell .contacts-toolbar > button {
+  min-height: 2.75rem;
+}
+@media (max-width: 640px) {
+  .contacts-toolbar {
+    gap: 0.65rem;
+    margin-bottom: 0.75rem;
+  }
+}
 .contacts-list {
+  min-width: 0;
+  overflow-x: auto;
   margin-bottom: 1rem;
 }
 .contacts-filters {
@@ -2296,21 +2316,33 @@ button:disabled {
 .contact-metrics.contact-metrics--three {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
+.contact-metrics__label--short {
+  display: none;
+}
 @media (max-width: 480px) {
   .contact-metrics.contact-metrics--three {
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
   .contact-metrics.contact-metrics--three > div {
-    padding: 0.55rem 0.65rem;
+    padding: 0.55rem 0.5rem;
   }
   .contact-metrics.contact-metrics--three dt {
-    font-size: 0.62rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.03em;
+    min-height: 2.5em;
+  }
+  .contact-metrics__label--full {
+    display: none;
+  }
+  .contact-metrics__label--short {
+    display: inline;
   }
   .contact-metrics.contact-metrics--three dd {
     font-size: 1.05rem;
   }
 }
 .contact-metrics > div {
+  min-width: 0;
   background: #fff;
   border: 1px solid #edf0f4;
   border-radius: 0.75rem;
@@ -2321,7 +2353,16 @@ button:disabled {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.06em;
+  line-height: 1.25;
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
   text-transform: uppercase;
+}
+@media (max-width: 1150px) {
+  .contact-metrics.contact-metrics--three dt {
+    min-height: 2.5em;
+  }
 }
 .contact-metrics dd {
   margin: 0.15rem 0 0;
@@ -2508,7 +2549,7 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 1rem;
 }
 .contact-dialog {
@@ -2654,6 +2695,10 @@ button:disabled {
   flex: 1 1 12rem;
   margin-bottom: 0;
 }
+.app-shell .group-member-search .field :is(input, select),
+.app-shell .group-candidate-search .field :is(input, select) {
+  min-height: 2.75rem;
+}
 .group-member-list {
   list-style: none;
   margin: 0 0 0.9rem;
@@ -2756,6 +2801,30 @@ button:disabled {
     right: 0.45rem;
     width: auto;
     padding: 0;
+  }
+}
+@media (min-width: 901px) and (max-width: 1600px) {
+  .contacts-table {
+    table-layout: fixed;
+  }
+  .contacts-table .contact-nowwrap {
+    white-space: normal;
+  }
+  .app-shell .contacts-table th {
+    padding: 0.65rem 0.7rem;
+  }
+  .app-shell .contacts-table td {
+    padding: 0.65rem 0.7rem;
+    min-width: 0;
+  }
+  .contacts-table th:first-child {
+    width: 32%;
+  }
+  .contacts-table th:last-child {
+    width: 4rem;
+  }
+  .contact-cell-name {
+    max-width: 100%;
   }
 }
 .contact-import-dialog {
@@ -4013,6 +4082,7 @@ h1, h2, h3, h4, h5, h6 {
   transition: all 0.15s ease;
   border-radius: 0.5rem;
   font-weight: 500;
+  min-height: 2.75rem;
   padding: 0.6rem 1.2rem;
 }
 
@@ -4023,10 +4093,22 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .button-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0.6rem 1.2rem;
+  border: 1px solid #912018;
+  border-radius: 0.5rem;
   background: #b42318;
-  border-color: #912018;
   box-shadow: 0 1px 2px rgba(145, 32, 24, 0.25);
   color: #ffffff;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
 }
 .button-danger:hover:not(:disabled) {
   background: #912018;
@@ -4238,7 +4320,7 @@ h1, h2, h3, h4, h5, h6 {
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 1rem;
   background: rgba(0, 0, 0, 0.4);
   backdrop-filter: blur(4px);
