@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -591,7 +591,11 @@ describe('Contact groups directory, drawer and dialogs', () => {
 });
 
 describe('FE-004 final QA CSS contracts (BUG-008 to BUG-013)', () => {
-  const css = readFileSync(join(process.cwd(), 'apps/web/src/app/globals.css'), 'utf8');
+  const cssPath = [
+    join(process.cwd(), 'apps/web/src/app/globals.css'),
+    join(process.cwd(), 'src/app/globals.css'),
+  ].find((candidate) => existsSync(candidate))!;
+  const css = readFileSync(cssPath, 'utf8');
 
   function lastBlock(selector: string): string {
     const pattern = new RegExp(
