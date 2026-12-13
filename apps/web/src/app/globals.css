@@ -3239,7 +3239,7 @@ button:disabled {
   }
 
   .app-main {
-    padding: 1.25rem 1rem;
+    padding: 6rem 1rem 2rem;
   }
 }
 
@@ -3281,7 +3281,7 @@ button:disabled {
     max-width: min(62vw, 18rem);
   }
   .app-main {
-    padding: 1.25rem 1rem;
+    padding: 6rem 1rem 2rem;
   }
 }
 
