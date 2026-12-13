@@ -222,6 +222,52 @@ describe('platform session proxy', () => {
     expect(target).toEqual(new URL('/platform/operations/metrics', 'https://api.example.test'));
   });
 
+  it('allows the organization onboarding and invitation administration routes', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const organizationId = '00000000-0000-0000-0000-0000000000aa';
+    const invitationId = '00000000-0000-0000-0000-0000000000bb';
+    const cases = [
+      { method: 'GET', path: ['platform', 'operations', 'invitations'] },
+      { method: 'GET', path: ['platform', 'operations', 'owner-candidates'] },
+      { method: 'POST', path: ['platform', 'operations', 'organizations', 'onboard'] },
+      { method: 'PATCH', path: ['platform', 'operations', 'organizations', organizationId] },
+      {
+        method: 'POST',
+        path: ['platform', 'operations', 'invitations', organizationId, invitationId, 'resend'],
+      },
+      {
+        method: 'POST',
+        path: ['platform', 'operations', 'organizations', organizationId, 'archive'],
+      },
+    ] as const;
+
+    for (const { method, path } of cases) {
+      const request = new NextRequest('https://admin.example.test/admin/api/x', {
+        method,
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-token',
+          'content-type': 'application/json',
+        },
+        ...(method === 'GET' ? {} : { body: JSON.stringify({}) }),
+      });
+      const response = await (method === 'GET' ? GET : method === 'POST' ? POST : PATCH)(request, {
+        params: Promise.resolve({ path: [...path] }),
+      });
+      expect(response.status, path.join('/')).toBe(200);
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(cases.length);
+  });
+
   it('forwards voice-provider configuration and connection routes with credentials and CSRF', async () => {
     vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
     const fetchMock = vi.fn(
