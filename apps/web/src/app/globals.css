@@ -1149,6 +1149,7 @@ button:disabled {
 }
 .contacts-list {
   min-width: 0;
+  overflow-x: auto;
   margin-bottom: 1rem;
 }
 .contacts-filters {
@@ -2358,7 +2359,7 @@ button:disabled {
   hyphens: none;
   text-transform: uppercase;
 }
-@media (max-width: 900px) {
+@media (max-width: 1150px) {
   .contact-metrics.contact-metrics--three dt {
     min-height: 2.5em;
   }
@@ -2802,7 +2803,7 @@ button:disabled {
     padding: 0;
   }
 }
-@media (min-width: 901px) and (max-width: 1280px) {
+@media (min-width: 901px) and (max-width: 1600px) {
   .contacts-table {
     table-layout: fixed;
   }
