@@ -55,10 +55,12 @@ export function ConfirmDialog({
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         if (!busyRef.current) cancelRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
+      event.stopPropagation();
       const items = focusable();
       if (items.length === 0) return;
       const first = items[0]!;
@@ -71,9 +73,9 @@ export function ConfirmDialog({
         first.focus();
       }
     }
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.body.style.overflow = previousOverflow;
       previous?.focus?.();
     };
