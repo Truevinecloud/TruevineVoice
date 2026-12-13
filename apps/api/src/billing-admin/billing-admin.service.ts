@@ -361,7 +361,7 @@ export class BillingAdminService {
     id: string;
     name: string;
     slug: string;
-    status: 'ACTIVE' | 'SUSPENDED';
+    status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
     createdAt: Date;
     memberCount: number;
     campaignCount: number;

@@ -121,7 +121,11 @@ export class OrganizationGuard implements CanActivate {
     // The lookup already fetched the row, so this costs nothing extra.
     const organization = await this.organizationStore.findOrganizationById(organizationId);
 
-    if (!organization || organization.suspendedAt) {
+    if (
+      !organization ||
+      (organization.status !== undefined && organization.status !== 'ACTIVE') ||
+      organization.suspendedAt
+    ) {
       await this.deny(principal.userId, organizationId, permission, 'organization_suspended');
       throw permissionDenied('This organization is suspended.');
     }

@@ -28,8 +28,11 @@ type BillingAdminClient = Pick<
 
 const INSENSITIVE = { mode: 'insensitive' } as const;
 
-function organizationStatus(suspendedAt: Date | null): 'ACTIVE' | 'SUSPENDED' {
-  return suspendedAt ? 'SUSPENDED' : 'ACTIVE';
+function organizationStatus(
+  status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+  suspendedAt: Date | null,
+): 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' {
+  return status ?? (suspendedAt ? 'SUSPENDED' : 'ACTIVE');
 }
 
 @Injectable()
@@ -62,6 +65,7 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
         id: true,
         name: true,
         slug: true,
+        status: true,
         suspendedAt: true,
         createdAt: true,
         billingProfile: { select: { organizationId: true } },
@@ -109,7 +113,7 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
         id: organization.id,
         name: organization.name,
         slug: organization.slug,
-        status: organizationStatus(organization.suspendedAt),
+        status: organizationStatus(organization.status, organization.suspendedAt),
         createdAt: organization.createdAt,
         memberCount: organization._count.memberships,
         campaignCount: organization._count.campaigns,

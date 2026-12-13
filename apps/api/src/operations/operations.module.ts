@@ -10,16 +10,21 @@ import { OperationsController } from './operations.controller.js';
 import { OperationsService } from './operations.service.js';
 import { PilotMetricsReportService } from './pilot-metrics-report.service.js';
 import { PrismaOperationsStore } from './prisma-operations.store.js';
-import { OPERATIONS_STORE } from './tokens.js';
+import { OPERATIONS_STORE, ORGANIZATION_ONBOARDING_STORE } from './tokens.js';
+import { OrganizationOnboardingStore } from './organization-onboarding.store.js';
+import { OrganizationOnboardingService } from './organization-onboarding.service.js';
 
 @Module({
   imports: [AuthModule, HealthModule, InfrastructureModule, ObservabilityModule, VoiceProvidersModule],
   controllers: [OperationsController],
   providers: [
     OperationsService,
+    OrganizationOnboardingService,
     SensitiveActionRateLimitGuard,
     PilotMetricsReportService,
     { provide: OPERATIONS_STORE, useClass: PrismaOperationsStore },
+    OrganizationOnboardingStore,
+    { provide: ORGANIZATION_ONBOARDING_STORE, useExisting: OrganizationOnboardingStore },
   ],
 })
 export class OperationsModule {}

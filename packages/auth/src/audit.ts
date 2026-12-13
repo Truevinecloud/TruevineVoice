@@ -192,6 +192,13 @@ export const AUDIT_ACTIONS = [
   // suspension column change and this record commit in one transaction.
   'platform.organization.suspended',
   'platform.organization.reactivated',
+  'platform.organization.archived',
+  'platform.organization.activation_pending',
+  'platform.organization.onboarded',
+  'platform.organization.invitation_issued',
+  'platform.organization.updated',
+  'organization.invitation.revoked',
+  'organization.invitation.resent',
 
   // Platform billing administration (RBAC-008).
   'platform.billing.overview_viewed',

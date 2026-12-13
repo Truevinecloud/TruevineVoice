@@ -4,9 +4,13 @@ export interface OrganizationOperationRecord {
   readonly id: string;
   readonly name: string;
   readonly slug: string;
-  readonly status: 'ACTIVE' | 'SUSPENDED';
+  readonly status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   readonly createdAt: Date;
   readonly campaignCount: number;
+  readonly ownerEmail?: string | null;
+  readonly businessEmail?: string | null;
+  readonly businessPhone?: string | null;
+  readonly walletBalances?: readonly { readonly currency: string; readonly amountMinor: string }[];
 }
 
 export interface CampaignOperationRecord {
@@ -45,6 +49,39 @@ export interface OrganizationSuspensionInput {
   readonly changedAt: Date;
 }
 
+export type OrganizationLifecycleStatus =
+  'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+
+export interface OrganizationLifecycleInput {
+  readonly organizationId: string;
+  readonly actorUserId: string;
+  readonly nextStatus: OrganizationLifecycleStatus;
+  readonly reasonCode: string;
+  readonly justification: string;
+  readonly changedAt: Date;
+}
+
+export interface OrganizationUpdateInput {
+  readonly organizationId: string;
+  readonly actorUserId: string;
+  readonly name?: string;
+  readonly businessEmail?: string;
+  readonly businessPhone?: string | null;
+  readonly country?: string | null;
+  readonly address?: string | null;
+  readonly reasonCode: string;
+  readonly justification: string;
+}
+
+export type OrganizationLifecycleResult =
+  | {
+      readonly kind: 'changed' | 'already_in_state';
+      readonly organization: OrganizationOperationRecord & {
+        readonly suspendedAt: Date | null;
+      };
+    }
+  | { readonly kind: 'not_found' | 'invalid_transition' };
+
 export type OrganizationSuspensionResult =
   | {
       readonly kind: 'suspended' | 'reactivated' | 'already_suspended' | 'already_active';
@@ -70,4 +107,10 @@ export interface OperationsStore {
   setOrganizationSuspended(
     input: OrganizationSuspensionInput,
   ): Promise<OrganizationSuspensionResult>;
+  setOrganizationLifecycle?(
+    input: OrganizationLifecycleInput,
+  ): Promise<OrganizationLifecycleResult>;
+  updateOrganization?(
+    input: OrganizationUpdateInput,
+  ): Promise<OrganizationOperationRecord | undefined>;
 }

@@ -35,8 +35,11 @@ function newerFirst(
   return a.id < b.id ? 1 : -1;
 }
 
-function organizationStatus(suspendedAt: Date | null): 'ACTIVE' | 'SUSPENDED' {
-  return suspendedAt ? 'SUSPENDED' : 'ACTIVE';
+function organizationStatus(
+  status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+  suspendedAt: Date | null,
+): 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' {
+  return status ?? (suspendedAt ? 'SUSPENDED' : 'ACTIVE');
 }
 
 @Injectable()
@@ -202,6 +205,7 @@ export class PrismaAuditorStore implements AuditorStore {
         name: true,
         slug: true,
         suspendedAt: true,
+        status: true,
         createdAt: true,
         _count: { select: { memberships: true } },
       },
@@ -211,7 +215,7 @@ export class PrismaAuditorStore implements AuditorStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organizationStatus(organization.suspendedAt),
+      status: organizationStatus(organization.status, organization.suspendedAt),
       createdAt: organization.createdAt,
       memberCount: organization._count.memberships,
     }));

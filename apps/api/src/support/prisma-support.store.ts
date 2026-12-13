@@ -35,8 +35,11 @@ type SupportClient = Pick<
 
 const INSENSITIVE = { mode: 'insensitive' } as const;
 
-function organizationStatus(suspendedAt: Date | null): 'ACTIVE' | 'SUSPENDED' {
-  return suspendedAt ? 'SUSPENDED' : 'ACTIVE';
+function organizationStatus(
+  status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+  suspendedAt: Date | null,
+): 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' {
+  return status ?? (suspendedAt ? 'SUSPENDED' : 'ACTIVE');
 }
 
 @Injectable()
@@ -68,8 +71,9 @@ export class PrismaSupportStore implements SupportStore {
       select: {
         id: true,
         name: true,
-        slug: true,
-        suspendedAt: true,
+         slug: true,
+         status: true,
+         suspendedAt: true,
         createdAt: true,
         _count: { select: { memberships: true, campaigns: true } },
       },
@@ -79,7 +83,7 @@ export class PrismaSupportStore implements SupportStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organizationStatus(organization.suspendedAt),
+       status: organizationStatus(organization.status, organization.suspendedAt),
       createdAt: organization.createdAt,
       memberCount: organization._count.memberships,
       campaignCount: organization._count.campaigns,
@@ -95,6 +99,7 @@ export class PrismaSupportStore implements SupportStore {
         id: true,
         name: true,
         slug: true,
+        status: true,
         suspendedAt: true,
         createdAt: true,
         updatedAt: true,
@@ -107,7 +112,7 @@ export class PrismaSupportStore implements SupportStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organizationStatus(organization.suspendedAt),
+      status: organizationStatus(organization.status, organization.suspendedAt),
       createdAt: organization.createdAt,
       updatedAt: organization.updatedAt,
       suspendedAt: organization.suspendedAt,
@@ -524,6 +529,7 @@ export class PrismaSupportStore implements SupportStore {
             id: true,
             name: true,
             slug: true,
+            status: true,
             suspendedAt: true,
             _count: { select: { memberships: true, campaigns: true } },
           },
@@ -558,9 +564,9 @@ export class PrismaSupportStore implements SupportStore {
 
     return sessions
       .filter((s: { organization: { id: string } | null }) => s.organization)
-      .map((session: { organization: { id: string; name: string; slug: string; suspendedAt: Date | null; _count: { memberships: number; campaigns: number } }; createdAt: Date }) => {
+       .map((session: { organization: { id: string; name: string; slug: string; status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED'; suspendedAt: Date | null; _count: { memberships: number; campaigns: number } }; createdAt: Date }) => {
         const org = session.organization!;
-        const status: 'ACTIVE' | 'SUSPENDED' = org.suspendedAt ? 'SUSPENDED' : 'ACTIVE';
+        const status = organizationStatus(org.status, org.suspendedAt);
         return {
           organizationId: org.id,
           organizationName: org.name,
