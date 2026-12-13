@@ -26,7 +26,7 @@ unit tests exist.
 | Requirement | Status | Evidence |
 |---|---|---|
 | Directory/search | Existing functionality reused | `/platform/admin/roles`, `/platform/admin/users`; `platform-admin-ui.tsx` |
-| Invite/assign approved platform roles | Partially implemented | Existing-user role grant is implemented; no separate platform invitation contract exists |
+| Invite/assign approved platform roles | Implemented and tested | Dedicated identity-scoped `PlatformAdminInvitation`, seven-day single-use token, role preview, acceptance, resend/revoke and delivery state |
 | Edit permitted information | Implemented and tested | `/platform/admin/users/:id` profile update, Platform Owner target check and audit |
 | Suspend/reactivate | Implemented and tested | Existing transactional store and last-owner protection |
 | Revoke sessions | Implemented and tested | `/platform/admin/users/:id/sessions/revoke` |
@@ -53,7 +53,7 @@ unit tests exist.
 |---|---|---|
 | Accessible dialogs and confirmation | Implemented and tested | Admin `ModalDialog`; customer `ConfirmDialog` |
 | Loading/error/empty/success states | Implemented | Admin user/role pages and existing management screens |
-| Responsive 320–1920px layouts | Partially verified | Responsive CSS and production builds; hosted browser screenshots remain pending |
+| Responsive 320–1920px layouts | Partially verified | Responsive CSS and production builds; hosted browser screenshots for the new Phase D screens remain pending |
 | Read-only production acceptance | Blocked | Requires owner-authenticated protected deployment and isolated fixtures |
 
 ## Evidence boundary
@@ -67,3 +67,25 @@ backup-recovery verification, authenticated production inspection and desktop/
 mobile screenshots remain required before a Phase D PASS. The responsive row
 above remains pending because the hosted browser suites did not exercise the
 new Phase D management screens.
+
+## Governance and deployment evidence
+
+The repository currently has no classic branch-protection record for `main`
+(`GET /branches/main/protection` returns 404). It does have an active
+`AuthorisedCI/CD` ruleset targeting `refs/heads/main`, but that ruleset requires
+zero approving reviews and permits a repository-role bypass. The `production`
+environment has a branch-policy rule and a required reviewer rule for
+`benjatruevine`; its deployment workflow requires an exact full main SHA,
+successful main-push CI, `DEPLOYMENT_READY=true`, explicit dispatch
+authorization and protected environment approval.
+
+Recommended owner-approved hardening (not changed by this PR):
+
+- require at least one independent approving review, stale-review dismissal and
+  conversation resolution;
+- require the complete CI status set before merge;
+- restrict direct pushes and ruleset bypass to a separately approved
+  break-glass path;
+- prevent self-review for the production environment; and
+- retain exact-SHA deployment and migration/backup gates in the protected
+  workflow.

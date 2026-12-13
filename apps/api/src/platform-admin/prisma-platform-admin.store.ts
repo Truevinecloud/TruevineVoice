@@ -10,6 +10,8 @@ import type {
   PlatformAdminReason,
   PlatformAdminStore,
   SetUserSuspendedResult,
+  PlatformAdminInvitation,
+  PlatformInvitationAcceptance,
 } from './platform-admin.store.js';
 
 @Injectable()
@@ -254,6 +256,239 @@ export class PrismaPlatformAdminStore implements PlatformAdminStore {
         revokedAt: null,
         ...(excludingUserId ? { userId: { not: excludingUserId } } : {}),
       },
+    });
+  }
+
+  private invitationView(row: {
+    id: string;
+    email: string;
+    role: PlatformRole;
+    createdAt: Date;
+    expiresAt: Date;
+    acceptedAt: Date | null;
+    revokedAt: Date | null;
+    supersededAt: Date | null;
+    deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+    deliveryFailureCode: string | null;
+    lastSentAt: Date | null;
+  }): PlatformAdminInvitation {
+    return {
+      id: row.id,
+      email: row.email,
+      role: row.role,
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      acceptedAt: row.acceptedAt,
+      revokedAt: row.revokedAt,
+      supersededAt: row.supersededAt,
+      deliveryStatus: row.deliveryStatus,
+      deliveryFailureCode: row.deliveryFailureCode,
+      lastSentAt: row.lastSentAt,
+    };
+  }
+
+  async listInvitations(): Promise<readonly PlatformAdminInvitation[]> {
+    const rows = await this.prisma.platformAdminInvitation.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return rows.map((row) => this.invitationView(row));
+  }
+
+  async createInvitation(input: {
+    readonly actorUserId: string;
+    readonly email: string;
+    readonly role: PlatformRole;
+    readonly tokenHash: string;
+    readonly expiresAt: Date;
+  }): Promise<PlatformAdminInvitation> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findUnique({
+        where: { email: input.email },
+        select: { platformRole: { select: { revokedAt: true } } },
+      });
+      if (existing?.platformRole?.revokedAt === null) throw new Error('administrator_already_exists');
+
+      await tx.platformAdminInvitation.updateMany({
+        where: {
+          email: input.email,
+          acceptedAt: null,
+          revokedAt: null,
+          supersededAt: null,
+        },
+        data: { supersededAt: new Date() },
+      });
+      const row = await tx.platformAdminInvitation.create({
+        data: {
+          email: input.email,
+          role: input.role,
+          tokenHash: input.tokenHash,
+          invitedByUserId: input.actorUserId,
+          expiresAt: input.expiresAt,
+        },
+      });
+      await writeIdentityMutationAudit(tx, {
+        actorUserId: input.actorUserId,
+        action: 'platform.admin.invitation_created',
+        targetType: 'platform_admin_invitation',
+        targetId: row.id,
+        before: null,
+        change: { role: input.role },
+        after: { email: input.email, expiresAt: input.expiresAt.toISOString() },
+        reasonCode: 'platform_admin_invitation',
+        reasonSource: 'caller',
+      });
+      return this.invitationView(row);
+    });
+  }
+
+  async findInvitationByTokenHash(tokenHash: string) {
+    const row = await this.prisma.platformAdminInvitation.findUnique({ where: { tokenHash } });
+    return row ? this.invitationView(row) : undefined;
+  }
+
+  async markInvitationDelivery(input: {
+    readonly invitationId: string;
+    readonly delivered: boolean;
+    readonly failureCode?: string;
+  }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const row = await tx.platformAdminInvitation.update({
+        where: { id: input.invitationId },
+        data: input.delivered
+          ? { deliveryStatus: 'SENT', deliveryFailureCode: null, lastSentAt: now }
+          : { deliveryStatus: 'FAILED', deliveryFailureCode: input.failureCode ?? 'PROVIDER_ERROR', lastSentAt: now },
+      });
+      await writeIdentityMutationAudit(tx, {
+        actorUserId: row.invitedByUserId,
+        action: input.delivered
+          ? 'platform.admin.invitation_sent'
+          : 'platform.admin.invitation_delivery_failed',
+        targetType: 'platform_admin_invitation',
+        targetId: row.id,
+        before: null,
+        change: input.delivered ? { deliveryStatus: 'SENT' } : { deliveryStatus: 'FAILED' },
+        after: input.delivered
+          ? { deliveryStatus: 'SENT' }
+          : { deliveryStatus: 'FAILED', failureCode: input.failureCode ?? 'PROVIDER_ERROR' },
+        reasonCode: 'platform_admin_invitation_delivery',
+        reasonSource: 'server',
+      });
+    });
+  }
+
+  async revokeInvitation(invitationId: string, actorUserId: string): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.platformAdminInvitation.updateMany({
+        where: { id: invitationId, acceptedAt: null, revokedAt: null, supersededAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (result.count !== 1) return false;
+      await writeIdentityMutationAudit(tx, {
+        actorUserId,
+        action: 'platform.admin.invitation_revoked',
+        targetType: 'platform_admin_invitation',
+        targetId: invitationId,
+        before: { active: true },
+        change: { revoked: true },
+        after: { active: false },
+        reasonCode: 'platform_admin_invitation',
+        reasonSource: 'caller',
+      });
+      return true;
+    });
+  }
+
+  async acceptInvitation(input: {
+    readonly tokenHash: string;
+    readonly now: Date;
+    readonly existingUserId?: string;
+    readonly newUser?: { readonly id: string; readonly passwordHash: string };
+  }): Promise<PlatformInvitationAcceptance> {
+    return this.prisma.$transaction(async (tx) => {
+      const invitation = await tx.platformAdminInvitation.findUnique({
+        where: { tokenHash: input.tokenHash },
+      });
+      if (
+        !invitation ||
+        invitation.acceptedAt ||
+        invitation.revokedAt ||
+        invitation.supersededAt ||
+        invitation.expiresAt <= input.now
+      )
+        return { ok: false as const, reason: 'invalid' as const };
+
+      await tx.$queryRaw`SELECT id FROM platform_admin_invitations WHERE id = ${invitation.id}::uuid FOR UPDATE`;
+      const current = await tx.platformAdminInvitation.findUnique({ where: { id: invitation.id } });
+      if (
+        !current ||
+        current.acceptedAt ||
+        current.revokedAt ||
+        current.supersededAt ||
+        current.expiresAt <= input.now
+      )
+        return { ok: false as const, reason: 'invalid' as const };
+
+      let userId = input.existingUserId;
+      if (userId) {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { email: true, status: true, emailVerified: true, platformRole: true },
+        });
+        if (
+          !user ||
+          user.email.toLowerCase() !== current.email.toLowerCase() ||
+          user.status !== 'ACTIVE' ||
+          !user.emailVerified ||
+          (user.platformRole && user.platformRole.revokedAt === null)
+        )
+          return { ok: false as const, reason: 'account_exists' as const };
+      } else {
+        const existing = await tx.user.findUnique({ where: { email: current.email } });
+        if (existing) return { ok: false as const, reason: 'account_exists' as const };
+        if (!input.newUser) return { ok: false as const, reason: 'invalid' as const };
+        userId = input.newUser.id;
+        await tx.user.create({
+          data: {
+            id: input.newUser.id,
+            email: current.email,
+            passwordHash: input.newUser.passwordHash,
+            emailVerified: true,
+          },
+        });
+      }
+
+      await tx.platformRoleAssignment.upsert({
+        where: { userId },
+        update: {
+          role: current.role,
+          grantedByUserId: current.invitedByUserId,
+          grantedAt: input.now,
+          revokedAt: null,
+        },
+        create: {
+          userId,
+          role: current.role,
+          grantedByUserId: current.invitedByUserId,
+        },
+      });
+      await tx.platformAdminInvitation.update({
+        where: { id: current.id },
+        data: { acceptedAt: input.now, acceptedByUserId: userId },
+      });
+      await writeIdentityMutationAudit(tx, {
+        actorUserId: userId,
+        action: 'platform.admin.invitation_accepted',
+        targetType: 'platform_admin_invitation',
+        targetId: current.id,
+        before: { accepted: false },
+        change: { role: current.role },
+        after: { accepted: true, userId },
+        reasonCode: 'platform_admin_invitation_acceptance',
+        reasonSource: 'server',
+      });
+      return { ok: true as const, userId };
     });
   }
 }

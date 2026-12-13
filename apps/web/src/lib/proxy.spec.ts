@@ -92,6 +92,8 @@ describe('proxy allowlist', () => {
       'GET /organizations/abc/contact-imports/def',
       'POST /invitations/accept',
       'POST /invitations/activate',
+      'POST /platform/admin/invitations/accept',
+      'POST /platform/admin/invitations/accept-existing',
     ] as const;
 
     for (const [method, path] of allowed.map((entry) => entry.split(' '))) {

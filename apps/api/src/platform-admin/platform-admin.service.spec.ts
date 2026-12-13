@@ -14,7 +14,10 @@ const assignment = {
   revokedAt: null,
 };
 
-function service(storeOverrides: Partial<PlatformAdminStore> = {}) {
+function service(
+  storeOverrides: Partial<PlatformAdminStore> = {},
+  emailSender: { send: ReturnType<typeof vi.fn> } | undefined = undefined,
+) {
   const store: PlatformAdminStore = {
     listAssignments: vi.fn(async () => [assignment]),
     findUser: vi.fn(async () => ({ id: '11111111-2222-4333-8444-555555555555', email: 'target@example.invalid', status: 'ACTIVE' as const })),
@@ -23,6 +26,24 @@ function service(storeOverrides: Partial<PlatformAdminStore> = {}) {
     revokeRole: vi.fn(async () => 'revoked' as const),
     setUserSuspended: vi.fn(async () => 'suspended' as const),
     countActiveOwners: vi.fn(async () => 1),
+    listInvitations: vi.fn(async () => []),
+    createInvitation: vi.fn(async () => ({
+      id: 'invitation-1',
+      email: 'target@example.invalid',
+      role: 'AUDITOR' as const,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      expiresAt: new Date('2026-01-08T00:00:00Z'),
+      acceptedAt: null,
+      revokedAt: null,
+      supersededAt: null,
+      deliveryStatus: 'PENDING' as const,
+      deliveryFailureCode: null,
+      lastSentAt: null,
+    })),
+    findInvitationByTokenHash: vi.fn(async () => undefined),
+    markInvitationDelivery: vi.fn(async () => undefined),
+    revokeInvitation: vi.fn(async () => true),
+    acceptInvitation: vi.fn(async () => ({ ok: true as const, userId: 'user-1' })),
     ...storeOverrides,
   };
   const customerUsers: PlatformCustomerUserStore = {
@@ -57,7 +78,13 @@ function service(storeOverrides: Partial<PlatformAdminStore> = {}) {
   };
   const audit = { recordIdentity: vi.fn(async () => undefined) };
   return {
-    service: new PlatformAdminService(store, audit as never, customerUsers),
+    service: new PlatformAdminService(
+      store,
+      audit as never,
+      customerUsers,
+      emailSender as never,
+      'https://voice.example.test',
+    ),
     store,
     audit,
     customerUsers,
@@ -70,6 +97,47 @@ describe('PlatformAdminService', () => {
     const result = await state.service.listAssignments('actor-1');
     expect(result).toHaveLength(1);
     expect(state.audit.recordIdentity).toHaveBeenCalled();
+  });
+
+  it('creates a separate seven-day platform invitation and records delivery state', async () => {
+    const sender = {
+      send: vi.fn(async (message: { template: string; to: string; body: string }) => ({
+        template: message.template as never,
+        to: message.to,
+        bodyFingerprint: 'redacted',
+        delivered: true,
+        transport: 'development' as const,
+      })),
+    };
+    const state = service({
+      createInvitation: vi.fn(async (input) => ({
+        id: 'invitation-1',
+        email: input.email,
+        role: input.role,
+        createdAt: new Date(),
+        expiresAt: input.expiresAt,
+        acceptedAt: null,
+        revokedAt: null,
+        supersededAt: null,
+        deliveryStatus: 'PENDING' as const,
+        deliveryFailureCode: null,
+        lastSentAt: null,
+      })),
+    }, sender);
+    const result = await state.service.invitePlatformAdministrator('actor-1', {
+      email: 'new-admin@example.invalid',
+      role: 'AUDITOR',
+    });
+    expect(result.status).toBe('PENDING');
+    expect(new Date(result.expiresAt).getTime() - Date.now()).toBeGreaterThan(6 * 24 * 60 * 60 * 1_000);
+    expect(sender.send).toHaveBeenCalledWith(expect.objectContaining({
+      template: 'platform-admin-invitation',
+      to: 'new-admin@example.invalid',
+    }));
+    expect(state.store.markInvitationDelivery).toHaveBeenCalledWith(expect.objectContaining({
+      invitationId: 'invitation-1',
+      delivered: true,
+    }));
   });
 
   it('updates administrator profile fields through the scoped user store', async () => {

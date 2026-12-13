@@ -17,6 +17,33 @@ export interface PlatformAdminUser {
   readonly platformRole: PlatformRole | null;
 }
 
+export type PlatformInvitationStatus =
+  | 'PENDING'
+  | 'SENT'
+  | 'DELIVERY_FAILED'
+  | 'ACCEPTED'
+  | 'REVOKED'
+  | 'SUPERSEDED'
+  | 'EXPIRED';
+
+export interface PlatformAdminInvitation {
+  readonly id: string;
+  readonly email: string;
+  readonly role: PlatformRole;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly acceptedAt: Date | null;
+  readonly revokedAt: Date | null;
+  readonly supersededAt: Date | null;
+  readonly deliveryStatus: 'PENDING' | 'SENT' | 'FAILED';
+  readonly deliveryFailureCode: string | null;
+  readonly lastSentAt: Date | null;
+}
+
+export type PlatformInvitationAcceptance =
+  | { readonly ok: true; readonly userId: string }
+  | { readonly ok: false; readonly reason: 'invalid' | 'account_exists' };
+
 export interface PlatformAdminReason {
   readonly reasonCode: string;
   readonly justification?: string | null;
@@ -68,4 +95,30 @@ export interface PlatformAdminStore {
     readonly reason: PlatformAdminReason;
   }): Promise<SetUserSuspendedResult>;
   countActiveOwners(excludingUserId?: string): Promise<number>;
+  listInvitations(): Promise<readonly PlatformAdminInvitation[]>;
+  createInvitation(input: {
+    readonly actorUserId: string;
+    readonly email: string;
+    readonly role: PlatformRole;
+    readonly tokenHash: string;
+    readonly expiresAt: Date;
+  }): Promise<PlatformAdminInvitation>;
+  findInvitationByTokenHash(tokenHash: string): Promise<
+    (PlatformAdminInvitation & { readonly id: string }) | undefined
+  >;
+  markInvitationDelivery(input: {
+    readonly invitationId: string;
+    readonly delivered: boolean;
+    readonly failureCode?: string;
+  }): Promise<void>;
+  revokeInvitation(invitationId: string, actorUserId: string): Promise<boolean>;
+  acceptInvitation(input: {
+    readonly tokenHash: string;
+    readonly now: Date;
+    readonly existingUserId?: string;
+    readonly newUser?: {
+      readonly id: string;
+      readonly passwordHash: string;
+    };
+  }): Promise<PlatformInvitationAcceptance>;
 }

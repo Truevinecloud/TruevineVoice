@@ -28,7 +28,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** Templates the application sends. */
-export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation', 'email-verification', 'test-email'] as const;
+export const EMAIL_TEMPLATES = ['password-reset', 'organization-invitation', 'platform-admin-invitation', 'email-verification', 'test-email'] as const;
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number];
 
 /** A message to deliver. */
@@ -309,6 +309,30 @@ export function invitationMessage(options: {
       options.acceptUrl,
       '',
       'If you were not expecting this invitation, ignore this message. You will not be added to the organization.',
+      'The link can be used only once.',
+    ].join('\n'),
+  };
+}
+
+/** Builds the separate platform-administrator invitation message. */
+export function platformAdminInvitationMessage(options: {
+  readonly to: string;
+  readonly role: string;
+  readonly acceptUrl: string;
+  readonly expiresInDays: number;
+}): EmailMessage {
+  return {
+    template: 'platform-admin-invitation',
+    to: options.to,
+    subject: 'You have been invited to administer Truevine Voice',
+    body: [
+      `You have been invited to Truevine Voice as ${options.role}.`,
+      '',
+      `Accept this administrator invitation within ${options.expiresInDays} days:`,
+      options.acceptUrl,
+      '',
+      'No administrator access is active until you verify your identity and accept this invitation.',
+      'If you were not expecting this invitation, ignore this message.',
       'The link can be used only once.',
     ].join('\n'),
   };

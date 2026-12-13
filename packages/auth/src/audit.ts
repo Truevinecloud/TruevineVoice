@@ -197,6 +197,11 @@ export const AUDIT_ACTIONS = [
   'platform.user.password_reset_requested',
   'platform.user.verification_resent',
   'platform.user.invited',
+  'platform.admin.invitation_created',
+  'platform.admin.invitation_sent',
+  'platform.admin.invitation_delivery_failed',
+  'platform.admin.invitation_revoked',
+  'platform.admin.invitation_accepted',
   'platform.user.membership_role_changed',
   'platform.user.membership_removed',
 

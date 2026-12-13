@@ -98,6 +98,7 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
   // Invitation acceptance.
   { method: 'POST', pattern: /^\/invitations\/accept$/ },
   { method: 'POST', pattern: /^\/invitations\/activate$/ },
+  { method: 'POST', pattern: /^\/platform\/admin\/invitations\/accept(-existing)?$/ },
 ];
 
 /** Headers the proxy passes through untouched. */
