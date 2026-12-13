@@ -1412,7 +1412,7 @@ button:disabled {
   .app-main,
   .app-sidebar[data-collapsed='true'] ~ .app-main {
     margin: 0;
-    padding: 5.25rem 1rem 2rem;
+    padding: 6rem 1rem 2rem;
   }
   .app-navigation-loading {
     padding-left: 1rem;
