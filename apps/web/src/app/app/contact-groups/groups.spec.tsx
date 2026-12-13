@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -523,5 +525,129 @@ describe('Contact groups directory, drawer and dialogs', () => {
     expect(searchCalls).toHaveLength(20);
     expect(host.textContent).toContain('Refine your search to see other matches');
     expect(host.textContent).toContain('Showing the first 20 matching contacts');
+  });
+
+  it('BUG-008: exposes short mobile metric labels alongside the full labels', async () => {
+    await mount();
+    const metrics = host.querySelector('.contact-metrics--three');
+    expect(metrics).not.toBeNull();
+    const short = [...metrics!.querySelectorAll('.contact-metrics__label--short')].map(
+      (entry) => entry.textContent,
+    );
+    expect(short).toEqual(['Groups', 'Members', 'Empty']);
+    const terms = [...metrics!.querySelectorAll('dt')].map((entry) =>
+      entry.getAttribute('aria-label'),
+    );
+    expect(terms).toEqual(['Total groups', 'Group memberships', 'Empty groups']);
+  });
+
+  it('BUG-012: Escape in a dirty edit dialog shows the discard confirmation and preserves the values', async () => {
+    await mount();
+    await viewGroup();
+    await click('Edit group');
+    await fill('group-name', 'Unsaved name');
+    const input = host.querySelector<HTMLInputElement>('#group-name')!;
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(host.textContent).toContain('Discard your changes?');
+    expect(host.querySelector<HTMLInputElement>('#group-name')!.value).toBe('Unsaved name');
+    await click('Discard changes');
+    expect(drawer()).not.toBeUndefined();
+    expect(drawer()!.textContent).toContain('Customers');
+  });
+
+  it('BUG-012: Escape cannot cancel the delete confirmation while the delete is in flight', async () => {
+    await mount();
+    await viewGroup();
+    await click('Delete group');
+    let release!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const confirm = [...document.body.querySelectorAll('button')].find(
+      (entry) => entry.textContent?.trim() === 'Delete group',
+    )!;
+    await act(async () => {
+      confirm.click();
+    });
+    const focused = document.activeElement as HTMLElement;
+    await act(async () => {
+      focused.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+      );
+    });
+    expect(document.body.querySelector('[aria-labelledby="confirm-dialog-title"]')).not.toBeNull();
+    await act(async () => {
+      release(reply({ deleted: true }));
+    });
+    expect(host.textContent).toContain('Group deleted. Contacts were kept.');
+  });
+});
+
+describe('FE-004 final QA CSS contracts (BUG-008 to BUG-013)', () => {
+  const cssPath = [
+    join(process.cwd(), 'apps/web/src/app/globals.css'),
+    join(process.cwd(), 'src/app/globals.css'),
+  ].find((candidate) => existsSync(candidate))!;
+  const css = readFileSync(cssPath, 'utf8');
+
+  function lastBlock(selector: string): string {
+    const pattern = new RegExp(
+      selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}',
+      'g',
+    );
+    const blocks = [...css.matchAll(pattern)].map((match) => match[1]!);
+    return blocks.at(-1) ?? '';
+  }
+
+  it('BUG-009/013: standalone danger buttons carry the shared button metrics and icon gap', () => {
+    const danger = lastBlock('.button-danger');
+    expect(danger).toContain('display: inline-flex');
+    expect(danger).toContain('min-height: 2.75rem');
+    expect(danger).toContain('padding: 0.6rem 1.2rem');
+    expect(danger).toContain('border-radius: 0.5rem');
+    expect(danger).toContain('gap: 0.45rem');
+    expect(danger).toContain('color: #ffffff');
+    expect(lastBlock('.button-secondary')).toContain('min-height: 2.75rem');
+    expect(css).toMatch(/\.button-primary \{[^}]*gap: 0\.45rem;/);
+    expect(css).toMatch(/\.button-secondary \{[^}]*gap: 0\.45rem;/);
+  });
+
+  it('BUG-008: metric terms never break mid-word and short labels swap in on small screens', () => {
+    const term = lastBlock('.contact-metrics dt');
+    expect(term).toContain('overflow-wrap: normal');
+    expect(term).toContain('word-break: normal');
+    expect(css).toMatch(
+      /@media \(max-width: 480px\) \{[\s\S]*?\.contact-metrics__label--short \{\s*display: inline;/,
+    );
+  });
+
+  it('BUG-010: toolbar fields carry no bottom margin and controls share one height', () => {
+    expect(css).toMatch(/\.app-shell \.contacts-toolbar \.field \{[^}]*margin-bottom: 0;/);
+    expect(css).toMatch(
+      /\.app-shell \.contacts-toolbar \.field :is\(input, select\),\s*\.app-shell \.contacts-toolbar > button \{[^}]*min-height: 2\.75rem;/,
+    );
+  });
+
+  it('BUG-011: tablet table layouts fit their container instead of forcing page overflow', () => {
+    expect(css).toMatch(
+      /@media \(min-width: 901px\) and \(max-width: 1280px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
+    );
+    expect(css).toMatch(
+      /@media \(min-width: 901px\) and \(max-width: 1280px\) \{[\s\S]*?white-space: normal;/,
+    );
+  });
+
+  it('BUG-012: dialog and drawer backdrops do not scroll; only the panel does', () => {
+    expect(lastBlock('.dialog-backdrop')).toContain('overflow: hidden');
+    expect(css).toMatch(/\.contact-dialog-backdrop \{[^}]*overflow: hidden;/);
+    expect(lastBlock('.contact-drawer')).toContain('overflow-y: auto');
+    expect(lastBlock('.dialog')).toContain('overflow-y: auto');
   });
 });

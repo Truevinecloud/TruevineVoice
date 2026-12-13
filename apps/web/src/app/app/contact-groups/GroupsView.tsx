@@ -536,15 +536,36 @@ export function GroupsView({
       {!loading && (
         <dl className="contact-metrics contact-metrics--three" aria-label="Group summary">
           <div>
-            <dt>Total groups</dt>
+            <dt aria-label="Total groups">
+              <span className="contact-metrics__label--full" aria-hidden="true">
+                Total groups
+              </span>
+              <span className="contact-metrics__label--short" aria-hidden="true">
+                Groups
+              </span>
+            </dt>
             <dd>{groups.length}</dd>
           </div>
           <div>
-            <dt>Group memberships</dt>
+            <dt aria-label="Group memberships">
+              <span className="contact-metrics__label--full" aria-hidden="true">
+                Group memberships
+              </span>
+              <span className="contact-metrics__label--short" aria-hidden="true">
+                Members
+              </span>
+            </dt>
             <dd>{totalMemberships}</dd>
           </div>
           <div>
-            <dt>Empty groups</dt>
+            <dt aria-label="Empty groups">
+              <span className="contact-metrics__label--full" aria-hidden="true">
+                Empty groups
+              </span>
+              <span className="contact-metrics__label--short" aria-hidden="true">
+                Empty
+              </span>
+            </dt>
             <dd>{emptyGroups}</dd>
           </div>
         </dl>

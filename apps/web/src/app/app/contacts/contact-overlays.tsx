@@ -191,10 +191,12 @@ export function DialogShell({
     function onKey(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         event.preventDefault();
+        event.stopPropagation();
         closeRef.current();
         return;
       }
       if (event.key !== 'Tab' || !node) return;
+      event.stopPropagation();
       const items = [...node.querySelectorAll<HTMLElement>(FOCUSABLE)];
       if (items.length === 0) return;
       const first = items[0]!;
@@ -207,9 +209,9 @@ export function DialogShell({
         first.focus();
       }
     }
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
     return () => {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       document.body.style.overflow = previousOverflow;
       previous?.focus?.();
     };
