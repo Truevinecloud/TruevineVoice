@@ -51,6 +51,22 @@ function isValidDateTime(value: string): boolean {
   return !Number.isNaN(new Date(value).getTime());
 }
 
+/**
+ * Formats an API timestamp for a `datetime-local` input.
+ *
+ * The API returns UTC ISO strings; the input expects local wall-clock time in
+ * `YYYY-MM-DDTHH:mm`. Returns `''` for an unparseable value so a bad row opens
+ * an empty field rather than an invalid one.
+ */
+export function toDateTimeLocal(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours(),
+  )}:${pad(date.getMinutes())}`;
+}
+
 /** Mirrors the API/database constraints so bad drafts fail here, not as a 500. */
 export function validateTariffDraft(input: TariffDraftInput): TariffDraftValidation {
   const name = input.name.trim();

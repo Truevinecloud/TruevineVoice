@@ -545,6 +545,17 @@ describe('platform roles stay inside their scope', () => {
     expect(holders).toEqual(['PLATFORM_OWNER', 'BILLING_ADMIN']);
   });
 
+  it('reserves tariff writes for the platform owner alone', () => {
+    // A tariff changes what every future call costs a tenant. It is a
+    // commercial decision, so it is deliberately narrower than the wallet
+    // adjustment BILLING_ADMIN may perform.
+    const holders = ALL_PLATFORM_ROLES.filter((role) =>
+      canActAsPlatform(role, 'platform:billing:write'),
+    );
+
+    expect(holders).toEqual(['PLATFORM_OWNER']);
+  });
+
   it('reserves payment-provider configuration for the platform owner alone', () => {
     const readers = ALL_PLATFORM_ROLES.filter((role) =>
       canActAsPlatform(role, 'platform:payments:read'),
