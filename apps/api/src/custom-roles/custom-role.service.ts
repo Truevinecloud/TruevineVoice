@@ -443,6 +443,7 @@ export class CustomRoleService {
           const user = await stores.auth.findUserById(userId);
           if (
             !organization ||
+            organization.status !== undefined && organization.status !== 'ACTIVE' ||
             organization.suspendedAt ||
             !membership ||
             user?.status !== 'ACTIVE'

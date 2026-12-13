@@ -6,8 +6,10 @@ describe('platform navigation entitlements', () => {
   it('keeps platform administration separate and lists only entitled workspaces', () => {
     expect(platformNavigationItems('OPERATIONS_ADMIN').map((item) => item.label)).toEqual([
       'Operations',
+      'Organizations',
     ]);
     expect(platformNavigationItems('SUPPORT_ADMIN').map((item) => item.label)).toEqual([
+      'Organizations',
       'Support',
       'Audit',
     ]);
@@ -16,6 +18,7 @@ describe('platform navigation entitlements', () => {
     ]);
     expect(platformNavigationItems('AUDITOR').map((item) => item.label)).toEqual([
       'Operations',
+      'Organizations',
       'Support',
       'Audit',
     ]);
@@ -23,6 +26,7 @@ describe('platform navigation entitlements', () => {
     expect(platformNavigationItems(null)).toEqual([]);
     expect(platformNavigationItems('PLATFORM_OWNER').map((item) => item.label)).toEqual([
       'Operations',
+      'Organizations',
       'Support',
       'Technical',
       'Audit',

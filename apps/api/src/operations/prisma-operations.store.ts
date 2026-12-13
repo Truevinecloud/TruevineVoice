@@ -17,9 +17,15 @@ import type {
   OrganizationOperationRecord,
   OrganizationSuspensionInput,
   OrganizationSuspensionResult,
+  OrganizationLifecycleInput,
+  OrganizationLifecycleResult,
+  OrganizationUpdateInput,
 } from './operations.store.js';
 
-type OperationsClient = Pick<PrismaClient, 'organization' | 'campaign' | 'securityAuditEvent'> &
+type OperationsClient = Pick<
+  PrismaClient,
+  'organization' | 'campaign' | 'walletEntry' | 'securityAuditEvent'
+> &
   TenantWriteSql;
 type OperationsDatabase = OperationsClient & {
   $transaction<T>(work: (tx: OperationsClient) => Promise<T>): Promise<T>;
@@ -36,19 +42,44 @@ export class PrismaOperationsStore implements OperationsStore {
         id: true,
         name: true,
         slug: true,
+        status: true,
+        businessEmail: true,
+        businessPhone: true,
         suspendedAt: true,
         createdAt: true,
+        memberships: {
+          where: { role: 'OWNER' },
+          take: 1,
+          select: { user: { select: { email: true } } },
+        },
         _count: { select: { campaigns: true } },
       },
     });
 
+    const balances = await this.prisma.walletEntry.groupBy({
+      by: ['organizationId', 'currency'],
+      where: { organizationId: { in: organizations.map((organization) => organization.id) } },
+      _sum: { amountMinor: true },
+    });
     return organizations.map((organization) => ({
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organization.suspendedAt ? ('SUSPENDED' as const) : ('ACTIVE' as const),
+      status:
+        organization.status === 'ACTIVE' && organization.suspendedAt
+          ? 'SUSPENDED'
+          : organization.status,
       createdAt: organization.createdAt,
       campaignCount: organization._count.campaigns,
+      ownerEmail: organization.memberships[0]?.user.email ?? null,
+      businessEmail: organization.businessEmail,
+      businessPhone: organization.businessPhone,
+      walletBalances: balances
+        .filter((balance) => balance.organizationId === organization.id)
+        .map((balance) => ({
+          currency: balance.currency,
+          amountMinor: (balance._sum.amountMinor ?? 0n).toString(),
+        })),
     }));
   }
 
@@ -77,6 +108,66 @@ export class PrismaOperationsStore implements OperationsStore {
       emergencyStoppedAt: campaign.emergencyStoppedAt,
       updatedAt: campaign.updatedAt,
     }));
+  }
+
+  async updateOrganization(
+    input: OrganizationUpdateInput,
+  ): Promise<OrganizationOperationRecord | undefined> {
+    return this.prisma.$transaction(async (tx) => {
+      await authorizePlatformWrite(tx, input.actorUserId, 'platform:tenant:update');
+      const current = await tx.organization.findUnique({
+        where: { id: input.organizationId },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          suspendedAt: true,
+          createdAt: true,
+          _count: { select: { campaigns: true } },
+        },
+      });
+      if (!current) return undefined;
+      const updated = await tx.organization.update({
+        where: { id: input.organizationId },
+        data: {
+          ...(input.name === undefined ? {} : { name: input.name }),
+          ...(input.businessEmail === undefined ? {} : { businessEmail: input.businessEmail }),
+          ...(input.businessPhone === undefined ? {} : { businessPhone: input.businessPhone }),
+          ...(input.country === undefined ? {} : { country: input.country }),
+          ...(input.address === undefined ? {} : { address: input.address }),
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          suspendedAt: true,
+          createdAt: true,
+          _count: { select: { campaigns: true } },
+        },
+      });
+      await writeMutationAudit(tx, {
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+        action: 'platform.organization.updated',
+        scope: 'PLATFORM',
+        targetType: 'organization',
+        targetId: input.organizationId,
+        before: { name: current.name },
+        change: {
+          fields: Object.keys(input).filter(
+            (key) =>
+              !['organizationId', 'actorUserId', 'reasonCode', 'justification'].includes(key),
+          ),
+        },
+        after: { name: updated.name },
+        reasonCode: input.reasonCode,
+        justification: input.justification,
+        reasonSource: 'caller',
+      });
+      return this.toOrganizationRecord(updated);
+    });
   }
 
   async emergencyStop(input: EmergencyStopInput): Promise<EmergencyStopResult> {
@@ -215,13 +306,14 @@ export class PrismaOperationsStore implements OperationsStore {
             id: true,
             name: true,
             slug: true,
+            status: true,
             suspendedAt: true,
             createdAt: true,
             _count: { select: { campaigns: true } },
           },
         });
         const organization = this.toOrganizationRecord(current);
-        const isSuspended = current.suspendedAt !== null;
+        const isSuspended = current.status === 'SUSPENDED' || current.suspendedAt !== null;
 
         if (isSuspended === input.suspended) {
           return {
@@ -233,7 +325,7 @@ export class PrismaOperationsStore implements OperationsStore {
         const suspendedAt = input.suspended ? input.changedAt : null;
         await tx.organization.update({
           where: { id: input.organizationId },
-          data: { suspendedAt },
+          data: { status: input.suspended ? 'SUSPENDED' : 'ACTIVE', suspendedAt },
         });
 
         const beforeStatus = isSuspended ? 'SUSPENDED' : 'ACTIVE';
@@ -274,10 +366,92 @@ export class PrismaOperationsStore implements OperationsStore {
       );
   }
 
+  async setOrganizationLifecycle(
+    input: OrganizationLifecycleInput,
+  ): Promise<OrganizationLifecycleResult> {
+    const action =
+      input.nextStatus === 'ARCHIVED'
+        ? 'platform.organization.archived'
+        : input.nextStatus === 'SUSPENDED'
+          ? 'platform.organization.suspended'
+          : input.nextStatus === 'ACTIVE'
+            ? 'platform.organization.reactivated'
+            : 'platform.organization.activation_pending';
+    assertKnownAuditAction(action);
+
+    return this.prisma.$transaction(async (tx) => {
+      const permission =
+        input.nextStatus === 'ARCHIVED' || input.nextStatus === 'PENDING_ACTIVATION'
+          ? 'platform:tenant:archive'
+          : 'platform:tenant:suspend';
+      await authorizePlatformWrite(tx, input.actorUserId, permission);
+      await tx.$queryRaw`SELECT id FROM organizations WHERE id=${input.organizationId}::uuid FOR UPDATE`;
+      const current = await tx.organization.findUnique({
+        where: { id: input.organizationId },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          status: true,
+          suspendedAt: true,
+          createdAt: true,
+          _count: { select: { campaigns: true } },
+        },
+      });
+      if (!current) return { kind: 'not_found' as const };
+      if (current.status === input.nextStatus) {
+        return {
+          kind: 'already_in_state' as const,
+          organization: this.toOrganizationRecord(current),
+        };
+      }
+
+      const valid =
+        (current.status === 'ACTIVE' &&
+          (input.nextStatus === 'SUSPENDED' || input.nextStatus === 'ARCHIVED')) ||
+        (current.status === 'SUSPENDED' &&
+          (input.nextStatus === 'ACTIVE' || input.nextStatus === 'ARCHIVED')) ||
+        (current.status === 'PENDING_ACTIVATION' &&
+          (input.nextStatus === 'ACTIVE' || input.nextStatus === 'ARCHIVED')) ||
+        (current.status === 'ARCHIVED' &&
+          (input.nextStatus === 'SUSPENDED' || input.nextStatus === 'PENDING_ACTIVATION'));
+      if (!valid) return { kind: 'invalid_transition' as const };
+
+      const suspendedAt = input.nextStatus === 'SUSPENDED' ? input.changedAt : null;
+      await tx.organization.update({
+        where: { id: input.organizationId },
+        data: { status: input.nextStatus, suspendedAt },
+      });
+      await writeMutationAudit(tx, {
+        organizationId: input.organizationId,
+        actorUserId: input.actorUserId,
+        action,
+        scope: 'PLATFORM',
+        targetType: 'organization',
+        targetId: input.organizationId,
+        before: { status: current.status },
+        change: { status: input.nextStatus },
+        after: { status: input.nextStatus, suspendedAt: suspendedAt?.toISOString() ?? null },
+        reasonCode: input.reasonCode,
+        justification: input.justification,
+        reasonSource: 'caller',
+      });
+      return {
+        kind: 'changed' as const,
+        organization: this.toOrganizationRecord({
+          ...current,
+          status: input.nextStatus,
+          suspendedAt,
+        }),
+      };
+    });
+  }
+
   private toOrganizationRecord(organization: {
     id: string;
     name: string;
     slug: string;
+    status?: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
     suspendedAt: Date | null;
     createdAt: Date;
     _count: { campaigns: number };
@@ -286,7 +460,10 @@ export class PrismaOperationsStore implements OperationsStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organization.suspendedAt ? 'SUSPENDED' : 'ACTIVE',
+      status:
+        organization.status === 'ACTIVE' && organization.suspendedAt
+          ? 'SUSPENDED'
+          : organization.status ?? 'ACTIVE',
       createdAt: organization.createdAt,
       campaignCount: organization._count.campaigns,
       suspendedAt: organization.suspendedAt,

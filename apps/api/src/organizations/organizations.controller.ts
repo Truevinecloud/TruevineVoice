@@ -378,9 +378,11 @@ export class OrganizationsController {
 
     const summaries = await Promise.all(
       memberships.map(async (membership) => {
-        const suspended = membership.organization.suspendedAt !== null;
-        const organizationStatus: 'ACTIVE' | 'SUSPENDED' = suspended ? 'SUSPENDED' : 'ACTIVE';
-        const permissions = suspended
+        const organizationStatus =
+          membership.organization.status ??
+          (membership.organization.suspendedAt !== null ? 'SUSPENDED' : 'ACTIVE');
+        const unavailable = organizationStatus !== 'ACTIVE';
+        const permissions = unavailable
           ? []
           : await this.effectivePermissionsOrUnavailable(
               membership.organization.id,

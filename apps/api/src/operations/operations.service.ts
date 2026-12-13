@@ -6,11 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { HealthReport } from '@truevine/shared';
-import {
-  auditJustification,
-  auditReason,
-  type PlatformRole,
-} from '@truevine/auth';
+import { auditJustification, auditReason, type PlatformRole } from '@truevine/auth';
 
 import { HealthService } from '../health/health.service.js';
 import { ObservabilityService } from '../observability/observability.service.js';
@@ -157,7 +153,9 @@ export class OperationsService {
     rawReasonCode: unknown,
     rawJustification: unknown,
   ) {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrganizationId)) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrganizationId)
+    ) {
       throw new BadRequestException({
         error: { code: 'invalid_organization_id', message: 'A valid organization id is required.' },
       });
@@ -212,6 +210,130 @@ export class OperationsService {
     };
   }
 
+  async setOrganizationLifecycle(
+    rawOrganizationId: string,
+    actorUserId: string,
+    nextStatus: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+    rawReasonCode: unknown,
+    rawJustification: unknown,
+  ) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawOrganizationId)
+    ) {
+      throw new BadRequestException({
+        error: { code: 'invalid_organization_id', message: 'A valid organization id is required.' },
+      });
+    }
+    if (typeof rawJustification !== 'string' || !rawJustification.trim()) {
+      throw new BadRequestException({
+        error: { code: 'invalid_reason', message: 'A justification is required.' },
+      });
+    }
+    let reason: ReturnType<typeof auditReason>;
+    try {
+      reason = auditReason(
+        { reasonCode: rawReasonCode, justification: rawJustification },
+        'routine_administration',
+      );
+    } catch {
+      throw new BadRequestException({
+        error: { code: 'invalid_reason', message: 'Choose a valid reason code and justification.' },
+      });
+    }
+    if (!this.operations.setOrganizationLifecycle) {
+      if (nextStatus !== 'ACTIVE' && nextStatus !== 'SUSPENDED') {
+        throw new ConflictException({
+          error: {
+            code: 'lifecycle_unavailable',
+            message: 'Organization lifecycle management is unavailable.',
+          },
+        });
+      }
+      return this.setOrganizationSuspended(
+        rawOrganizationId,
+        actorUserId,
+        nextStatus === 'SUSPENDED',
+        rawReasonCode,
+        rawJustification,
+      );
+    }
+    const result = await this.operations.setOrganizationLifecycle({
+      organizationId: rawOrganizationId,
+      actorUserId,
+      nextStatus,
+      reasonCode: reason.reasonCode,
+      justification: reason.justification ?? '',
+      changedAt: new Date(),
+    });
+    if (result.kind === 'not_found') throw new NotFoundException();
+    if (result.kind === 'invalid_transition') {
+      throw new ConflictException({
+        error: {
+          code: 'invalid_organization_transition',
+          message: 'That lifecycle transition is not allowed.',
+        },
+      });
+    }
+    if (!('organization' in result)) {
+      throw new ConflictException();
+    }
+    return {
+      organizationId: result.organization.id,
+      name: result.organization.name,
+      slug: result.organization.slug,
+      status: result.organization.status,
+      suspendedAt: result.organization.suspendedAt?.toISOString() ?? null,
+      changeResult: result.kind,
+    };
+  }
+
+  async updateOrganization(
+    organizationId: string,
+    actorUserId: string,
+    input: {
+      readonly name?: unknown;
+      readonly businessEmail?: unknown;
+      readonly businessPhone?: unknown;
+      readonly country?: unknown;
+      readonly address?: unknown;
+      readonly reasonCode?: unknown;
+      readonly justification?: unknown;
+    },
+  ) {
+    if (!this.operations.updateOrganization) {
+      throw new ConflictException({
+        error: {
+          code: 'organization_update_unavailable',
+          message: 'Organization updates are unavailable.',
+        },
+      });
+    }
+    const name = input.name === undefined ? undefined : this.requiredText(input.name, 'name', 200);
+    const businessEmail =
+      input.businessEmail === undefined
+        ? undefined
+        : this.requiredText(input.businessEmail, 'businessEmail', 254);
+    const justification = this.requiredText(input.justification, 'justification', 300);
+    const reasonCode = this.requiredText(input.reasonCode, 'reasonCode', 80);
+    const result = await this.operations.updateOrganization({
+      organizationId,
+      actorUserId,
+      name,
+      businessEmail,
+      businessPhone:
+        input.businessPhone === undefined ? undefined : this.optionalText(input.businessPhone, 32),
+      country: input.country === undefined ? undefined : this.optionalText(input.country, 2),
+      address: input.address === undefined ? undefined : this.optionalText(input.address, 500),
+      reasonCode,
+      justification,
+    });
+    if (!result) throw new NotFoundException();
+    return {
+      ...result,
+      createdAt: result.createdAt.toISOString(),
+    };
+  }
+
   async pilotMetricsReport(query: unknown) {
     return this.pilotMetrics.report(query as Record<string, unknown>);
   }
@@ -227,5 +349,24 @@ export class OperationsService {
       emergencyStoppedAt: campaign.emergencyStoppedAt?.toISOString() ?? null,
       updatedAt: campaign.updatedAt.toISOString(),
     };
+  }
+
+  private requiredText(value: unknown, field: string, max: number): string {
+    if (typeof value !== 'string' || value.trim().length === 0 || value.trim().length > max) {
+      throw new BadRequestException({
+        error: { code: `invalid_${field}`, message: `${field} is required.` },
+      });
+    }
+    return value.trim();
+  }
+
+  private optionalText(value: unknown, max: number): string | null {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || value.trim().length > max) {
+      throw new BadRequestException({
+        error: { code: 'invalid_organization_field', message: 'Invalid organization field.' },
+      });
+    }
+    return value.trim();
   }
 }

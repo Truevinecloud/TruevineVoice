@@ -40,6 +40,7 @@ export interface OrganizationRecord {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
+  readonly status?: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   /**
    * When the organization was suspended, or `null` while active.
    *

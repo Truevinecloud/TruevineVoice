@@ -45,7 +45,7 @@ export interface AuditorOrganizationSummary {
   readonly id: string;
   readonly name: string;
   readonly slug: string;
-  readonly status: 'ACTIVE' | 'SUSPENDED';
+  readonly status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   readonly createdAt: Date;
   readonly memberCount: number;
 }

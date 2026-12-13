@@ -250,7 +250,7 @@ export class TariffController {
     }
 
     const organization = await this.organizationStore.findOrganizationById(organizationId);
-    if (!organization || organization.suspendedAt) {
+    if (!organization || organization.status !== undefined && organization.status !== 'ACTIVE' || organization.suspendedAt) {
       await this.recordDenial(
         principal.userId,
         organizationId,
@@ -432,7 +432,7 @@ export class TariffController {
         error: { code: 'organization_not_found', message: 'Organization not found.' },
       });
     }
-    if (organization.suspendedAt) {
+    if (organization.status !== undefined && organization.status !== 'ACTIVE' || organization.suspendedAt) {
       throw new ForbiddenException({
         error: {
           code: 'organization_suspended',

@@ -12,7 +12,7 @@
  * through {@link AuditStore}.
  */
 
-export type SupportOrganizationStatus = 'ACTIVE' | 'SUSPENDED';
+export type SupportOrganizationStatus = 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 
 export type SupportUserStatus = 'ACTIVE' | 'SUSPENDED';
 
@@ -186,7 +186,7 @@ export interface SupportStore {
       readonly organizationId: string;
       readonly organizationName: string;
       readonly organizationSlug: string;
-      readonly status: 'ACTIVE' | 'SUSPENDED';
+       readonly status: SupportOrganizationStatus;
       readonly memberCount: number;
       readonly campaignCount: number;
       readonly walletBalances: readonly { readonly currency: string; readonly amountMinor: string }[];

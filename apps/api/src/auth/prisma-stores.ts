@@ -386,9 +386,10 @@ export class PrismaOrganizationStore implements OrganizationStore {
         where: { id: organizationId },
         select: {
           id: true,
-          slug: true,
-          name: true,
-          suspendedAt: true,
+           slug: true,
+           name: true,
+           status: true,
+           suspendedAt: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -400,7 +401,10 @@ export class PrismaOrganizationStore implements OrganizationStore {
     const result = await this.prisma.organization.updateMany({
       where: { id: organizationId },
       // Reversible by construction: the column is set or cleared, never deleted.
-      data: { suspendedAt: suspended ? new Date() : null },
+      data: {
+        status: suspended ? 'SUSPENDED' : 'ACTIVE',
+        suspendedAt: suspended ? new Date() : null,
+      },
     });
 
     return result.count === 1;
@@ -432,7 +436,7 @@ export class PrismaOrganizationStore implements OrganizationStore {
     return this.prisma.organization.update({
       where: { id: organizationId },
       data: { name },
-      select: { id: true, slug: true, name: true, suspendedAt: true },
+      select: { id: true, slug: true, name: true, status: true, suspendedAt: true },
     });
   }
 
@@ -443,7 +447,7 @@ export class PrismaOrganizationStore implements OrganizationStore {
       // organization is suspended, instead of leaving them to discover it as a
       // sequence of unexplained 403s.
       include: {
-        organization: { select: { id: true, slug: true, name: true, suspendedAt: true } },
+        organization: { select: { id: true, slug: true, name: true, status: true, suspendedAt: true } },
       },
     });
   }
@@ -623,6 +627,8 @@ export class PrismaOrganizationStore implements OrganizationStore {
         !user ||
         user.status !== 'ACTIVE' ||
         user.email.toLowerCase() !== invitation.email.toLowerCase() ||
+        (organization?.status !== 'ACTIVE' &&
+          !(organization?.status === 'PENDING_ACTIVATION' && invitation.role === 'OWNER')) ||
         organization?.suspendedAt
       )
         return { ok: false };
@@ -643,6 +649,12 @@ export class PrismaOrganizationStore implements OrganizationStore {
         create: { organizationId: invitation.organizationId, userId, role: invitation.role },
         update: {},
       });
+      if (invitation.role === 'OWNER' && organization.status === 'PENDING_ACTIVATION') {
+        await tx.organization.update({
+          where: { id: invitation.organizationId },
+          data: { status: 'ACTIVE' },
+        });
+      }
       return { ok: true };
     });
   }
@@ -676,7 +688,12 @@ export class PrismaOrganizationStore implements OrganizationStore {
       const organization = await tx.organization.findUnique({
         where: { id: currentInvitation.organizationId },
       });
-      if (!organization || organization.suspendedAt)
+      if (
+        !organization ||
+        (organization.status !== 'ACTIVE' &&
+          !(organization.status === 'PENDING_ACTIVATION' && currentInvitation.role === 'OWNER')) ||
+        organization.suspendedAt
+      )
         return { ok: false as const, reason: 'invalid' as const };
 
       if (await tx.user.findUnique({ where: { email: currentInvitation.email } }))
@@ -686,6 +703,9 @@ export class PrismaOrganizationStore implements OrganizationStore {
         data: {
           id: newUser.id,
           email: currentInvitation.email,
+          firstName: currentInvitation.firstName,
+          lastName: currentInvitation.lastName,
+          phone: currentInvitation.phone,
           passwordHash: newUser.passwordHash,
           emailVerified: true,
         },
@@ -710,6 +730,12 @@ export class PrismaOrganizationStore implements OrganizationStore {
           role: invitation.role,
         },
       });
+      if (currentInvitation.role === 'OWNER' && organization.status === 'PENDING_ACTIVATION') {
+        await tx.organization.update({
+          where: { id: currentInvitation.organizationId },
+          data: { status: 'ACTIVE' },
+        });
+      }
 
       return {
         ok: true as const,
@@ -800,7 +826,12 @@ export class PrismaProvisioningStore {
       });
 
       const createdOrganization = await tx.organization.create({
-        data: { id: organization.id, slug: organization.slug, name: organization.name },
+          data: {
+            id: organization.id,
+            slug: organization.slug,
+            name: organization.name,
+            status: 'ACTIVE',
+          },
       });
 
       // The first owner is created here and nowhere else. There is deliberately

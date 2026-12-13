@@ -76,6 +76,7 @@ export interface OrganizationView {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
+  readonly status?: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
 }
 
 /**
@@ -110,7 +111,7 @@ export interface MembershipSummary {
   readonly organizationId: string;
   readonly organizationSlug: string;
   readonly organizationName: string;
-  readonly organizationStatus: 'ACTIVE' | 'SUSPENDED';
+  readonly organizationStatus: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
   readonly role: OrganizationRole;
   readonly permissions: readonly OrganizationPermission[];
 }
@@ -183,6 +184,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'organization:update')
         )
@@ -264,6 +266,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'billing:update')
         )
@@ -362,6 +365,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'member:update')
         )
@@ -450,6 +454,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'member:remove')
         )
@@ -541,6 +546,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'member:invite')
         )
@@ -681,6 +687,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'invitation:revoke')
         )
@@ -975,6 +982,7 @@ export class OrganizationsService {
         if (
           !freshActor ||
           !freshOrg ||
+          freshOrg.status !== undefined && freshOrg.status !== 'ACTIVE' ||
           freshOrg.suspendedAt ||
           !can(freshActor.role, 'ownership:transfer')
         )

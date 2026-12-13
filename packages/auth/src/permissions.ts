@@ -84,8 +84,12 @@ export type OrganizationPermission = (typeof ORGANIZATION_PERMISSIONS)[number];
 
 /** Permissions evaluated inside the Truevine platform, outside every tenant. */
 export const PLATFORM_PERMISSIONS = [
+  'platform:tenant:create',
   'platform:tenant:read',
+  'platform:tenant:update',
   'platform:tenant:suspend',
+  'platform:tenant:archive',
+  'platform:tenant:onboard',
   'platform:operations:read',
   'platform:operations:write',
   'platform:billing:read',

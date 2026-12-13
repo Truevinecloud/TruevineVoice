@@ -8,11 +8,15 @@ function makePrisma(overrides: Record<string, unknown> = {}) {
     campaign = { organizationId: 'org-1', id: 'camp-1', status: 'ACTIVE' },
     recipient = { id: 'recipient-1', organizationId: 'org-1', campaignId: 'camp-1', contactId: 'contact-1', destination: '+123' },
     existing = null,
+    organization = undefined,
   } = overrides;
 
   const tx = {
     campaignExecution: { findUnique: async () => execution },
     campaign: { findUnique: async () => campaign },
+    ...(organization === undefined
+      ? {}
+      : { organization: { findUnique: async () => organization } }),
     campaignRecipient: { findUnique: async () => recipient },
     callAttempt: {
       findFirst: async () => existing,
@@ -44,6 +48,15 @@ describe('CampaignExecutionClaimService', () => {
   it('returns missing_execution when absent', async () => {
     const service = new CampaignExecutionClaimService(makePrisma({ execution: null }));
     await expect(service.claim({ organizationId: 'org-1', campaignId: 'camp-1', recipientId: 'contact-1' })).resolves.toEqual({ status: 'missing_execution' });
+  });
+
+  it('does not claim queued work for an inactive organization', async () => {
+    const service = new CampaignExecutionClaimService(
+      makePrisma({ organization: { status: 'SUSPENDED', suspendedAt: new Date() } }),
+    );
+    await expect(
+      service.claim({ organizationId: 'org-1', campaignId: 'camp-1', recipientId: 'contact-1' }),
+    ).resolves.toEqual({ status: 'organization_inactive' });
   });
 
   it('returns organization_mismatch', async () => {

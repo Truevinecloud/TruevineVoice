@@ -34,6 +34,10 @@ function service(storeOverrides: Partial<OperationsStore> = {}) {
       kind: 'suspended' as const,
       organization: suspendedOrganization,
     })),
+    setOrganizationLifecycle: vi.fn(async () => ({
+      kind: 'changed' as const,
+      organization: { ...suspendedOrganization, status: 'ARCHIVED' as const },
+    })),
     ...storeOverrides,
   };
   const health = { check: vi.fn(async () => ({ status: 'ok', dependencies: {} })) };
@@ -51,6 +55,26 @@ function service(storeOverrides: Partial<OperationsStore> = {}) {
 }
 
 describe('OperationsService', () => {
+  it('uses the explicit lifecycle transition contract for archive operations', async () => {
+    const state = service();
+    const result = await state.operations.setOrganizationLifecycle!(
+      ORG_ID,
+      'operator-1',
+      'ARCHIVED',
+      'routine_administration',
+      'Retention review completed',
+    );
+    expect(state.store.setOrganizationLifecycle).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        actorUserId: 'operator-1',
+        nextStatus: 'ARCHIVED',
+        justification: 'Retention review completed',
+      }),
+    );
+    expect(result).toMatchObject({ status: 'ARCHIVED', changeResult: 'changed' });
+  });
+
   it('accepts only allowlisted reason codes and records actor and tenant scope', async () => {
     const state = service();
     await expect(
