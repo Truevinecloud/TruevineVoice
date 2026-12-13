@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { api } from '../../lib/api';
 
 type Organization = {
@@ -187,6 +188,9 @@ export default function OrganizationsPage() {
         <button className="primary-button" type="button" onClick={() => setDialog(true)}>
           Onboard Customer
         </button>
+        <Link className="quiet-button" href="/organizations/invitations">
+          Invitations
+        </Link>
       </header>
       {message && (
         <p role="status" className="notice">
@@ -240,6 +244,7 @@ export default function OrganizationsPage() {
               {visible.map((organization) => (
                 <tr key={organization.id}>
                   <td>
+                    <Link href={`/organizations/${organization.id}`}>View</Link>{' '}
                     <strong>{organization.name}</strong>
                     <small>{organization.slug}</small>
                   </td>

@@ -32,7 +32,7 @@ function organizationStatus(
   status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
   suspendedAt: Date | null,
 ): 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' {
-  return status ?? (suspendedAt ? 'SUSPENDED' : 'ACTIVE');
+  return suspendedAt && status === 'ACTIVE' ? 'SUSPENDED' : status;
 }
 
 @Injectable()

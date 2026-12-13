@@ -65,7 +65,10 @@ export class PrismaOperationsStore implements OperationsStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organization.status,
+      status:
+        organization.status === 'ACTIVE' && organization.suspendedAt
+          ? 'SUSPENDED'
+          : organization.status,
       createdAt: organization.createdAt,
       campaignCount: organization._count.campaigns,
       ownerEmail: organization.memberships[0]?.user.email ?? null,
@@ -457,7 +460,10 @@ export class PrismaOperationsStore implements OperationsStore {
       id: organization.id,
       name: organization.name,
       slug: organization.slug,
-      status: organization.status ?? (organization.suspendedAt ? 'SUSPENDED' : 'ACTIVE'),
+      status:
+        organization.status === 'ACTIVE' && organization.suspendedAt
+          ? 'SUSPENDED'
+          : organization.status ?? 'ACTIVE',
       createdAt: organization.createdAt,
       campaignCount: organization._count.campaigns,
       suspendedAt: organization.suspendedAt,

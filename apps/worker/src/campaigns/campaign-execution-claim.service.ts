@@ -7,6 +7,7 @@ export type ClaimResult =
   | { readonly status: 'ineligible_recipient' }
   | { readonly status: 'cancelled' }
   | { readonly status: 'paused' }
+  | { readonly status: 'organization_inactive' }
   | { readonly status: 'retryable_conflict' };
 
 export interface ClaimInput {
@@ -24,6 +25,9 @@ type Tx = {
     findUnique(input: unknown): Promise<Record<string, unknown> | null>;
   };
   campaign: {
+    findUnique(input: unknown): Promise<Record<string, unknown> | null>;
+  };
+  organization?: {
     findUnique(input: unknown): Promise<Record<string, unknown> | null>;
   };
   campaignRecipient: {
@@ -54,6 +58,19 @@ export class CampaignExecutionClaimService {
           },
         });
         if (!execution) return { status: 'missing_execution' };
+        if (tx.organization) {
+          const organization = await tx.organization.findUnique({
+            where: { id: input.organizationId },
+            select: { status: true, suspendedAt: true },
+          });
+          if (
+            !organization ||
+            organization.status !== 'ACTIVE' ||
+            organization.suspendedAt !== null
+          ) {
+            return { status: 'organization_inactive' };
+          }
+        }
         const policyVersion = (execution as { policyVersion?: unknown }).policyVersion;
         const actorUserId = (execution as { actorUserId?: unknown }).actorUserId;
         if (policyVersion === 'legacy-backfill' || actorUserId === '00000000-0000-0000-0000-000000000000') {
