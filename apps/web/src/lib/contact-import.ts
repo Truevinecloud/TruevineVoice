@@ -301,6 +301,207 @@ export function formatRejectedRows(rows: readonly RejectedImportRow[], limit = 2
   return remaining > 0 ? `${shown.join(', ')} and ${remaining} more` : shown.join(', ');
 }
 
+/**
+ * Preview phone normalization mirroring the API import parser
+ * (`normalizePhoneE164` in apps/api): Uganda-local numbers become E.164,
+ * international E.164 is retained, and unrecognised shapes return undefined.
+ * Preview only — the server re-validates every row during import.
+ */
+export function normalizeImportPhone(value: string): string | undefined {
+  let compact = value.trim().replace(/[\s().-]/g, '');
+  if (compact.startsWith('00')) compact = `+${compact.slice(2)}`;
+  if (/^0\d{9}$/.test(compact)) compact = `+256${compact.slice(1)}`;
+  else if (/^256\d{9}$/.test(compact)) compact = `+${compact}`;
+
+  if (!/^\+[1-9]\d{7,14}$/.test(compact)) return undefined;
+  if (compact.startsWith('+256') && !/^\+256[27]\d{8}$/.test(compact)) return undefined;
+  return compact;
+}
+
+export type ImportValidationIssueKind =
+  | 'missing_phone'
+  | 'invalid_phone'
+  | 'invalid_email'
+  | 'duplicate_phone'
+  | 'name_too_long';
+
+export const IMPORT_VALIDATION_LABELS: Readonly<Record<ImportValidationIssueKind, string>> = {
+  missing_phone: 'Missing phone number',
+  invalid_phone: 'Phone number not recognised',
+  invalid_email: 'Email address not recognised',
+  duplicate_phone: 'Duplicate phone number in file',
+  name_too_long: 'Name is too long',
+};
+
+export function importValidationLabel(kind: ImportValidationIssueKind): string {
+  return IMPORT_VALIDATION_LABELS[kind];
+}
+
+export interface ImportValidationIssue {
+  /** Position in the uploaded file, counting the header as row 1. */
+  readonly rowNumber: number;
+  readonly kind: ImportValidationIssueKind;
+  /** The mapped phone cell as written in the user's own file (preview only). */
+  readonly phone: string;
+}
+
+export interface ImportValidationSummary {
+  readonly total: number;
+  readonly missingPhone: number;
+  readonly invalidPhone: number;
+  readonly invalidEmail: number;
+  readonly duplicatePhones: number;
+  readonly nameTooLong: number;
+  /** Rows with at least one issue. */
+  readonly rowsWithIssues: number;
+  readonly validRows: number;
+}
+
+export interface ImportValidationResult {
+  readonly summary: ImportValidationSummary;
+  readonly issues: readonly ImportValidationIssue[];
+}
+
+/**
+ * Validates parsed preview rows against the chosen column mapping.
+ * A row can carry several issues; `validRows` counts rows carrying none.
+ * Duplicate detection uses the same E.164 normalization as the server, so
+ * `0700…` and `+256700…` are recognised as the same number.
+ */
+export function validateImportRows(
+  rows: readonly (readonly string[])[],
+  mapping: {
+    readonly phone: number;
+    readonly name: number;
+    readonly email: number;
+  },
+): ImportValidationResult {
+  const issues: ImportValidationIssue[] = [];
+  let missingPhone = 0;
+  let invalidPhone = 0;
+  let invalidEmail = 0;
+  let duplicatePhones = 0;
+  let nameTooLong = 0;
+  const seenPhones = new Set<string>();
+  let rowsWithIssues = 0;
+
+  rows.forEach((row, index) => {
+    const rowNumber = index + 2;
+    const before = issues.length;
+    const phone = (mapping.phone >= 0 ? (row[mapping.phone] ?? '') : '').trim();
+    if (!phone) {
+      missingPhone += 1;
+      issues.push({ rowNumber, kind: 'missing_phone', phone });
+    } else {
+      const normalized = normalizeImportPhone(phone);
+      if (!normalized) {
+        invalidPhone += 1;
+        issues.push({ rowNumber, kind: 'invalid_phone', phone });
+      } else if (seenPhones.has(normalized)) {
+        duplicatePhones += 1;
+        issues.push({ rowNumber, kind: 'duplicate_phone', phone });
+      } else {
+        seenPhones.add(normalized);
+      }
+    }
+    if (mapping.email >= 0) {
+      const email = (row[mapping.email] ?? '').trim();
+      if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+        invalidEmail += 1;
+        issues.push({ rowNumber, kind: 'invalid_email', phone });
+      }
+    }
+    if (mapping.name >= 0) {
+      const name = (row[mapping.name] ?? '').trim();
+      if (name.length > 200) {
+        nameTooLong += 1;
+        issues.push({ rowNumber, kind: 'name_too_long', phone });
+      }
+    }
+    if (issues.length > before) rowsWithIssues += 1;
+  });
+
+  return {
+    summary: {
+      total: rows.length,
+      missingPhone,
+      invalidPhone,
+      invalidEmail,
+      duplicatePhones,
+      nameTooLong,
+      rowsWithIssues,
+      validRows: rows.length - rowsWithIssues,
+    },
+    issues,
+  };
+}
+
+/** Filters validation issues by row number, phone digits/text, or issue label. */
+export function filterImportIssues(
+  issues: readonly ImportValidationIssue[],
+  query: string,
+): readonly ImportValidationIssue[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return issues;
+  const digits = needle.replace(/\D/g, '');
+  return issues.filter((issue) => {
+    if (String(issue.rowNumber).includes(needle)) return true;
+    if (importValidationLabel(issue.kind).toLowerCase().includes(needle)) return true;
+    if (issue.phone.toLowerCase().includes(needle)) return true;
+    return digits.length > 0 && issue.phone.replace(/\D/g, '').includes(digits);
+  });
+}
+
+export interface ImportIssuePage {
+  readonly items: readonly ImportValidationIssue[];
+  readonly page: number;
+  readonly pageCount: number;
+  readonly total: number;
+}
+
+/** One clamped page of validation issues (1-based pages). */
+export function paginateImportIssues(
+  issues: readonly ImportValidationIssue[],
+  page: number,
+  pageSize: number,
+): ImportIssuePage {
+  const size = Math.max(1, pageSize);
+  const pageCount = Math.max(1, Math.ceil(issues.length / size));
+  const current = Math.min(Math.max(1, page), pageCount);
+  const start = (current - 1) * size;
+  return {
+    items: issues.slice(start, start + size),
+    page: current,
+    pageCount,
+    total: issues.length,
+  };
+}
+
+/** Downloadable template: canonical headers plus one synthetic example row. */
+export function buildContactImportTemplate(): string {
+  return buildCsv(
+    ['phone', 'name', 'email', 'groups', 'consent', 'suppressed'],
+    [['+256700000000', 'Example Person', 'person@example.com', 'Customers', 'no', 'no']],
+  );
+}
+
+/**
+ * Reconciles a completed import summary: every processed row must be
+ * accounted for exactly once as created, updated, unchanged or rejected.
+ */
+export function reconcileImportSummary(summary: ContactImportSummary): {
+  readonly accounted: number;
+  readonly matches: boolean;
+  readonly difference: number;
+} {
+  const accounted = summary.created + summary.updated + summary.unchanged + summary.rejected;
+  return {
+    accounted,
+    matches: accounted === summary.rowsProcessed,
+    difference: summary.rowsProcessed - accounted,
+  };
+}
+
 /** A short, safe description of a finished import. */
 export function summariseImport(summary: ContactImportSummary): string {
   return [

@@ -2,15 +2,22 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAX_IMPORT_BATCH_ROWS,
+  buildContactImportTemplate,
   buildCsv,
+  filterImportIssues,
   formatRejectedRows,
   importRejectionLabel,
+  importValidationLabel,
   importWarningLabel,
+  normalizeImportPhone,
+  paginateImportIssues,
   parseCsvCells,
+  reconcileImportSummary,
   spreadsheetSafeCell,
   splitCsvBatches,
   splitCsvRows,
   summariseImport,
+  validateImportRows,
 } from './contact-import';
 
 describe('contact import batching', () => {
@@ -172,5 +179,122 @@ describe('contact import wizard helpers', () => {
     expect(buildCsv(['row', 'reason'], [['2', '=SUM(A1:A9)']], { guardFormulas: true })).toBe(
       "row,reason\n2,'=SUM(A1:A9)\n",
     );
+  });
+});
+
+describe('contact import preview validation', () => {
+  it('normalizes Uganda-local and international phones like the server', () => {
+    expect(normalizeImportPhone('0700777001')).toBe('+256700777001');
+    expect(normalizeImportPhone('00256700777001')).toBe('+256700777001');
+    expect(normalizeImportPhone('+256 700 777 001')).toBe('+256700777001');
+    expect(normalizeImportPhone('+14155552671')).toBe('+14155552671');
+    expect(normalizeImportPhone('+256100000000')).toBeUndefined();
+    expect(normalizeImportPhone('123')).toBeUndefined();
+    expect(normalizeImportPhone('')).toBeUndefined();
+  });
+
+  it('counts missing, invalid, duplicate, email and long-name issues accurately', () => {
+    const longName = 'N'.repeat(201);
+    const result = validateImportRows(
+      [
+        ['0700777001', 'Alpha', 'alpha@example.invalid'],
+        ['+256700777001', 'Beta Duplicate', 'beta@example.invalid'],
+        ['', 'Missing Phone', 'missing@example.invalid'],
+        ['not-a-phone', 'Invalid Phone', 'invalid@example.invalid'],
+        ['+256700888002', 'Gamma', 'not-an-email'],
+        ['+256700888003', longName, 'long@example.invalid'],
+        ['+256700888004', 'Clean Row', 'clean@example.invalid'],
+      ],
+      { phone: 0, name: 1, email: 2 },
+    );
+
+    expect(result.summary).toEqual({
+      total: 7,
+      missingPhone: 1,
+      invalidPhone: 1,
+      invalidEmail: 1,
+      duplicatePhones: 1,
+      nameTooLong: 1,
+      rowsWithIssues: 5,
+      validRows: 2,
+    });
+    expect(result.issues.map((issue) => [issue.rowNumber, issue.kind])).toEqual([
+      [3, 'duplicate_phone'],
+      [4, 'missing_phone'],
+      [5, 'invalid_phone'],
+      [6, 'invalid_email'],
+      [7, 'name_too_long'],
+    ]);
+    expect(importValidationLabel('duplicate_phone')).toBe('Duplicate phone number in file');
+  });
+
+  it('filters by row, phone digits and label, and paginates with clamping', () => {
+    const { issues } = validateImportRows(
+      [
+        ['0700777001', 'Alpha', ''],
+        ['+256700777001', 'Duplicate', ''],
+        ['', 'Missing', ''],
+        ['+256700888002', 'Gamma', 'bad-email'],
+      ],
+      { phone: 0, name: 1, email: 2 },
+    );
+
+    expect(filterImportIssues(issues, 'duplicate').map((issue) => issue.rowNumber)).toEqual([3]);
+    expect(filterImportIssues(issues, '888002').map((issue) => issue.rowNumber)).toEqual([5]);
+    expect(filterImportIssues(issues, '5').map((issue) => issue.kind)).toContain('invalid_email');
+    expect(filterImportIssues(issues, '')).toHaveLength(issues.length);
+
+    const page = paginateImportIssues(issues, 99, 2);
+    expect(page.page).toBe(2);
+    expect(page.pageCount).toBe(2);
+    expect(page.items).toHaveLength(1);
+    expect(paginateImportIssues([], 3, 10)).toEqual({ items: [], page: 1, pageCount: 1, total: 0 });
+  });
+
+  it('builds a template with canonical headers and one example row', () => {
+    expect(parseCsvCells(buildContactImportTemplate())).toEqual([
+      ['phone', 'name', 'email', 'groups', 'consent', 'suppressed'],
+      ['+256700000000', 'Example Person', 'person@example.com', 'Customers', 'no', 'no'],
+    ]);
+  });
+
+  it('reconciles a completed summary against its processed row count', () => {
+    const base = {
+      importId: 'imp-1',
+      status: 'COMPLETED' as const,
+      nextBatchNumber: 1,
+      rowsProcessed: 10,
+      created: 6,
+      updated: 2,
+      unchanged: 1,
+      rejected: 1,
+      warnings: 0,
+      createdAt: '2026-10-27T00:00:00.000Z',
+      completedAt: '2026-10-27T00:01:00.000Z',
+    };
+    expect(reconcileImportSummary(base)).toEqual({ accounted: 10, matches: true, difference: 0 });
+    expect(reconcileImportSummary({ ...base, created: 5 })).toEqual({
+      accounted: 9,
+      matches: false,
+      difference: 1,
+    });
+  });
+
+  it('validates and splits a large synthetic file efficiently', () => {
+    const rows = Array.from({ length: 20_000 }, (_, index) => [
+      `+2567${String(index).padStart(8, '0')}`,
+      `Person ${index}`,
+      `person${index}@example.invalid`,
+    ]);
+    const started = performance.now();
+    const result = validateImportRows(rows, { phone: 0, name: 1, email: 2 });
+    const batches = splitCsvBatches(buildCsv(['phone', 'name', 'email'], rows));
+    const elapsed = performance.now() - started;
+
+    expect(result.summary.validRows).toBe(20_000);
+    expect(result.summary.rowsWithIssues).toBe(0);
+    expect(batches.batches).toHaveLength(80);
+    expect(batches.dataRows).toBe(20_000);
+    expect(elapsed).toBeLessThan(5_000);
   });
 });

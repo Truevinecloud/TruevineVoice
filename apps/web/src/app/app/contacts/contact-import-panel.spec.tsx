@@ -60,6 +60,40 @@ async function click(label: string): Promise<void> {
   });
 }
 
+/** The confirmation dialog portals outside the panel host element. */
+async function clickConfirm(label: string): Promise<void> {
+  const dialog = document.querySelector('section[aria-labelledby="confirm-dialog-title"]');
+  if (!dialog) throw new Error('Missing confirmation dialog');
+  const element = [...dialog.querySelectorAll('button')].find(
+    (entry) => entry.textContent?.trim() === label,
+  );
+  if (!element) throw new Error(`Missing confirm button: ${label}`);
+  await act(async () => {
+    element.click();
+  });
+}
+
+/** Map -> Validate -> Review -> accessible confirmation dialog. */
+async function startImport(total: number): Promise<void> {
+  await click('Continue to validation');
+  await click('Continue to review');
+  await click(`Import ${total} contacts`);
+  await clickConfirm(`Import ${total} contacts`);
+}
+
+async function typeInto(selector: string, value: string): Promise<void> {
+  const element = host.querySelector<HTMLInputElement>(selector);
+  if (!element) throw new Error(`Missing input: ${selector}`);
+  const setter = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    'value',
+  )?.set;
+  await act(async () => {
+    setter?.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
 /** 251 data rows become two batches at the API limit of 250. */
 function csvWith(rows: number): string {
   return [
@@ -144,12 +178,19 @@ describe('ContactImportPanel', () => {
       root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
-    await click('Continue to review');
+    await click('Continue to validation');
 
+    expect(host.textContent).toContain('Step 3 of 5: Validate rows');
     expect(host.textContent).toContain('Total rows');
     expect(host.textContent).toContain('251');
+    expect(host.textContent).toContain('No issues found');
 
+    await click('Continue to review');
+    expect(host.textContent).toContain('Step 4 of 5: Review and confirm');
     await click('Import 251 contacts');
+    // Nothing is sent until the confirmation dialog is confirmed.
+    expect(requests).toHaveLength(0);
+    await clickConfirm('Import 251 contacts');
 
     expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
       'POST /api/organizations/org-a/contact-imports',
@@ -165,6 +206,8 @@ describe('ContactImportPanel', () => {
 
     expect(host.textContent).toContain('Import complete');
     expect(host.textContent).toContain('251 rows processed');
+    expect(host.textContent).toContain('Rows processed');
+    expect(host.textContent).toContain('Report check: 251 of 251 processed rows are accounted for');
     expect(host.textContent).toContain('Warnings include CSV consent values');
     expect(onImported).toHaveBeenCalledTimes(1);
   });
@@ -175,9 +218,7 @@ describe('ContactImportPanel', () => {
       root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
-    await click('Continue to review');
-
-    await click('Import 251 contacts');
+    await startImport(251);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Batch write failed.');
     expect(host.textContent).toContain('Resume import');
 
@@ -219,8 +260,7 @@ describe('ContactImportPanel', () => {
       root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
     });
     await chooseFile(csvWith(251));
-    await click('Continue to review');
-    await click('Import 251 contacts');
+    await startImport(251);
 
     expect(host.textContent).toContain('Rejected rows were not imported');
     expect(host.textContent).toContain('row 3 (phone number not recognised)');
@@ -240,8 +280,7 @@ describe('ContactImportPanel', () => {
     });
     const csv = csvWith(251).replace('Person 0', '"Person\nzero"');
     await chooseFile(csv);
-    await click('Continue to review');
-    await click('Import 251 contacts');
+    await startImport(251);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain('Batch write failed.');
     await click('Resume import');
 
@@ -266,5 +305,106 @@ describe('ContactImportPanel', () => {
       'The file has a header but no contact rows.',
     );
     expect(requests).toHaveLength(0);
+  });
+
+  it('shows searchable, paginated validation issues with duplicate management guidance', async () => {
+    await act(async () => {
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
+    });
+    const lines = [
+      'phone,name,email',
+      '0700777001,Alpha,alpha@example.invalid',
+      '+256700777001,Beta Duplicate,beta@example.invalid',
+      ...Array.from({ length: 11 }, (_, i) => `,Missing ${i},missing${i}@example.invalid`),
+      '+256700888002,Gamma,not-an-email',
+    ];
+    await chooseFile(lines.join('\n'));
+    await click('Continue to validation');
+
+    expect(host.textContent).toContain('Search validation results');
+    expect(host.textContent).toContain('Duplicate phone numbers in file');
+    expect(host.textContent).toContain('Page 1 of 2');
+    expect(host.textContent).toContain('of 13 issues');
+
+    await click('Next issues');
+    expect(host.textContent).toContain('Page 2 of 2');
+
+    await typeInto('#import-issue-search', 'duplicate');
+    expect(host.textContent).toContain('Duplicate phone number in file');
+    expect(host.textContent).toContain('of 1 issues');
+    expect(host.querySelector('.contact-import-table')?.textContent).not.toContain(
+      'Missing phone number',
+    );
+
+    await typeInto('#import-issue-search', '888002');
+    expect(host.textContent).toContain('Email address not recognised');
+    expect(requests).toHaveLength(0);
+  });
+
+  it('cancelling the confirmation dialog sends no import requests', async () => {
+    await act(async () => {
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
+    });
+    await chooseFile('phone,name\n+256700000001,Ada\n+256700000002,Bob');
+    await click('Continue to validation');
+    await click('Continue to review');
+    await click('Import 2 contacts');
+
+    expect(
+      document.querySelector('section[aria-labelledby="confirm-dialog-title"]')?.textContent,
+    ).toContain('Import contacts?');
+    await clickConfirm('Cancel');
+
+    expect(requests).toHaveLength(0);
+    expect(host.textContent).toContain('Estimated batches');
+  });
+
+  it('prevents mapping one column to two fields and reports completion to the toast callback', async () => {
+    const onCompleted = vi.fn();
+    await act(async () => {
+      root.render(
+        <ContactImportPanel
+          organizationId="org-a"
+          onImported={onImported}
+          onCompleted={onCompleted}
+          onClose={onClose}
+        />,
+      );
+    });
+    await chooseFile('phone,name,email\n+256700000001,Ada,ada@example.invalid');
+
+    const emailPhoneOption = host.querySelector<HTMLOptionElement>(
+      '#import-map-email option[value="0"]',
+    );
+    expect(emailPhoneOption?.disabled).toBe(true);
+
+    await startImport(1);
+    expect(onCompleted).toHaveBeenCalledTimes(1);
+    expect(onCompleted.mock.calls[0]![0]).toMatchObject({ importId: 'imp-1', created: 200 });
+    expect(host.textContent).toContain('Step 5 of 5: Import complete');
+  });
+
+  it('maps groups and suppression columns, previews samples, and reports file and reference', async () => {
+    await act(async () => {
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
+    });
+    await chooseFile(
+      'mobile,full name,email,group,opted_in,do_not_contact\n+256700000001,Ada,ada@example.invalid,Customers;VIP,yes,no',
+      'grouped.csv',
+    );
+
+    // Sample preview shows the file's own values under its own headers.
+    expect(host.textContent).toContain('Sample of the first 1 rows');
+    expect(host.textContent).toContain('Ada');
+
+    await startImport(1);
+
+    const csv = (requests[1]!.body as { csv: string }).csv;
+    expect(csv.split('\n')[0]).toBe('phone,name,email,groups,consent,suppressed');
+    expect(csv).toContain('Customers;VIP');
+    expect(host.textContent).toContain('grouped.csv');
+    expect(host.textContent).toContain('Import reference');
+    expect(host.textContent).toContain('imp-1');
+    expect(host.textContent).toContain('COMPLETED');
   });
 });
