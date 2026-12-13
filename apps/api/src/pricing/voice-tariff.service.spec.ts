@@ -328,6 +328,147 @@ describe('VoiceTariffService', () => {
         select: { id: true },
       });
     });
+
+    it('records platform authority in the audit scope without changing the actor', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValue(undefined);
+      prisma.voiceTariff.create.mockResolvedValue({ id: 'new-tariff' });
+
+      await service.createTariff(
+        ORG,
+        'user-1',
+        {
+          name: 'New',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+        },
+        'PLATFORM',
+      );
+
+      expect(prisma.securityAuditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: ORG,
+          actorUserId: 'user-1',
+          action: 'organization.tariff.created',
+          scope: 'PLATFORM',
+          outcome: 'SUCCESS',
+        }),
+      });
+    });
+  });
+
+  describe('updateDraftTariff', () => {
+    const INPUT = {
+      name: 'Edited',
+      currency: 'UGX',
+      ratePerSecondMinor: 20n,
+      customerChargeMinor: 0n,
+      effectiveFrom: new Date('2026-07-01T00:00:00Z'),
+      effectiveUntil: null,
+      provider: 'at',
+    };
+    const DRAFT = {
+      id: 'tariff-1',
+      organizationId: ORG,
+      name: 'Standard',
+      currency: 'UGX',
+      ratePerSecondMinor: 10n,
+      customerChargeMinor: 1000n,
+      effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+      effectiveUntil: null,
+      provider: 'at',
+      status: 'DRAFT',
+    };
+
+    it('throws tariff_not_found when the tariff does not exist', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.updateDraftTariff(ORG, 'missing', 'user-1', INPUT),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.voiceTariff.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses to edit an approved tariff and leaves the row untouched', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue({ ...DRAFT, status: 'APPROVED' });
+
+      await expect(
+        service.updateDraftTariff(ORG, 'tariff-1', 'user-1', INPUT),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.voiceTariff.update).not.toHaveBeenCalled();
+      expect(prisma.securityAuditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('updates a draft and writes before/after audit evidence', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue(DRAFT);
+
+      await service.updateDraftTariff(ORG, 'tariff-1', 'user-1', INPUT);
+
+      expect(prisma.voiceTariff.update).toHaveBeenCalledWith({
+        where: { organizationId_id: { organizationId: ORG, id: 'tariff-1' } },
+        data: {
+          name: 'Edited',
+          currency: 'UGX',
+          ratePerSecondMinor: 20n,
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-07-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'at',
+        },
+      });
+      expect(prisma.securityAuditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          organizationId: ORG,
+          actorUserId: 'user-1',
+          action: 'organization.tariff.updated',
+          scope: 'ORGANIZATION',
+          targetType: 'voice_tariff',
+          targetId: 'tariff-1',
+        }),
+      });
+    });
+
+    it('refuses an edit whose window would overlap an approved tariff', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue(DRAFT);
+      prisma.voiceTariff.findFirst.mockResolvedValue({ id: 'approved-1' });
+
+      await expect(
+        service.updateDraftTariff(ORG, 'tariff-1', 'user-1', INPUT),
+      ).rejects.toThrow(ConflictException);
+
+      expect(prisma.voiceTariff.update).not.toHaveBeenCalled();
+      expect(prisma.voiceTariff.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            organizationId: ORG,
+            status: 'APPROVED',
+            id: { not: 'tariff-1' },
+          }),
+        }),
+      );
+    });
+
+    it('records PLATFORM scope for a platform-authority edit', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue(DRAFT);
+
+      await service.updateDraftTariff(ORG, 'tariff-1', 'platform-user', INPUT, 'PLATFORM');
+
+      expect(prisma.securityAuditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: 'platform-user',
+          scope: 'PLATFORM',
+        }),
+      });
+    });
   });
 
   describe('updateTariffStatus', () => {
@@ -349,6 +490,26 @@ describe('VoiceTariffService', () => {
       expect(prisma.voiceTariff.update).toHaveBeenCalledWith({
         where: { organizationId_id: { organizationId: ORG, id: 'tariff-1' } },
         data: { status: 'APPROVED' },
+      });
+    });
+
+    it('records PLATFORM scope when a platform operator changes the status', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue({
+        id: 'tariff-1',
+        organizationId: ORG,
+        name: 'Standard',
+        status: 'DRAFT',
+      });
+
+      await service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'platform-user', 'PLATFORM');
+
+      expect(prisma.securityAuditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: 'platform-user',
+          action: 'organization.tariff.status_changed',
+          scope: 'PLATFORM',
+        }),
       });
     });
   });

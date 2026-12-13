@@ -43,6 +43,7 @@ import { BillingAdminController } from '../src/billing-admin/billing-admin.contr
 import { PaymentProvidersController } from '../src/payments/payment-providers.controller.js';
 import { EmailProvidersController } from '../src/email-providers/email-providers.controller.js';
 import { PaymentIntentsController } from '../src/payments/payment-intents.controller.js';
+import { TariffController } from '../src/pricing/tariff.controller.js';
 import { PLATFORM_ROLES, canActAsPlatform, type PlatformPermission } from '@truevine/auth';
 import { PRINCIPAL } from '../src/auth/principal.js';
 import { FakeAuditStore } from './fakes/auth.fakes.js';
@@ -106,6 +107,12 @@ const MUTATING_HANDLERS = new Set([
   'OrganizationsController.acceptInvitation',
   'OrganizationsController.activateInvitation',
   'OrganizationsController.transferOwnership',
+  'TariffController.createTariff',
+  'TariffController.updateDraftTariff',
+  'TariffController.updateTariffStatus',
+  'TariffController.createPlatformTariff',
+  'TariffController.updatePlatformDraftTariff',
+  'TariffController.updatePlatformTariffStatus',
 ]);
 
 /**
@@ -148,6 +155,7 @@ const ROUTES = [
   ...handlersOf(TechnicalController),
   ...handlersOf(AuditController),
   ...handlersOf(OperationsController),
+  ...handlersOf(TariffController),
 ];
 
 describe('route guard coverage', () => {

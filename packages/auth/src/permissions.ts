@@ -90,6 +90,12 @@ export const PLATFORM_PERMISSIONS = [
   'platform:operations:write',
   'platform:billing:read',
   'platform:billing:refund',
+  // Organisation tariff administration through platform-scoped routes. Held by
+  // PLATFORM_OWNER alone: a pricing change applies to every future call for a
+  // tenant and is a commercial decision, not routine billing support. It is
+  // deliberately separate from `platform:billing:refund`, which BILLING_ADMIN
+  // holds for wallet corrections.
+  'platform:billing:write',
   'platform:support:read',
   'platform:support:diagnostics',
   'platform:support:access',

@@ -1,9 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 
-import { OrganizationGuard } from '../auth/organization.guard.js';
-import { ORGANIZATION_PERMISSION } from '../auth/permission.decorators.js';
+import { CsrfGuard } from '../auth/csrf.guard.js';
+import { OrganizationGuard, PlatformGuard } from '../auth/organization.guard.js';
+import {
+  ORGANIZATION_PERMISSION,
+  PLATFORM_PERMISSION,
+} from '../auth/permission.decorators.js';
 import { type Principal } from '../auth/principal.js';
 import { SessionGuard } from '../auth/session.guard.js';
 import { TariffController } from './tariff.controller.js';
@@ -60,8 +68,13 @@ function makeController(overrides: {
     readCustomOrganizationGrants?: ReturnType<typeof vi.fn>;
   };
   auditStore?: { record: ReturnType<typeof vi.fn> };
-  tariff?: { listTariffs: ReturnType<typeof vi.fn> };
-}): {
+  tariff?: {
+    listTariffs?: ReturnType<typeof vi.fn>;
+    createTariff?: ReturnType<typeof vi.fn>;
+    updateDraftTariff?: ReturnType<typeof vi.fn>;
+    updateTariffStatus?: ReturnType<typeof vi.fn>;
+  };
+} = {}): {
   controller: TariffController;
   organizationStore: {
     findMembership: ReturnType<typeof vi.fn>;
@@ -69,7 +82,12 @@ function makeController(overrides: {
     readCustomOrganizationGrants: ReturnType<typeof vi.fn>;
   };
   auditStore: { record: ReturnType<typeof vi.fn> };
-  tariff: { listTariffs: ReturnType<typeof vi.fn> };
+  tariff: {
+    listTariffs: ReturnType<typeof vi.fn>;
+    createTariff: ReturnType<typeof vi.fn>;
+    updateDraftTariff: ReturnType<typeof vi.fn>;
+    updateTariffStatus: ReturnType<typeof vi.fn>;
+  };
 } {
   const organizationStore = {
     findMembership: vi.fn().mockResolvedValue(undefined),
@@ -83,7 +101,13 @@ function makeController(overrides: {
     ...overrides.organizationStore,
   };
   const auditStore = { record: vi.fn(), ...overrides.auditStore };
-  const tariff = { listTariffs: vi.fn().mockResolvedValue(TARIFFS), ...overrides.tariff };
+  const tariff = {
+    listTariffs: vi.fn().mockResolvedValue(TARIFFS),
+    createTariff: vi.fn().mockResolvedValue({ id: 'new-tariff' }),
+    updateDraftTariff: vi.fn().mockResolvedValue(undefined),
+    updateTariffStatus: vi.fn().mockResolvedValue(undefined),
+    ...overrides.tariff,
+  };
   const controller = new TariffController(
     tariff as never,
     organizationStore as never,
@@ -121,6 +145,35 @@ describe('TariffController listTariffs authorization', () => {
     expect(result).toEqual(SERIALIZED_TARIFFS);
     expect(tariff.listTariffs).toHaveBeenCalledWith(ORG_ID);
     expect(organizationStore.findMembership).not.toHaveBeenCalled();
+  });
+
+  it('refuses platform reads of a suspended organization', async () => {
+    const { controller, tariff } = makeController({
+      organizationStore: {
+        findOrganizationById: vi.fn().mockResolvedValue({
+          id: ORG_ID,
+          name: 'Test Org',
+          slug: 'test-org',
+          suspendedAt: new Date(),
+        }),
+      },
+    });
+
+    await expect(
+      controller.listTariffs(makePrincipal({ platformRole: 'BILLING_ADMIN' }), ORG_ID),
+    ).rejects.toThrow(ForbiddenException);
+    expect(tariff.listTariffs).not.toHaveBeenCalled();
+  });
+
+  it('refuses platform reads of an organization that does not exist', async () => {
+    const { controller, tariff } = makeController({
+      organizationStore: { findOrganizationById: vi.fn().mockResolvedValue(undefined) },
+    });
+
+    await expect(
+      controller.listTariffs(makePrincipal({ platformRole: 'BILLING_ADMIN' }), ORG_ID),
+    ).rejects.toThrow(NotFoundException);
+    expect(tariff.listTariffs).not.toHaveBeenCalled();
   });
 
   it('allows an org member with billing read', async () => {
@@ -336,21 +389,188 @@ describe('TariffController listTariffs authorization', () => {
   });
 
   it('requires billing:update organization permission for tariff mutations', () => {
-    expect(
-      Reflect.getMetadata(ORGANIZATION_PERMISSION, TariffController.prototype.createTariff),
-    ).toBe('billing:update');
-    expect(
-      Reflect.getMetadata(ORGANIZATION_PERMISSION, TariffController.prototype.updateTariffStatus),
-    ).toBe('billing:update');
+    for (const handler of [
+      'createTariff',
+      'updateDraftTariff',
+      'updateTariffStatus',
+    ] as const) {
+      expect(
+        Reflect.getMetadata(ORGANIZATION_PERMISSION, TariffController.prototype[handler]),
+      ).toBe('billing:update');
+      expect(
+        Reflect.getMetadata(PLATFORM_PERMISSION, TariffController.prototype[handler]),
+      ).toBeUndefined();
 
-    const createGuards = (Reflect.getMetadata(GUARDS_METADATA, TariffController.prototype.createTariff) ??
-      []) as readonly unknown[];
-    expect(createGuards).toContain(SessionGuard);
-    expect(createGuards).toContain(OrganizationGuard);
+      const guards = (Reflect.getMetadata(GUARDS_METADATA, TariffController.prototype[handler]) ??
+        []) as readonly unknown[];
+      expect(guards).toContain(SessionGuard);
+      expect(guards).toContain(OrganizationGuard);
+      expect(guards).toContain(CsrfGuard);
+    }
 
     // Unauthenticated callers never reach listTariffs: SessionGuard runs first.
     const listGuards = (Reflect.getMetadata(GUARDS_METADATA, TariffController.prototype.listTariffs) ??
       []) as readonly unknown[];
     expect(listGuards).toContain(SessionGuard);
+  });
+
+  it('declares platform:billing:write and PlatformGuard on platform tariff mutations', () => {
+    for (const handler of [
+      'createPlatformTariff',
+      'updatePlatformDraftTariff',
+      'updatePlatformTariffStatus',
+    ] as const) {
+      expect(
+        Reflect.getMetadata(PLATFORM_PERMISSION, TariffController.prototype[handler]),
+      ).toBe('platform:billing:write');
+      // Platform authority is never expressed as an organization permission.
+      expect(
+        Reflect.getMetadata(ORGANIZATION_PERMISSION, TariffController.prototype[handler]),
+      ).toBeUndefined();
+
+      const guards = (Reflect.getMetadata(GUARDS_METADATA, TariffController.prototype[handler]) ??
+        []) as readonly unknown[];
+      expect(guards).toContain(SessionGuard);
+      expect(guards).toContain(PlatformGuard);
+      expect(guards).toContain(CsrfGuard);
+    }
+  });
+
+  it('rejects a malformed rate with 400 instead of an uncaught BigInt error', async () => {
+    const { controller, tariff } = makeController();
+
+    await expect(
+      controller.createTariff({ organizationId: ORG_ID }, { userId: 'user-1' }, {
+        ...TARIFF_BODY,
+        ratePerSecondMinor: 'not-a-number',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(tariff.createTariff).not.toHaveBeenCalled();
+  });
+});
+
+const TARIFF_ID = '33333333-3333-3333-3333-333333333333';
+const TARIFF_BODY = {
+  name: 'Standard UGX',
+  currency: 'ugx',
+  ratePerSecondMinor: '100',
+  customerChargeMinor: '0',
+  effectiveFrom: '2026-06-01T00:00:00.000Z',
+  effectiveUntil: null,
+  provider: 'generic',
+};
+
+describe('TariffController platform tariff writes', () => {
+  it('creates without a membership and attributes the mutation to PLATFORM', async () => {
+    const { controller, tariff, organizationStore } = makeController();
+
+    const result = await controller.createPlatformTariff(
+      ORG_ID,
+      makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+      TARIFF_BODY,
+    );
+
+    expect(result).toEqual({ id: 'new-tariff' });
+    expect(organizationStore.findMembership).not.toHaveBeenCalled();
+    expect(tariff.createTariff).toHaveBeenCalledWith(
+      ORG_ID,
+      'user-1',
+      expect.objectContaining({
+        name: 'Standard UGX',
+        currency: 'UGX',
+        ratePerSecondMinor: 100n,
+        customerChargeMinor: 0n,
+        provider: 'generic',
+      }),
+      'PLATFORM',
+    );
+  });
+
+  it('refuses an organization that does not exist', async () => {
+    const { controller, tariff } = makeController({
+      organizationStore: { findOrganizationById: vi.fn().mockResolvedValue(undefined) },
+    });
+
+    await expect(
+      controller.createPlatformTariff(
+        ORG_ID,
+        makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+        TARIFF_BODY,
+      ),
+    ).rejects.toThrow(NotFoundException);
+    expect(tariff.createTariff).not.toHaveBeenCalled();
+  });
+
+  it('refuses a suspended organization', async () => {
+    const { controller, tariff } = makeController({
+      organizationStore: {
+        findOrganizationById: vi.fn().mockResolvedValue({
+          id: ORG_ID,
+          name: 'Test Org',
+          slug: 'test-org',
+          suspendedAt: new Date(),
+        }),
+      },
+    });
+
+    await expect(
+      controller.createPlatformTariff(
+        ORG_ID,
+        makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+        TARIFF_BODY,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(tariff.createTariff).not.toHaveBeenCalled();
+  });
+
+  it('refuses a malformed organization id before reading the store', async () => {
+    const { controller, organizationStore } = makeController();
+
+    await expect(
+      controller.createPlatformTariff(
+        'not-a-uuid',
+        makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+        TARIFF_BODY,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(organizationStore.findOrganizationById).not.toHaveBeenCalled();
+  });
+
+  it('updates a draft through the platform route with PLATFORM audit scope', async () => {
+    const { controller, tariff } = makeController();
+
+    await controller.updatePlatformDraftTariff(
+      ORG_ID,
+      TARIFF_ID,
+      makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+      TARIFF_BODY,
+    );
+
+    expect(tariff.updateDraftTariff).toHaveBeenCalledWith(
+      ORG_ID,
+      TARIFF_ID,
+      'user-1',
+      expect.objectContaining({ ratePerSecondMinor: 100n }),
+      'PLATFORM',
+    );
+  });
+
+  it('updates status through the platform route with PLATFORM audit scope', async () => {
+    const { controller, tariff } = makeController();
+
+    await controller.updatePlatformTariffStatus(
+      ORG_ID,
+      TARIFF_ID,
+      makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+      { status: 'APPROVED' },
+    );
+
+    expect(tariff.updateTariffStatus).toHaveBeenCalledWith(
+      ORG_ID,
+      TARIFF_ID,
+      'APPROVED',
+      'user-1',
+      'PLATFORM',
+    );
   });
 });

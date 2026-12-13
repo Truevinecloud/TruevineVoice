@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'r
 import Link from 'next/link';
 
 import { api, ApiError } from '../../../../lib/api';
-import { validateTariffDraft } from '../../../../lib/tariff-draft';
+import { resolveTariffAccess, type TariffAccess } from '../../../../lib/tariff-access';
+import { toDateTimeLocal, validateTariffDraft } from '../../../../lib/tariff-draft';
 
 export type TariffRow = {
   readonly id: string;
@@ -55,6 +56,7 @@ type MembershipSummary = {
 };
 
 type MeView = {
+  readonly platformRole: string | null;
   readonly memberships: readonly MembershipSummary[];
 };
 
@@ -80,8 +82,8 @@ export default function OrganizationTariffsPage({
   const [state, setState] = useState<PageState>('loading');
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [error, setError] = useState('');
-  const [organizationName, setOrganizationName] = useState('');
-  const [canUpdate, setCanUpdate] = useState<boolean | null>(null);
+  const [access, setAccess] = useState<TariffAccess | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [createName, setCreateName] = useState('');
   const [createCurrency, setCreateCurrency] = useState('UGX');
@@ -127,19 +129,19 @@ export default function OrganizationTariffsPage({
       try {
         const me = await api<MeView>('/me');
         if (!active) return;
-        const memberships = Array.isArray(me.memberships) ? me.memberships : [];
-        const membership = memberships.find(
-          (m) => m.organizationId === organizationId,
+        setAccess(
+          resolveTariffAccess({
+            organizationId,
+            platformRole: typeof me.platformRole === 'string' ? me.platformRole : null,
+            memberships: Array.isArray(me.memberships) ? me.memberships : [],
+          }),
         );
-        if (membership) {
-          setOrganizationName(membership.organizationName);
-          const permissions = Array.isArray(membership.permissions) ? membership.permissions : [];
-          setCanUpdate(permissions.includes('billing:update'));
-        } else {
-          setCanUpdate(false);
-        }
       } catch {
-        if (active) setCanUpdate(false);
+        if (active) {
+          setAccess(
+            resolveTariffAccess({ organizationId, platformRole: null, memberships: [] }),
+          );
+        }
       }
     })();
     return () => {
@@ -151,7 +153,33 @@ export default function OrganizationTariffsPage({
     void load();
   }, [load]);
 
-  async function submitCreateTariff(event: FormEvent) {
+  function resetForm() {
+    setEditingId(null);
+    setCreateName('');
+    setCreateCurrency('UGX');
+    setCreateRate('');
+    setCreateCustomerCharge('');
+    setCreateEffectiveFrom('');
+    setCreateEffectiveUntil('');
+    setCreateProvider('');
+  }
+
+  function startEdit(tariff: TariffRow) {
+    setEditingId(tariff.id);
+    setCreateName(tariff.name);
+    setCreateCurrency(tariff.currency);
+    setCreateRate(tariff.ratePerSecondMinor);
+    setCreateCustomerCharge(tariff.customerChargeMinor);
+    setCreateEffectiveFrom(toDateTimeLocal(tariff.effectiveFrom));
+    setCreateEffectiveUntil(
+      tariff.effectiveUntil ? toDateTimeLocal(tariff.effectiveUntil) : '',
+    );
+    setCreateProvider(tariff.provider);
+    setCreateError('');
+    setActionError('');
+  }
+
+  async function submitTariff(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
     // Amounts are integer minor units end-to-end (see lib/tariff-draft):
@@ -170,20 +198,19 @@ export default function OrganizationTariffsPage({
       setCreateError(validation.error);
       return;
     }
+    const basePath = access?.writeBasePath;
+    if (!basePath) {
+      setCreateError('Your role cannot create or manage tariffs.');
+      return;
+    }
 
     setCreateBusy(true);
     try {
-      await api(`/admin/organizations/${organizationId}/tariffs`, {
-        method: 'POST',
+      await api(editingId ? `${basePath}/${editingId}` : basePath, {
+        method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify(validation.value),
       });
-      setCreateName('');
-      setCreateCurrency('UGX');
-      setCreateRate('');
-      setCreateCustomerCharge('');
-      setCreateEffectiveFrom('');
-      setCreateEffectiveUntil('');
-      setCreateProvider('');
+      resetForm();
       setState('loading');
       setError('');
       void load();
@@ -191,7 +218,10 @@ export default function OrganizationTariffsPage({
       setCreateError(
         caught instanceof ApiError && caught.detail
           ? caught.detail
-          : messageFor(caught, 'Failed to create tariff.'),
+          : messageFor(
+              caught,
+              editingId ? 'Failed to save tariff changes.' : 'Failed to create tariff.',
+            ),
       );
     } finally {
       setCreateBusy(false);
@@ -205,13 +235,16 @@ export default function OrganizationTariffsPage({
   }
 
   async function changeTariffStatus(tariffId: string, status: TariffStatus) {
+    const basePath = access?.writeBasePath;
+    if (!basePath) return;
     setActionBusy(tariffId);
     setActionError('');
     try {
-      await api(`/admin/organizations/${organizationId}/tariffs/${tariffId}/status`, {
+      await api(`${basePath}/${tariffId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
+      if (editingId === tariffId) resetForm();
       setError('');
       void load();
     } catch (caught) {
@@ -225,7 +258,7 @@ export default function OrganizationTariffsPage({
     }
   }
 
-  const canWrite = canUpdate === true;
+  const canWrite = access?.canWrite === true;
 
   return (
     <main className="operations-shell platform-admin-shell">
@@ -267,7 +300,7 @@ export default function OrganizationTariffsPage({
           <section className="card">
             <div className="section-heading">
               <h2>
-                Organization: {organizationName || organizationId}
+                Organization: {access?.organizationName || organizationId}
               </h2>
               <span>Voice tariff management</span>
             </div>
@@ -325,6 +358,13 @@ export default function OrganizationTariffsPage({
                               <button
                                 type="button"
                                 disabled={actionBusy === tariff.id}
+                                onClick={() => startEdit(tariff)}
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusy === tariff.id}
                                 onClick={() => void changeTariffStatus(tariff.id, 'APPROVED')}
                               >
                                 {actionBusy === tariff.id ? 'Approving…' : 'Approve'}
@@ -350,10 +390,11 @@ export default function OrganizationTariffsPage({
               </div>
             )}
 
-            <h3>Create draft tariff</h3>
+            <h3>{editingId ? 'Edit draft tariff' : 'Create draft tariff'}</h3>
             <p className="footnote">
-              Draft tariffs must be approved by a billing administrator before campaigns can use
-              them. Rates are in minor units per second.
+              {editingId
+                ? 'Only a draft can be edited. Saving replaces the draft details; an approved tariff is immutable and must be replaced by a new tariff with its own effective window.'
+                : 'Draft tariffs must be approved by a billing administrator before campaigns can use them. Rates are in minor units per second.'}
             </p>
             {createError && (
               <p className="notice form-error" role="alert">
@@ -361,7 +402,7 @@ export default function OrganizationTariffsPage({
               </p>
             )}
             {canWrite ? (
-              <form className="search-bar" onSubmit={submitCreateTariff}>
+              <form className="search-bar" onSubmit={submitTariff}>
                 <label>
                   Name
                   <input
@@ -432,10 +473,21 @@ export default function OrganizationTariffsPage({
                   />
                 </label>
                 <button disabled={createBusy} type="submit">
-                  {createBusy ? 'Creating…' : 'Create draft tariff'}
+                  {editingId
+                    ? createBusy
+                      ? 'Saving…'
+                      : 'Save draft changes'
+                    : createBusy
+                      ? 'Creating…'
+                      : 'Create draft tariff'}
                 </button>
+                {editingId && (
+                  <button type="button" className="quiet-button" onClick={resetForm}>
+                    Cancel edit
+                  </button>
+                )}
               </form>
-            ) : canUpdate === null ? (
+            ) : access === null ? (
               // Permission not known yet: do not claim denial before /me resolves.
               <p className="field-hint" role="status">
                 Checking your tariff permissions…

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { parseMinorUnitAmount, validateTariffDraft, type TariffDraftInput } from './tariff-draft';
+import {
+  parseMinorUnitAmount,
+  toDateTimeLocal,
+  validateTariffDraft,
+  type TariffDraftInput,
+} from './tariff-draft';
 
 const valid: TariffDraftInput = {
   name: 'Standard UGX',
@@ -69,5 +74,20 @@ describe('tariff draft minor-unit conversion', () => {
   it('enforces the stored field lengths for name and provider', () => {
     expect(validateTariffDraft({ ...valid, name: 'x'.repeat(121) }).ok).toBe(false);
     expect(validateTariffDraft({ ...valid, provider: 'p'.repeat(33) }).ok).toBe(false);
+  });
+});
+
+describe('toDateTimeLocal', () => {
+  it('formats an API timestamp for the datetime-local input without changing the instant', () => {
+    const iso = '2026-06-01T12:34:56.000Z';
+    const local = toDateTimeLocal(iso);
+
+    expect(local).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    // The input has minute precision; the instant it represents is unchanged.
+    expect(new Date(local).getTime()).toBe(new Date('2026-06-01T12:34:00.000Z').getTime());
+  });
+
+  it('returns an empty value for an unparseable timestamp', () => {
+    expect(toDateTimeLocal('not-a-date')).toBe('');
   });
 });
