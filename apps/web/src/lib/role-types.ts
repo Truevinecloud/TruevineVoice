@@ -9,6 +9,8 @@ export interface Role {
   readonly assignedUserCount: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt: string | null;
+  readonly archivedByUserId: string | null;
 }
 
 export interface RolesResponse {

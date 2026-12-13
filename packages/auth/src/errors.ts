@@ -54,6 +54,8 @@ export const AUTH_ERROR_CODES = [
   'role_not_found',
   'self_unassignment',
   'system_role_protected',
+  'role_archived',
+  'role_not_archived',
 ] as const;
 
 export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];

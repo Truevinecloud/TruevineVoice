@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import {
   assertKnownAuditAction,
   auditReason,
@@ -6,12 +6,21 @@ import {
   PLATFORM_ROLE_PERMISSIONS,
   type PlatformRole,
   PLATFORM_ROLES,
+  ORGANIZATION_ROLE_PERMISSIONS,
+  ORGANIZATION_ROLES,
+  ORGANIZATION_PERMISSIONS,
+  PLATFORM_PERMISSIONS,
 } from '@truevine/auth';
 
 import { AUDIT_STORE } from '../auth/tokens.js';
 import type { AuditStore } from '../auth/auth.store.js';
 import { PLATFORM_ADMIN_STORE } from './tokens.js';
 import type { PlatformAdminReason, PlatformAdminStore } from './platform-admin.store.js';
+import type { PlatformCustomerUserStore } from './platform-user.store.js';
+import { PLATFORM_CUSTOMER_USER_STORE } from './tokens.js';
+import { EMAIL_SENDER, WEB_PUBLIC_URL } from '../auth/tokens.js';
+import type { EmailSender } from '@truevine/messaging';
+import { emailVerificationMessage, invitationMessage, passwordResetMessage } from '@truevine/messaging';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -24,7 +33,230 @@ export class PlatformAdminService {
   constructor(
     @Inject(PLATFORM_ADMIN_STORE) private readonly store: PlatformAdminStore,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
+    @Optional() @Inject(PLATFORM_CUSTOMER_USER_STORE) private readonly customerUsers?: PlatformCustomerUserStore,
+    @Optional() @Inject(EMAIL_SENDER) private readonly emailSender?: EmailSender,
+    @Optional() @Inject(WEB_PUBLIC_URL) private readonly webPublicUrl?: string,
   ) {}
+
+  async listCustomerUsers(query: unknown, status: unknown) {
+    const normalizedQuery = query === undefined ? undefined : this.query(query);
+    const normalizedStatus =
+      status === undefined || status === '' ? undefined : status === 'ACTIVE' || status === 'SUSPENDED' ? status : invalid('invalid_status', 'Status must be ACTIVE or SUSPENDED.');
+    const rows = await this.customerUserStore.listUsers(normalizedQuery, normalizedStatus);
+    return rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      firstName: row.firstName,
+      lastName: row.lastName,
+      emailVerified: row.emailVerified,
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      platformRole: row.platformRole,
+      memberships: row.memberships,
+    }));
+  }
+
+  async listCustomerOrganizations(query: unknown) {
+    const normalized = query === undefined || query === '' ? undefined : this.query(query);
+    return this.customerUserStore.listOrganizations(normalized);
+  }
+
+  async customerUser(userId: string) {
+    const user = await this.customerUserStore.findUser(this.uuid(userId, 'user'));
+    if (!user) throw new NotFoundException();
+    return {
+      ...user,
+      createdAt: user.createdAt.toISOString(),
+      lastUsedAt: user.lastUsedAt?.toISOString() ?? null,
+    };
+  }
+
+  async updateCustomerUser(actorUserId: string, userId: string, body: Record<string, unknown>) {
+    const id = this.uuid(userId, 'user');
+    const reason = this.requireReason(body.reason);
+    await this.customerUserStore.updateProfile({
+      actorUserId,
+      userId: id,
+      ...(body.firstName === undefined ? {} : { firstName: this.optionalText(body.firstName, 'firstName', 100) }),
+      ...(body.lastName === undefined ? {} : { lastName: this.optionalText(body.lastName, 'lastName', 100) }),
+      ...(body.phone === undefined ? {} : { phone: this.optionalText(body.phone, 'phone', 32) }),
+      ...reason,
+    });
+    return this.customerUser(id);
+  }
+
+  async setCustomerUserSuspended(actorUserId: string, userId: string, suspended: boolean, rawReason: unknown) {
+    const result = await this.customerUserStore.setSuspended({
+      actorUserId,
+      userId: this.uuid(userId, 'user'),
+      suspended,
+      ...this.requireReason(rawReason),
+    });
+    if (result === 'not_found') throw new NotFoundException();
+    if (result === 'last_owner') throw new ConflictException({ error: { code: 'last_platform_owner', message: 'The last active platform owner cannot be disabled.' } });
+    return { status: suspended ? 'SUSPENDED' : 'ACTIVE', changed: result === 'changed' };
+  }
+
+  async revokeCustomerSessions(actorUserId: string, userId: string, rawReason: unknown) {
+    const count = await this.customerUserStore.revokeSessions({
+      actorUserId,
+      userId: this.uuid(userId, 'user'),
+      ...this.requireReason(rawReason),
+    });
+    return { revoked: count };
+  }
+
+  async updateAdministrator(actorUserId: string, userId: string, body: Record<string, unknown>) {
+    const id = this.uuid(userId, 'user');
+    const administrator = await this.customerUserStore.findUser(id);
+    if (!administrator?.platformRole) throw new NotFoundException();
+    await this.customerUserStore.updateProfile({
+      actorUserId,
+      userId: id,
+      ...(body.firstName === undefined ? {} : { firstName: this.optionalText(body.firstName, 'firstName', 100) }),
+      ...(body.lastName === undefined ? {} : { lastName: this.optionalText(body.lastName, 'lastName', 100) }),
+      ...(body.phone === undefined ? {} : { phone: this.optionalText(body.phone, 'phone', 32) }),
+      ...this.requireReason(body.reason),
+    });
+    return this.customerUser(id);
+  }
+
+  async revokeAdministratorSessions(actorUserId: string, userId: string, rawReason: unknown) {
+    const id = this.uuid(userId, 'user');
+    const administrator = await this.customerUserStore.findUser(id);
+    if (!administrator?.platformRole) throw new NotFoundException();
+    return this.revokeCustomerSessions(actorUserId, id, rawReason);
+  }
+
+  async changeCustomerMembership(actorUserId: string, organizationId: string, userId: string, role: unknown, rawReason: unknown) {
+    if (typeof role !== 'string' || !['ADMIN', 'CAMPAIGN_MANAGER', 'BILLING', 'VIEWER'].includes(role))
+      invalid('invalid_role', 'Choose a non-owner organization role.');
+    const result = await this.customerUserStore.changeMembershipRole({
+      actorUserId,
+      organizationId: this.uuid(organizationId, 'organization'),
+      userId: this.uuid(userId, 'user'),
+      role: role as never,
+      ...this.requireReason(rawReason),
+    });
+    if (result === 'not_found') throw new NotFoundException();
+    if (result === 'last_owner') throw new ConflictException({ error: { code: 'last_owner', message: 'Organization ownership must be transferred before changing this membership.' } });
+    return { ok: true as const };
+  }
+
+  async removeCustomerMembership(actorUserId: string, organizationId: string, userId: string, rawReason: unknown) {
+    const result = await this.customerUserStore.removeMembership({
+      actorUserId,
+      organizationId: this.uuid(organizationId, 'organization'),
+      userId: this.uuid(userId, 'user'),
+      ...this.requireReason(rawReason),
+    });
+    if (result === 'not_found') throw new NotFoundException();
+    if (result === 'last_owner') throw new ConflictException({ error: { code: 'last_owner', message: 'The last organization owner cannot be removed.' } });
+    return { ok: true as const };
+  }
+
+  async inviteCustomerUser(actorUserId: string, body: Record<string, unknown>) {
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) invalid('invalid_email', 'A valid email is required.');
+    const role = body.role;
+    if (typeof role !== 'string' || !['ADMIN', 'CAMPAIGN_MANAGER', 'BILLING', 'VIEWER'].includes(role))
+      invalid('invalid_role', 'Choose a non-owner organization role.');
+    const result = await this.customerUserStore.issueInvitation({
+      actorUserId,
+      organizationId: this.uuid(typeof body.organizationId === 'string' ? body.organizationId : '', 'organization'),
+      email,
+      role: role as never,
+    });
+    try {
+      await this.emailSenderRequired.send(invitationMessage({
+        to: result.email,
+        organizationName: result.organizationName,
+        role: result.role.replace(/_/g, ' ').toLowerCase(),
+        expiresInDays: 7,
+        acceptUrl: `${this.webPublicUrlRequired.replace(/\/$/, '')}/accept-invite?token=${encodeURIComponent(result.rawToken)}`,
+      }));
+    } catch { /* invitation remains durable and resendable */ }
+    return { invitationStatus: 'sent' as const, expiresAt: result.expiresAt.toISOString() };
+  }
+
+  async resetCustomerPassword(actorUserId: string, userId: string) {
+    const result = await this.customerUserStore.issuePasswordReset({ actorUserId, userId: this.uuid(userId, 'user') });
+    if (!result) throw new NotFoundException();
+    await this.emailSenderRequired.send(passwordResetMessage({
+      to: result.email,
+      resetUrl: `${this.webPublicUrlRequired.replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(result.rawToken)}`,
+      expiresInMinutes: 60,
+    })).catch(() => undefined);
+    return { accepted: true as const };
+  }
+
+  async resendCustomerVerification(actorUserId: string, userId: string) {
+    const result = await this.customerUserStore.issueVerification({ actorUserId, userId: this.uuid(userId, 'user') });
+    if (!result) throw new NotFoundException();
+    await this.emailSenderRequired.send(emailVerificationMessage({
+      to: result.email,
+      verificationUrl: `${this.webPublicUrlRequired.replace(/\/$/, '')}/verify-email?token=${encodeURIComponent(result.rawToken)}`,
+      expiresInHours: 24,
+    })).catch(() => undefined);
+    return { accepted: true as const };
+  }
+
+  roleCatalog() {
+    return {
+      platform: PLATFORM_ROLES.map((role) => ({
+        id: role,
+        name: role,
+        description: role === 'PLATFORM_OWNER' ? 'Full platform administration.' : 'Delegated platform role.',
+        permissions: [...PLATFORM_ROLE_PERMISSIONS[role]],
+        builtIn: true,
+      })),
+      organization: ORGANIZATION_ROLES.map((role) => ({
+        id: role,
+        name: role,
+        description: 'Built-in organization role.',
+        permissions: [...ORGANIZATION_ROLE_PERMISSIONS[role]],
+        builtIn: true,
+      })),
+      permissionCatalog: [
+        ...PLATFORM_PERMISSIONS.map((code) => ({ code, namespace: 'platform' as const })),
+        ...ORGANIZATION_PERMISSIONS.map((code) => ({ code, namespace: 'organization' as const })),
+      ],
+    };
+  }
+
+  private query(value: unknown): string {
+    if (typeof value !== 'string') invalid('invalid_query', 'Enter a search term.');
+    const query = value.trim();
+    if (query.length < 2 || query.length > 200 || /[%_\\]/.test(query)) invalid('invalid_query', 'Enter 2–200 characters without wildcards.');
+    return query;
+  }
+
+  private get customerUserStore(): PlatformCustomerUserStore {
+    if (!this.customerUsers) throw new Error('Platform customer-user management is unavailable.');
+    return this.customerUsers;
+  }
+
+  private get emailSenderRequired(): EmailSender {
+    if (!this.emailSender) throw new Error('Email delivery is unavailable.');
+    return this.emailSender;
+  }
+
+  private get webPublicUrlRequired(): string {
+    if (!this.webPublicUrl) throw new Error('WEB_PUBLIC_URL is unavailable.');
+    return this.webPublicUrl;
+  }
+
+  private uuid(value: string, field: string): string {
+    if (!UUID.test(value)) invalid(`invalid_${field}_id`, `A valid ${field} id is required.`);
+    return value;
+  }
+
+  private optionalText(value: unknown, field: string, max: number): string | null {
+    if (value === null || value === '') return null;
+    if (typeof value !== 'string' || value.trim().length > max) invalid(`invalid_${field}`, `${field} is too long.`);
+    return value.trim();
+  }
 
   operatorContext(platformRole: PlatformRole | null) {
     // Effective permissions come from the same registry the guard enforces,

@@ -103,9 +103,12 @@ export const AUDIT_ACTIONS = [
   // Custom roles (RBAC). Actions are recorded with sanitized metadata only.
   'custom_role.created',
   'custom_role.updated',
+  'custom_role.duplicated',
   'custom_role.deleted',
   'custom_role.assigned',
   'custom_role.unassigned',
+  'custom_role.archived',
+  'custom_role.restored',
 
   // Support lookup and diagnostics (RBAC-009). Read-only, but recorded: an
   // operator reading a customer's data is itself an event an auditor must be
@@ -187,6 +190,15 @@ export const AUDIT_ACTIONS = [
   // role grant/revoke above.
   'platform.admin.user_suspended',
   'platform.admin.user_reactivated',
+  'platform.user.profile_updated',
+  'platform.user.suspended',
+  'platform.user.reactivated',
+  'platform.user.sessions_revoked',
+  'platform.user.password_reset_requested',
+  'platform.user.verification_resent',
+  'platform.user.invited',
+  'platform.user.membership_role_changed',
+  'platform.user.membership_removed',
 
   // W6-05: organization suspension lifecycle (platform:tenant:suspend). The
   // suspension column change and this record commit in one transaction.

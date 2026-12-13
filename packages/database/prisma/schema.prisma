@@ -189,6 +189,7 @@ model User {
   emailTemplateSettingsUpdated  EmailTemplateSetting[]         @relation("EmailTemplateUpdatedBy")
   registrationSettingsUpdated   PlatformRegistrationSetting[]  @relation("RegistrationSettingUpdatedBy")
   organizationAudioQuotas       OrganizationAudioQuota[]
+  customRolesArchived           CustomRole[]                   @relation("CustomRoleArchivedBy")
 
   @@map("users")
 }
@@ -1465,14 +1466,18 @@ model CustomRole {
   type           RoleType @default(CUSTOM)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz(3)
+  archivedByUserId String? @map("archived_by_user_id") @db.Uuid
 
   organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade, map: "custom_roles_organization_exists")
+  archivedBy   User?             @relation("CustomRoleArchivedBy", fields: [archivedByUserId], references: [id], onDelete: SetNull)
   permissions  RolePermission[]
   assignments  RoleAssignment[]
 
   @@id([organizationId, id])
   @@unique([organizationId, name])
   @@index([organizationId, type])
+  @@index([organizationId, archivedAt])
   @@map("custom_roles")
 }
 

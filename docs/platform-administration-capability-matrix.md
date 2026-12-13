@@ -1,6 +1,6 @@
 # Platform administration capability matrix
 
-- Phase: A — discovery and architecture audit
+- Phase: D — user, role and permission management
 - Date: 2026-12-13
 - Baseline: merged Phase B SHA `5fb5006633885d102d332fbdce36a0214ecc06f6`
 - Sources: `docs/billing-task1.md`, `docs/bill-001-billing-audit.md`,
@@ -43,17 +43,17 @@ operations. It is not a claim that every requested business feature exists.
 | Tariffs               | Separate submit/activate/archive/history/configuration                       | not defined                                          | MB                 | MF                        | No                                | No                                             | None                        | Blocked                                      | Pricing governance and version/history design  |
 | Organizations         | View/edit organization profile                                               | customer org permissions only                        | FA                 | MF for platform           | Owner only through customer route | Customer Owner/Admin                           | Pass                        | Not platform-admin verified                  | Explicit platform organization-management API  |
 | Organizations         | Platform directory/details/status                                            | tenant/billing/support read                          | FA                 | Partial                   | Yes                               | Delegated by module                            | Pass                        | Prior billing/support reads                  | Dedicated details composition                  |
-| Organizations         | Create organization for approved customer                                    | `platform:tenant:create` / `platform:tenant:onboard` | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Pending deployment                           | Provisioning migration review                  |
-| Organizations         | Archive/restore organization                                                 | `platform:tenant:archive`                            | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C lifecycle coverage  | Pending deployment                           | Production migration review                    |
-| Organizations         | Owner/user/membership administration                                         | org membership permissions                           | FA customer-scoped | MF platform               | Not as platform owner             | Customer Owner/Admin only                      | Pass                        | Not platform-admin verified                  | Explicit platform delegation policy            |
-| Onboarding            | Manual organization/customer onboarding                                      | `platform:tenant:onboard`                            | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Pending deployment                           | Migration review and email provider            |
-| Onboarding            | Secure activation invitation                                                 | existing invitation contract                         | FA                 | PI                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Pending deployment                           | Invitation UI follow-up                        |
+| Organizations         | Create organization for approved customer                                    | `platform:tenant:create` / `platform:tenant:onboard` | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Exact-SHA read-only acceptance                | Deployment and migration review complete      |
+| Organizations         | Archive/restore organization                                                 | `platform:tenant:archive`                            | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C lifecycle coverage  | Exact-SHA read-only acceptance                | Deployment and migration review complete      |
+| Organizations         | Owner/user/membership administration                                         | `platform:admin:manage` / org membership permissions | FA               | FA platform + customer    | Platform Owner and customer roles | Ownership safeguards; no blanket bypass         | Focused tests             | Not platform-admin verified                  | Owner transfer remains separate                |
+| Onboarding            | Manual organization/customer onboarding                                      | `platform:tenant:onboard`                            | FA                 | FA                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Exact-SHA read-only acceptance                | Email provider remains a delivery dependency  |
+| Onboarding            | Secure activation invitation                                                 | existing invitation contract                         | FA                 | PI                        | Yes                               | Explicit delegated grant only                  | Phase C unit coverage       | Exact-SHA read-only acceptance                | Activation/delivery not exercised              |
 | Users                 | Platform role directory/assign/revoke                                        | `platform:admin:manage`                              | FA                 | FA                        | Yes                               | Platform Owner only                            | Pass                        | Not revalidated                              | Last-owner lockout tests                       |
 | Users                 | Platform user suspend/reactivate                                             | `platform:admin:manage`                              | FA                 | FA                        | Yes                               | Platform Owner only                            | Pass                        | Not revalidated                              | None                                           |
-| Users                 | Customer directory/search/profile/suspend/reset/revoke                       | support/admin permissions                            | PI                 | MF                        | Partial                           | Support read only; no full mutation workflow   | Partial                     | Not accepted                                 | Auth lifecycle and privacy policy              |
+| Users                 | Customer directory/search/profile/suspend/reset/revoke                       | `platform:admin:manage`                             | FA                 | PI                        | Yes                               | Platform Owner only                            | Focused tests                             | Not accepted                                 | Profile/membership/invitation UI completion   |
 | Roles                 | Platform role catalog and assignment                                         | `platform:admin:manage`                              | FA                 | FA                        | Yes                               | Platform Owner only                            | Pass                        | Not revalidated                              | Last active owner protection                   |
-| Roles                 | Customer custom role CRUD/assignment                                         | customer owner/admin permissions                     | FA customer-scoped | MF platform               | No platform route                 | Customer Owner/Admin within delegation rules   | Pass                        | Not platform-admin verified                  | Explicit owner platform-management decision    |
-| Roles                 | Permission catalog/effective preview/history                                 | registry exists                                      | PI                 | MF                        | Readable in code/QA tools         | No platform UI                                 | Registry tests              | Not accepted                                 | Safe projection and audit query                |
+| Roles                 | Customer custom role CRUD/assignment/archive/restore                         | customer owner/admin permissions                     | FA customer-scoped | FA customer UI            | No platform route                 | Customer Owner/Admin within delegation rules   | Pass                        | Not platform-admin verified                  | Explicit owner platform-management decision    |
+| Roles                 | Permission catalog/effective preview/history                                 | registry exists                                      | FA                 | PI                        | Platform Owner catalog            | Registry-backed projections                    | Registry tests              | Not accepted                                 | Audit history UX remains                       |
 | Campaigns             | View/manage customer campaigns                                               | customer permissions                                 | FA customer-scoped | MF platform               | No platform interface             | Customer roles                                 | Pass                        | Not platform-admin verified                  | Platform read/write policy                     |
 | Audio/storage/quota   | Assets, operations, storage quota                                            | customer permissions; provider controls              | PI                 | MF platform               | No platform interface             | Customer roles                                 | Partial                     | Not accepted                                 | Storage/quota management policy                |
 | Payment providers     | Credentials/configure/activate/test                                          | `platform:payments:read/configure`                   | FA/PI              | FA                        | Yes                               | Owner only                                     | Pass                        | Activation prohibited                        | Provider environment correctness               |
@@ -69,21 +69,20 @@ counts a row as one operation only when a backend contract and a corresponding
 management outcome can be stated; it does not count unsupported ideas as
 implemented merely because a navigation label could be added.
 
-- **Fully implemented and accessible:** 16 rows
+- **Fully implemented and accessible:** 18 rows
 - **Implemented but incorrectly restricted:** 1 row (the Phase B tariff write
   restriction; corrected)
 - **Partially implemented:** 7 rows
-- **Backend implemented but missing the requested platform UI:** 7 rows
+- **Backend implemented but missing the requested platform UI:** 5 rows
 - **Missing or policy-blocked:** 4 rows
 
 Current verified implemented-and-accessible coverage is therefore:
 
-**19 / 35 = 54.3%**
+**25 / 35 = 71.4%**
 
-Phase B correction status is reported separately: the tariff write defect is
-implemented and tested on the merged SHA, but production acceptance is pending
-protected deployment and read-only owner verification. It must not be counted
-as production-accepted until that evidence exists.
+Phase B and Phase C corrections are production-accepted through the protected
+exact-SHA deployment and read-only owner verification. No mutating organization,
+wallet, invitation, payment, provider, or campaign action was exercised.
 
 ## Phase sequence
 
@@ -92,11 +91,13 @@ as production-accepted until that evidence exists.
 2. **Phase B — current branch/PR.** Deploy and accept the platform-scoped tariff
    authority correction. Do not add plans, onboarding, archive or fake CRUD.
 3. **Phase C — organization management and manual onboarding.** Approved in
-   ADR 0034 and implemented on the Phase C branch; hosted CI, migration review,
-   deployment and read-only production acceptance remain required.
+   ADR 0034, merged, deployed at the exact approved SHA, and read-only
+   production-accepted. Mutating acceptance remains intentionally out of scope.
 4. **Phase D — user and roles.** Reuse existing platform-admin and custom-role
    services. Add only missing platform projections and UI; preserve namespace
-   separation, delegation subsets and last-owner protection.
+   separation, delegation subsets and last-owner protection. The current slice
+   adds customer-user projections/actions, a registry-backed catalog, and
+   additive custom-role archival.
 5. **Phase E — billing.** Resolve P0/P1 provider and settlement dependencies
    before exposing collection, confirmation, refund or reconciliation actions.
    Do not build plans/subscriptions/invoices until commercial policy is approved.

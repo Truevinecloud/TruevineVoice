@@ -45,6 +45,8 @@ export interface CustomRoleView {
   readonly assignedUserCount: number;
   readonly createdAt: string;
   readonly updatedAt: string;
+  readonly archivedAt: string | null;
+  readonly archivedByUserId: string | null;
 }
 
 export interface RoleAssignmentView {
@@ -95,12 +97,13 @@ export class CustomRoleService {
     userId: string,
     builtInRole: OrganizationRole | null,
     customRolePermissions: readonly OrganizationPermission[],
+    options?: { readonly includeArchived?: boolean },
   ): Promise<readonly CustomRoleView[]> {
     const actor = makeActor(organizationId, userId, builtInRole, customRolePermissions);
     const authz = canManageCustomRoles(actor);
     if (!authz.allowed) throw cannotDelegate();
 
-    const roles = await this.customRoleStore.listCustomRoles(organizationId);
+    const roles = await this.customRoleStore.listCustomRoles(organizationId, options);
     return Promise.all(
       roles.map(async (role) => {
         const permissions = await this.customRoleStore.listRolePermissions(organizationId, role.id);
@@ -117,6 +120,8 @@ export class CustomRoleService {
           assignedUserCount,
           createdAt: role.createdAt.toISOString(),
           updatedAt: role.updatedAt.toISOString(),
+          archivedAt: role.archivedAt?.toISOString() ?? null,
+          archivedByUserId: role.archivedByUserId,
         };
       }),
     );
@@ -150,6 +155,8 @@ export class CustomRoleService {
       assignedUserCount,
       createdAt: role.createdAt.toISOString(),
       updatedAt: role.updatedAt.toISOString(),
+      archivedAt: role.archivedAt?.toISOString() ?? null,
+      archivedByUserId: role.archivedByUserId,
     };
   }
 
@@ -309,6 +316,131 @@ export class CustomRoleService {
             before: this.roleAuditState(role, permissions),
             change: { deleted: true },
             after: null,
+            ...audit,
+          }),
+        });
+      },
+    );
+  }
+
+  async duplicateRole(
+    organizationId: string,
+    roleId: string,
+    userId: string,
+    _builtInRole: OrganizationRole | null,
+    _customRolePermissions: readonly OrganizationPermission[],
+    input: { readonly name: string; readonly description?: string | null },
+    reason?: unknown,
+  ): Promise<CustomRoleView> {
+    return this.mutate(
+      'custom_role.duplicated',
+      organizationId,
+      userId,
+      canManageCustomRoles,
+      async (stores, actor) => {
+        const { role, permissions } = await this.mutableRole(stores, actor, roleId);
+        if (!delegationScope(actor, permissions).allowed) throw cannotDelegate();
+        if (await stores.customRoles.findCustomRoleByName(organizationId, input.name))
+          throw roleNameConflict();
+        const audit = auditReason(reason, 'custom_role_duplication');
+        const duplicate = await stores.customRoles.createCustomRole({
+          organizationId,
+          name: input.name,
+          description: input.description ?? role.description,
+          type: 'CUSTOM',
+          permissions,
+          createdByUserId: userId,
+        });
+        await this.audit(stores, organizationId, userId, 'custom_role.duplicated', {
+          organizationId,
+          roleId: duplicate.id,
+          ...mutationAudit({
+            targetType: 'custom_role',
+            targetId: duplicate.id,
+            before: null,
+            change: { duplicatedFromRoleId: roleId },
+            after: this.roleAuditState(duplicate, permissions),
+            ...audit,
+          }),
+        });
+        return this.roleView(duplicate, permissions, 0);
+      },
+    );
+  }
+
+  async archiveRole(
+    organizationId: string,
+    roleId: string,
+    userId: string,
+    _builtInRole: OrganizationRole | null,
+    _customRolePermissions: readonly OrganizationPermission[],
+    reason?: unknown,
+  ): Promise<void> {
+    await this.mutate(
+      'custom_role.archived',
+      organizationId,
+      userId,
+      canManageCustomRoles,
+      async (stores, actor) => {
+        const role = await stores.customRoles.findCustomRole(organizationId, roleId);
+        if (!role) throw roleNotFound();
+        if (isSystemRole(role)) throw systemRoleProtected();
+        if (role.archivedAt) throw new AuthError('role_archived', 'The role is already archived.', 409);
+        const permissions = await stores.customRoles.listRolePermissions(organizationId, roleId);
+        if (!delegationScope(actor, permissions).allowed) throw cannotDelegate();
+        const audit = auditReason(reason, 'custom_role_archive');
+        const result = await stores.customRoles.archiveCustomRole(organizationId, roleId, userId);
+        if (result === 'assigned')
+          throw new AuthError('role_assigned', 'Reassign every user before archiving this role.', 409);
+        if (result !== 'archived') throw roleNotFound();
+        await this.audit(stores, organizationId, userId, 'custom_role.archived', {
+          organizationId,
+          roleId,
+          ...mutationAudit({
+            targetType: 'custom_role',
+            targetId: roleId,
+            before: this.roleAuditState(role, permissions),
+            change: { archived: true },
+            after: { archived: true },
+            ...audit,
+          }),
+        });
+      },
+    );
+  }
+
+  async restoreRole(
+    organizationId: string,
+    roleId: string,
+    userId: string,
+    _builtInRole: OrganizationRole | null,
+    _customRolePermissions: readonly OrganizationPermission[],
+    reason?: unknown,
+  ): Promise<void> {
+    await this.mutate(
+      'custom_role.restored',
+      organizationId,
+      userId,
+      canManageCustomRoles,
+      async (stores, actor) => {
+        const role = await stores.customRoles.findCustomRole(organizationId, roleId);
+        if (!role) throw roleNotFound();
+        if (isSystemRole(role)) throw systemRoleProtected();
+        if (!role.archivedAt) throw new AuthError('role_not_archived', 'The role is not archived.', 409);
+        const permissions = await stores.customRoles.listRolePermissions(organizationId, roleId);
+        if (!delegationScope(actor, permissions).allowed) throw cannotDelegate();
+        const audit = auditReason(reason, 'custom_role_restore');
+        const result = await stores.customRoles.restoreCustomRole(organizationId, roleId);
+        if (result !== 'restored') throw roleNotFound();
+        await this.audit(stores, organizationId, userId, 'custom_role.restored', {
+          organizationId,
+          roleId,
+          ...mutationAudit({
+            targetType: 'custom_role',
+            targetId: roleId,
+            before: { archived: true },
+            change: { archived: false },
+            after: this.roleAuditState(role, permissions),
             ...audit,
           }),
         });
@@ -495,7 +627,11 @@ export class CustomRoleService {
     const permissions = await stores.customRoles.listRolePermissions(actor.organizationId, roleId);
     // Existing protected entries stay inert, but an authorized built-in owner can remove them.
     const roleAuthority = actor.builtInRole;
-    if (!roleAuthority || !permissions.every((permission) => can(roleAuthority, permission))) {
+    if (
+      !roleAuthority ||
+      role.archivedAt ||
+      !permissions.every((permission) => can(roleAuthority, permission))
+    ) {
       throw cannotDelegate();
     }
     return { role, permissions };
@@ -523,6 +659,8 @@ export class CustomRoleService {
       assignedUserCount,
       createdAt: role.createdAt.toISOString(),
       updatedAt: role.updatedAt.toISOString(),
+      archivedAt: role.archivedAt?.toISOString() ?? null,
+      archivedByUserId: role.archivedByUserId,
     };
   }
 

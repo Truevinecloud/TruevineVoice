@@ -21,7 +21,9 @@ type PlatformLink = {
     | 'settings'
     | 'billing'
     | 'admins'
-    | 'organizations';
+    | 'organizations'
+    | 'users'
+    | 'roles';
 };
 
 const PLATFORM_LINKS: readonly PlatformLink[] = [
@@ -47,6 +49,18 @@ const PLATFORM_LINKS: readonly PlatformLink[] = [
     href: '/platform-admin',
     permission: 'platform:admin:manage',
     icon: 'admins',
+  },
+  {
+    label: 'Customer Users',
+    href: '/users',
+    permission: 'platform:admin:manage',
+    icon: 'users',
+  },
+  {
+    label: 'Roles & Permissions',
+    href: '/roles',
+    permission: 'platform:admin:manage',
+    icon: 'roles',
   },
 ];
 
@@ -98,6 +112,20 @@ const LINK_ICON_PATHS: Record<PlatformLink['icon'], ReactNode> = {
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M7 8h10M7 12h10M7 16h6" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="7" r="4" />
+      <path d="M3 21v-2a6 6 0 0 1 12 0v2" />
+      <path d="M16 4.5a4 4 0 0 1 0 7.5" />
+      <path d="M19 21v-2a5 5 0 0 0-2-4" />
+    </>
+  ),
+  roles: (
+    <>
+      <path d="M12 2 4 5v6c0 5 3.4 9.2 8 11 4.6-1.8 8-6 8-11V5l-8-3Z" />
+      <path d="m9 12 2 2 4-4" />
     </>
   ),
 };

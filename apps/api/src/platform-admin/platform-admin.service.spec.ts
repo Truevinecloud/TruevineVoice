@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { PlatformAdminService } from './platform-admin.service.js';
 import type { PlatformAdminStore } from './platform-admin.store.js';
+import type { PlatformCustomerUserStore } from './platform-user.store.js';
 
 const assignment = {
   userId: 'user-1',
@@ -24,8 +25,43 @@ function service(storeOverrides: Partial<PlatformAdminStore> = {}) {
     countActiveOwners: vi.fn(async () => 1),
     ...storeOverrides,
   };
+  const customerUsers: PlatformCustomerUserStore = {
+    listUsers: vi.fn(async () => []),
+    listOrganizations: vi.fn(async () => []),
+    findUser: vi.fn(async () => ({
+      id: '11111111-2222-4333-8444-555555555555',
+      email: 'target@example.invalid',
+      firstName: 'Target',
+      lastName: 'User',
+      emailVerified: true,
+      status: 'ACTIVE' as const,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      lastUsedAt: null,
+      platformRole: 'AUDITOR',
+      memberships: [],
+    })),
+    updateProfile: vi.fn(async () => undefined),
+    setSuspended: vi.fn(async () => 'changed' as const),
+    revokeSessions: vi.fn(async () => 2),
+    changeMembershipRole: vi.fn(async () => 'changed' as const),
+    removeMembership: vi.fn(async () => 'removed' as const),
+    issueInvitation: vi.fn(async () => ({
+      organizationName: 'Test',
+      email: 'target@example.invalid',
+      role: 'VIEWER' as const,
+      rawToken: 'raw-token',
+      expiresAt: new Date('2026-01-02T00:00:00Z'),
+    })),
+    issuePasswordReset: vi.fn(async () => ({ email: 'target@example.invalid', rawToken: 'raw-token' })),
+    issueVerification: vi.fn(async () => ({ email: 'target@example.invalid', rawToken: 'raw-token' })),
+  };
   const audit = { recordIdentity: vi.fn(async () => undefined) };
-  return { service: new PlatformAdminService(store, audit as never), store, audit };
+  return {
+    service: new PlatformAdminService(store, audit as never, customerUsers),
+    store,
+    audit,
+    customerUsers,
+  };
 }
 
 describe('PlatformAdminService', () => {
@@ -34,6 +70,37 @@ describe('PlatformAdminService', () => {
     const result = await state.service.listAssignments('actor-1');
     expect(result).toHaveLength(1);
     expect(state.audit.recordIdentity).toHaveBeenCalled();
+  });
+
+  it('updates administrator profile fields through the scoped user store', async () => {
+    const state = service();
+    await state.service.updateAdministrator(
+      'actor-1',
+      '11111111-2222-4333-8444-555555555555',
+      {
+        firstName: 'Updated',
+        reason: { reasonCode: 'correction', justification: 'Corrected profile' },
+      },
+    );
+    expect(state.customerUsers.updateProfile).toHaveBeenCalledWith(expect.objectContaining({
+      actorUserId: 'actor-1',
+      userId: '11111111-2222-4333-8444-555555555555',
+      firstName: 'Updated',
+      reasonCode: 'correction',
+      justification: 'Corrected profile',
+    }));
+  });
+
+  it('revokes sessions only for an existing platform administrator', async () => {
+    const state = service();
+    await expect(
+      state.service.revokeAdministratorSessions(
+        'actor-1',
+        '11111111-2222-4333-8444-555555555555',
+        { reasonCode: 'security_incident', justification: 'Session incident' },
+      ),
+    ).resolves.toEqual({ revoked: 2 });
+    expect(state.customerUsers.revokeSessions).toHaveBeenCalled();
   });
 
   it('refuses invalid role grants', async () => {

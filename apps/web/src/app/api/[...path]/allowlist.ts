@@ -45,6 +45,8 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/(archive|restore)$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/duplicate$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/roles\/[^/]+\/assignments\/[^/]+$/ },
