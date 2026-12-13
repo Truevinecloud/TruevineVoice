@@ -56,6 +56,7 @@ export function ContactsView({
   const [error, setError] = useState('');
   const [recovery, setRecovery] = useState<'sign-in' | 'terms' | null>(null);
   const [success, setSuccess] = useState('');
+  const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<AppliedCriteria['status']>('');
   const [consentFilter, setConsentFilter] = useState<AppliedCriteria['consent']>('');
@@ -126,6 +127,14 @@ export function ContactsView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [organizationId]);
+
+  // Toast notifications dismiss themselves so a completed import does not
+  // leave a stale banner over later work; the button dismisses immediately.
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   function pendingCriteria(): AppliedCriteria {
     return {
@@ -227,6 +236,7 @@ export function ContactsView({
     setError('');
     setRecovery(null);
     setSuccess('');
+    setToast('');
     if (next === 'add') setFormInitial('');
     if (next === 'edit' && contact) {
       setFormInitial(JSON.stringify([contact.name, contact.phone, contact.email]));
@@ -809,6 +819,20 @@ export function ContactsView({
         </button>
       )}
 
+      {toast && (
+        <div className="contact-toast" role="status" aria-live="polite">
+          <span>{toast}</span>
+          <button
+            type="button"
+            className="contact-icon-button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast('')}
+          >
+            <ContactIcon name="x" size={15} />
+          </button>
+        </div>
+      )}
+
       {importOpen && (
         <ContactImportPanel
           organizationId={organizationId}
@@ -816,6 +840,11 @@ export function ContactsView({
             void load(appliedRef.current);
             refreshCounts();
           }}
+          onCompleted={(importSummary) =>
+            setToast(
+              `Import complete: ${importSummary.created} created, ${importSummary.updated} updated, ${importSummary.unchanged} unchanged, ${importSummary.rejected} rejected.`,
+            )
+          }
           onClose={() => setImportOpen(false)}
         />
       )}
