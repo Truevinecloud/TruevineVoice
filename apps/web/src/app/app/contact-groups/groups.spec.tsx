@@ -637,11 +637,12 @@ describe('FE-004 final QA CSS contracts (BUG-008 to BUG-013)', () => {
 
   it('BUG-011: tablet table layouts fit their container instead of forcing page overflow', () => {
     expect(css).toMatch(
-      /@media \(min-width: 901px\) and \(max-width: 1280px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
+      /@media \(min-width: 901px\) and \(max-width: 1600px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
     );
     expect(css).toMatch(
-      /@media \(min-width: 901px\) and \(max-width: 1280px\) \{[\s\S]*?white-space: normal;/,
+      /@media \(min-width: 901px\) and \(max-width: 1600px\) \{[\s\S]*?white-space: normal;/,
     );
+    expect(css).toMatch(/\.contacts-list \{[^}]*overflow-x: auto;/);
   });
 
   it('BUG-012: dialog and drawer backdrops do not scroll; only the panel does', () => {
