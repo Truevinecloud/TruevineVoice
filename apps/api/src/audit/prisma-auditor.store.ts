@@ -36,10 +36,11 @@ function newerFirst(
 }
 
 function organizationStatus(
-  status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED',
+  status: 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' | undefined,
   suspendedAt: Date | null,
 ): 'PENDING_ACTIVATION' | 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED' {
-  return suspendedAt && status === 'ACTIVE' ? 'SUSPENDED' : status;
+  if (suspendedAt && (status === undefined || status === 'ACTIVE')) return 'SUSPENDED';
+  return status ?? 'ACTIVE';
 }
 
 @Injectable()
