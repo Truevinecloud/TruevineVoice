@@ -226,7 +226,7 @@ export function BillingView({
               </EmptyState>
             ) : (
               <div>
-                <table className="table">
+                <table className="table min-w-0">
                   <caption className="sr-only">Confirmed wallet entries</caption>
                   <thead>
                     <tr>
@@ -238,8 +238,8 @@ export function BillingView({
                   <tbody>
                     {entries.map((entry) => (
                       <tr key={entry.id}>
-                        <td>{when(entry.createdAt)}</td>
-                        <td>
+                        <td data-label="Date">{when(entry.createdAt)}</td>
+                        <td data-label="Description">
                           <details>
                             <summary>{entry.description}</summary>
                             {entry.description}
@@ -247,7 +247,7 @@ export function BillingView({
                             Entry: {entry.id}
                           </details>
                         </td>
-                        <td>{formatUgx(entry.amountMinor)}</td>
+                        <td data-label="Amount">{formatUgx(entry.amountMinor)}</td>
                       </tr>
                     ))}
                   </tbody>

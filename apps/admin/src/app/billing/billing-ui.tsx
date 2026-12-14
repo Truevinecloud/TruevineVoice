@@ -123,12 +123,12 @@ export type AuditEventRow = {
 
 export function BillingHeader({ title }: { title: string }) {
   return (
-    <header className="topbar">
-      <div>
+    <header className="topbar flex-col items-start gap-4 md:flex-row md:items-start">
+      <div className="min-w-0">
         <span className="eyebrow">TRUEVINE VOICE · PLATFORM BILLING</span>
-        <h1>{title}</h1>
+        <h1 className="mt-1 text-3xl tracking-tight sm:text-4xl">{title}</h1>
       </div>
-      <Link className="quiet-button" href="/">
+      <Link className="quiet-button w-full text-center sm:w-auto" href="/">
         Operations home
       </Link>
     </header>
@@ -148,7 +148,7 @@ export function BillingNav({
     { key: 'audit', label: 'Audit' },
   ] as const;
   return (
-    <nav className="technical-nav" aria-label="Billing sections">
+    <nav className="technical-nav flex-wrap" aria-label="Billing sections">
       {sections.map((section) => (
         <a
           key={section.key}
@@ -195,17 +195,17 @@ export function AccessNotice({ status }: { status: number | null }) {
 export function OverviewPanels({ overview }: { overview: OverviewView }) {
   return (
     <>
-      <section className="health-grid" aria-label="Billing overview">
-        <div className="health-card">
+      <section className="health-grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" aria-label="Billing overview">
+        <div className="health-card min-w-0">
           <span>Organizations</span>
           <strong>{overview.organizations.total}</strong>
         </div>
-        <div className="health-card">
+        <div className="health-card min-w-0">
           <span>Top-up requests</span>
           <strong>{overview.topUpRequests.total}</strong>
         </div>
         {overview.walletTotals.map((total) => (
-          <div className="health-card" key={total.currency}>
+          <div className="health-card min-w-0" key={total.currency}>
             <span>Ledger balance</span>
             <strong>{money(total.amountMinor, total.currency)}</strong>
             <small>{total.entryCount} entries</small>
