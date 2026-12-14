@@ -392,7 +392,8 @@ describe('Contacts interactive integration through the same-origin API client', 
     expect(host.textContent).not.toContain('Add Contact');
     expect(host.textContent).not.toContain('Import contacts');
     // The menu stayed open across the re-render; only open it when closed.
-    if (!host.querySelector('[role="menu"]')) await openActions();
+    // Menu is rendered in a portal, so check document.body as well.
+    if (!host.querySelector('[role="menu"]') && !document.body.querySelector('[role="menu"]')) await openActions();
     expect(menuItem('Edit contact').disabled).toBe(true);
     expect(menuItem('Delete contact').disabled).toBe(true);
     expect(host.textContent).toContain('You do not have permission to edit contacts');
