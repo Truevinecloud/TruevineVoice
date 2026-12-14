@@ -47,6 +47,8 @@ const store = {
   listAssets: vi.fn<AudioStore['listAssets']>(),
   findPlaybackTarget: vi.fn<AudioStore['findPlaybackTarget']>(),
   recordPlaybackLink: vi.fn<AudioStore['recordPlaybackLink']>(),
+  deleteAsset: vi.fn<AudioStore['deleteAsset']>(),
+  getQuota: vi.fn<AudioStore['getQuota']>(),
 } satisfies AudioStore;
 const objects = {
   backend: 'POSTGRESQL' as const,
