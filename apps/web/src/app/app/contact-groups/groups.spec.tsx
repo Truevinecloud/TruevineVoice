@@ -221,8 +221,9 @@ describe('Contact groups directory, drawer and dialogs', () => {
     await mount();
     await openMenu();
     // Menu is rendered in a portal (document.body), check both host and document.body
+    const menuText = host.textContent + document.body.textContent;
     for (const label of ['View group', 'Edit group', 'Manage members', 'Delete group']) {
-      expect(host.textContent).toContain(label);
+      expect(menuText).toContain(label);
     }
     await act(async () => {
       menuButton('Actions for Customers').click();
@@ -230,12 +231,12 @@ describe('Contact groups directory, drawer and dialogs', () => {
     await mount(false, false);
     await openMenu();
     // Check document.body for portal-rendered menu
-    const menuText = host.textContent + document.body.textContent;
-    expect(menuText).toContain('View group');
-    expect(menuText).not.toContain('Edit group');
-    expect(menuText).not.toContain('Manage members');
-    expect(menuText).not.toContain('Delete group');
-    expect(menuText).not.toContain('Create group');
+    const menuText2 = host.textContent + document.body.textContent;
+    expect(menuText2).toContain('View group');
+    expect(menuText2).not.toContain('Edit group');
+    expect(menuText2).not.toContain('Manage members');
+    expect(menuText2).not.toContain('Delete group');
+    expect(menuText2).not.toContain('Create group');
   });
 
   it('edits from the drawer with a discard confirmation, then returns to the drawer', async () => {

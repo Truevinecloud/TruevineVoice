@@ -2835,7 +2835,7 @@ button:disabled {
 /* FE005-BUG-008: contacts directory uses the available desktop width
    instead of the 1200px page cap, and a fixed table layout that fits the
    container instead of forcing a horizontal scrollbar. */
-.app-main:has(.contacts-table) > .page-content {
+.app-main:has(.contacts-directory-table) > .page-content {
   max-width: min(96rem, 100%);
 }
 @media (min-width: 901px) {
