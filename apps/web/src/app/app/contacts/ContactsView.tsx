@@ -11,7 +11,7 @@ import {
   type ContactPage,
 } from '../../../lib/contacts';
 import { listGroups, type ContactGroup } from '../../../lib/contact-groups';
-import { formatDateTime } from '../../../lib/datetime';
+import { formatDateTime, formatDateTimeCompact } from '../../../lib/datetime';
 import { ConfirmDialog, EmptyState, SectionCard, StatusBadge } from '../AppUI';
 import { ContactGovernance } from './contact-governance';
 import { ContactImportPanel } from './contact-import-panel';
@@ -708,7 +708,7 @@ export function ContactsView({
       )}
       <div className="contacts-list" aria-busy={loading}>
         {(page.items.length > 0 || loading) && (
-          <table className="table contacts-table">
+          <table className="table contacts-table contacts-directory-table">
             <caption className="visually-hidden">Contacts in {organizationName}</caption>
             <thead>
               <tr>
@@ -792,8 +792,8 @@ export function ContactsView({
                           '—'
                         )}
                       </td>
-                      <td data-label="Created" className="contact-nowwrap">
-                        {formatDateTime(contact.createdAt)}
+                      <td data-label="Created" className="contact-nowwrap contact-date-compact">
+                        {formatDateTimeCompact(contact.createdAt)}
                       </td>
                       <td data-label="Actions">
                         <ActionsMenu

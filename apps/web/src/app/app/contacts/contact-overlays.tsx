@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 /**
  * Small Lucide-style inline icons for the contacts directory.
@@ -340,6 +341,8 @@ export interface ContactMenuItem {
  * Per-row actions menu. Keyboard: Enter/Space/Arrow keys open and move,
  * Escape closes and returns focus to the trigger; pointer users get
  * outside-click dismissal. Disabled items stay discoverable with a reason.
+ * The menu panel is rendered via a portal to prevent table layout shifts
+ * and nested scrolling. Position is calculated to stay within viewport.
  */
 export function ActionsMenu({
   label,
@@ -351,19 +354,68 @@ export function ActionsMenu({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<React.CSSProperties>({});
 
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: MouseEvent) {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
+
+  // Calculate panel position when opened
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current || !panelRef.current) return;
+    const button = buttonRef.current;
+    const panel = panelRef.current;
+    const rect = button.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    let left = rect.right - panelRect.width;
+    let top = rect.bottom + 4; // 4px gap
+
+    // Adjust if panel would overflow right edge
+    if (left + panelRect.width > viewportWidth - 8) {
+      left = viewportWidth - panelRect.width - 8;
+    }
+    // Adjust if panel would overflow left edge
+    if (left < 8) {
+      left = 8;
+    }
+    // Adjust if panel would overflow bottom edge (flip upward)
+    if (top + panelRect.height > viewportHeight - 8) {
+      top = rect.top - panelRect.height - 4;
+    }
+    // Ensure top is not negative
+    if (top < 8) {
+      top = 8;
+    }
+
+    setPanelStyle({ left: `${left}px`, top: `${top}px` });
+  }, [open]);
+
   function enabledItems(): HTMLButtonElement[] {
     return [
-      ...(rootRef.current?.querySelectorAll<HTMLButtonElement>(
+      ...(panelRef.current?.querySelectorAll<HTMLButtonElement>(
         'button[data-contact-menu-item]:not([disabled])',
       ) ?? []),
     ];
@@ -394,6 +446,38 @@ export function ActionsMenu({
     item.onSelect?.();
   }
 
+  const panel = open ? (
+    <div
+      ref={panelRef}
+      className="contact-actions-menu__panel"
+      role="menu"
+      aria-label={label}
+      style={panelStyle}
+    >
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="menuitem"
+          data-contact-menu-item=""
+          className={item.danger ? 'is-danger' : undefined}
+          disabled={item.disabled}
+          aria-disabled={item.disabled || undefined}
+          title={item.disabledReason}
+          onClick={() => choose(item)}
+        >
+          <span className="contact-actions-menu__label">
+            {item.icon && <ContactIcon name={item.icon} size={15} />}
+            {item.label}
+          </span>
+          {item.disabled && item.disabledReason && (
+            <span className="contact-actions-menu__reason">{item.disabledReason}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   return (
     <div className="contact-actions-menu" ref={rootRef} onKeyDown={onKeyDown}>
       <button
@@ -413,31 +497,7 @@ export function ActionsMenu({
       >
         <ContactIcon name="more" />
       </button>
-      {open && (
-        <div className="contact-actions-menu__panel" role="menu" aria-label={label}>
-          {items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              role="menuitem"
-              data-contact-menu-item=""
-              className={item.danger ? 'is-danger' : undefined}
-              disabled={item.disabled}
-              aria-disabled={item.disabled || undefined}
-              title={item.disabledReason}
-              onClick={() => choose(item)}
-            >
-              <span className="contact-actions-menu__label">
-                {item.icon && <ContactIcon name={item.icon} size={15} />}
-                {item.label}
-              </span>
-              {item.disabled && item.disabledReason && (
-                <span className="contact-actions-menu__reason">{item.disabledReason}</span>
-              )}
-            </button>
-          ))}
-        </div>
-      )}
+      {panel && createPortal(panel, document.body)}
     </div>
   );
 }
