@@ -1,0 +1,97 @@
+name: Production storage cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_cleanup:
+        description: Run storage cleanup on production server
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: truevinevoice-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+      SSH_USER: ${{ secrets.VPS_SSH_USER }}
+      SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+    steps:
+      - name: Run storage cleanup
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = '77.216.129.196'
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/cleanup-ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/cleanup-ssh/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/cleanup-ssh/known_hosts"
+          opts=(-i "$RUNNER_TEMP/cleanup-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/cleanup-ssh/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          
+          echo "=== BEFORE CLEANUP: DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /var/www" || echo "SSH failed"
+          echo ""
+          echo "=== BEFORE CLEANUP: INODE USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -i /var/www" || echo "SSH failed"
+          echo ""
+          echo "=== INCOMING DIRECTORY CONTENTS ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/incoming/ 2>/dev/null || echo 'Directory does not exist'" || echo "SSH failed"
+          echo ""
+          echo "=== INCOMING DIRECTORY SIZES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/incoming/* 2>/dev/null | sort -hr | head -20 || echo 'No directories found'" || echo "SSH failed"
+          echo ""
+          echo "=== RELEASES DIRECTORY CONTENTS ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/releases/ 2>/dev/null || echo 'No releases directory'" || echo "SSH failed"
+          echo ""
+          echo "=== RELEASE SIZES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/releases/* 2>/dev/null | sort -hr || echo 'No releases found'" || echo "SSH failed"
+          echo ""
+          echo "=== CURRENT SYMLINK ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/current 2>/dev/null || echo 'No current symlink'" || echo "SSH failed"
+          echo ""
+          echo "=== ROOT DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /" || echo "SSH failed"
+          echo ""
+          echo "=== CLEANUP: REMOVING OLD INCOMING DIRECTORIES (keeping last 3) ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "
+            cd /var/www/TruevineVoice/incoming 2>/dev/null && ls -dt */ 2>/dev/null | tail -n +4 | xargs -r rm -rf
+            echo 'Cleaned old incoming directories'
+          " || echo "SSH failed or no incoming dir"
+          echo ""
+          echo "=== CLEANUP: REMOVING OLD RELEASES (keeping last 5) ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "
+            cd /var/www/TruevineVoice/releases 2>/dev/null && ls -dt */ 2>/dev/null | tail -n +6 | xargs -r rm -rf
+            echo 'Cleaned old releases'
+          " || echo "SSH failed or no releases dir"
+          echo ""
+          echo "=== CLEANUP: DOCKER SYSTEM PRUNE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "docker system prune -f 2>/dev/null || echo 'Docker not available or failed'" || echo "SSH failed"
+          echo ""
+          echo "=== CLEANUP: JOURNAL VACUUM ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "journalctl --vacuum-time=7d 2>/dev/null || echo 'Journalctl not available'" || echo "SSH failed"
+          echo ""
+          echo "=== AFTER CLEANUP: DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /var/www" || echo "SSH failed"
+          echo ""
+          echo "=== AFTER CLEANUP: INODE USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -i /var/www" || echo "SSH failed"
+          echo ""
+          echo "=== AFTER CLEANUP: ROOT DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /" || echo "SSH failed"
+          echo ""
+          echo "=== AFTER CLEANUP: ROOT INODE USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -i /" || echo "SSH failed"
