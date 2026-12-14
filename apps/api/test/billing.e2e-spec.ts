@@ -145,10 +145,20 @@ describe('RBAC-004 disposable PostgreSQL journey', () => {
     expect((await call('get', `${root}/wallet`)).body).toEqual({
       amountMinor: '97500',
       currency: 'UGX',
+      reservedMinor: '0',
+      availableMinor: '97500',
     });
     const history = await call('get', `${root}/wallet/transactions`);
     expect(history.status).toBe(200);
     expect(history.body.entries).toHaveLength(2);
+    const firstEntry = history.body.entries[0];
+    expect(firstEntry.reference).toBeTruthy();
+    expect(firstEntry.status).toBe('COMPLETED');
+    expect(['CREDIT', 'DEBIT', 'REFUND', 'ADJUSTMENT']).toContain(firstEntry.type);
+    const detail = await call('get', `${root}/wallet/transactions/${firstEntry.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.reference).toBe(firstEntry.reference);
+    expect((await call('get', `${root}/wallet/transactions?type=CREDIT`)).status).toBe(200);
     expect(
       (
         await call('patch', `${root}/billing`).send({

@@ -12,7 +12,7 @@ import { AUDIT_STORE } from '../auth/tokens.js';
 import type { AuditorAuditEventRecord, AuditorStore } from '../audit/audit.store.js';
 import { AUDITOR_STORE } from '../audit/tokens.js';
 import { BILLING_ADMIN_STORE } from './tokens.js';
-import type { BillingAdminStore } from './billing-admin.store.js';
+import type { BillingAdminStore, BillingAdminWalletEntryFilters } from './billing-admin.store.js';
 
 const PAGE_SIZE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,13 +35,24 @@ export class BillingAdminService {
 
   async overview(actorUserId: string) {
     const organizations = await this.store.listOrganizations({ limit: 500 });
-    const walletTotals = new Map<string, { amountMinor: bigint; entryCount: number }>();
+    const walletTotals = new Map<
+      string,
+      { amountMinor: bigint; availableMinor: bigint; reservedMinor: bigint; entryCount: number }
+    >();
     let topUpCount = 0;
     for (const organization of organizations) {
       for (const balance of organization.walletBalances) {
-        const current = walletTotals.get(balance.currency) ?? { amountMinor: 0n, entryCount: 0 };
+        const current = walletTotals.get(balance.currency) ?? {
+          amountMinor: 0n,
+          availableMinor: 0n,
+          reservedMinor: 0n,
+          entryCount: 0,
+        };
         walletTotals.set(balance.currency, {
           amountMinor: current.amountMinor + balance.amountMinor,
+          availableMinor:
+            current.availableMinor + (balance.availableMinor ?? balance.amountMinor),
+          reservedMinor: current.reservedMinor + (balance.reservedMinor ?? 0n),
           entryCount: current.entryCount + balance.entryCount,
         });
       }
@@ -59,6 +70,8 @@ export class BillingAdminService {
       walletTotals: [...walletTotals.entries()].map(([currency, value]) => ({
         currency,
         amountMinor: value.amountMinor.toString(),
+        availableMinor: value.availableMinor.toString(),
+        reservedMinor: value.reservedMinor.toString(),
         entryCount: value.entryCount,
       })),
       topUpRequests: { total: topUpCount },
@@ -112,12 +125,22 @@ export class BillingAdminService {
     return this.toOrganizationView(organization);
   }
 
-  async walletEntries(actorUserId: string, rawOrganizationId: unknown, cursor: string | undefined) {
+  async walletEntries(
+    actorUserId: string,
+    rawOrganizationId: unknown,
+    cursor: string | undefined,
+    query: { type?: string; from?: string; to?: string } = {},
+  ) {
     const organizationId = this.requireUuid(rawOrganizationId, 'organization');
     const organization = await this.store.findOrganization(organizationId);
     if (!organization) throw new NotFoundException();
 
-    const entries = await this.store.walletEntries(organizationId, cursor, PAGE_SIZE + 1);
+    const entries = await this.store.walletEntries(
+      organizationId,
+      cursor,
+      PAGE_SIZE + 1,
+      this.walletEntryFilters(query),
+    );
     const page = entries.slice(0, PAGE_SIZE);
 
     await this.recordIdentity(actorUserId, 'platform.billing.transactions_viewed', {
@@ -136,6 +159,29 @@ export class BillingAdminService {
         createdAt: entry.createdAt.toISOString(),
       })),
       nextCursor: entries.length > PAGE_SIZE ? page.at(-1)?.id ?? null : null,
+    };
+  }
+  async walletEntry(actorUserId: string, rawOrganizationId: unknown, rawEntryId: unknown) {
+    const organizationId = this.requireUuid(rawOrganizationId, 'organization');
+    const entryId = this.requireUuid(rawEntryId, 'transaction');
+    const organization = await this.store.findOrganization(organizationId);
+    if (!organization) throw new NotFoundException();
+    const entry = await this.store.walletEntry(organizationId, entryId);
+    if (!entry) throw new NotFoundException();
+    await this.recordIdentity(actorUserId, 'platform.billing.transactions_viewed', {
+      organizationId,
+      transactionId: entryId,
+    });
+    return {
+      organization: { id: organization.id, name: organization.name, slug: organization.slug },
+      entry: {
+        id: entry.id,
+        amountMinor: entry.amountMinor.toString(),
+        currency: entry.currency,
+        reference: entry.reference,
+        description: entry.description,
+        createdAt: entry.createdAt.toISOString(),
+      },
     };
   }
 
@@ -366,7 +412,14 @@ export class BillingAdminService {
     memberCount: number;
     campaignCount: number;
     billingProfilePresent: boolean;
-    walletBalances: readonly { currency: string; amountMinor: bigint; entryCount: number; lastEntryAt: Date | null }[];
+    walletBalances: readonly {
+      currency: string;
+      amountMinor: bigint;
+      availableMinor?: bigint;
+      reservedMinor?: bigint;
+      entryCount: number;
+      lastEntryAt: Date | null;
+    }[];
     topUpRequests: readonly { currency: string; requestCount: number; totalRequestedMinor: bigint; lastRequestedAt: Date | null }[];
   }) {
     return {
@@ -381,6 +434,8 @@ export class BillingAdminService {
       walletBalances: organization.walletBalances.map((balance) => ({
         currency: balance.currency,
         amountMinor: balance.amountMinor.toString(),
+        availableMinor: (balance.availableMinor ?? balance.amountMinor).toString(),
+        reservedMinor: (balance.reservedMinor ?? 0n).toString(),
         entryCount: balance.entryCount,
         lastEntryAt: balance.lastEntryAt?.toISOString() ?? null,
       })),
@@ -398,6 +453,25 @@ export class BillingAdminService {
       invalid('invalid_request', `A valid ${what} is required.`);
     }
     return value;
+  }
+  private walletEntryFilters(query: { type?: string; from?: string; to?: string }): BillingAdminWalletEntryFilters {
+    const type =
+      query.type === undefined || query.type === ''
+        ? undefined
+        : ['CREDIT', 'DEBIT', 'REFUND', 'ADJUSTMENT'].includes(query.type)
+          ? (query.type as BillingAdminWalletEntryFilters['type'])
+          : invalid('invalid_transaction_type', 'Transaction type is not supported.');
+    const from = this.dateFilter(query.from, 'from');
+    const to = this.dateFilter(query.to, 'to');
+    if (from && to && from >= to) invalid('invalid_date_range', 'The start date must be before the end date.');
+    return { type, from, to };
+  }
+  private dateFilter(value: string | undefined, label: string): Date | undefined {
+    if (!value) return undefined;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) invalid('invalid_date', `The ${label} date is invalid.`);
+    if (label === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(value)) date.setUTCDate(date.getUTCDate() + 1);
+    return date;
   }
 
   private requireCursor(value: unknown): { trail: 'identity' | 'security'; eventId: string } {

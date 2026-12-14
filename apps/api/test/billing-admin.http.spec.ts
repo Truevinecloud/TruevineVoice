@@ -68,6 +68,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
   async walletEntries() {
     return [];
   }
+  async walletEntry() {
+    return undefined;
+  }
   async topUpRequests() {
     return [];
   }

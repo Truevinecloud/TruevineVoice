@@ -82,12 +82,9 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
 
   async updateStatus(organizationId: string, id: string, status: PaymentIntentStatus): Promise<PaymentIntentRecord> {
     const updated = await this.prisma.paymentIntent.update({
-      where: { id },
+      where: { organizationId_id: { organizationId, id } },
       data: { status },
     });
-    if (updated.organizationId !== organizationId) {
-      throw new Error('payment intent organization mismatch');
-    }
     return this.toRecord(updated);
   }
 
@@ -99,12 +96,9 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
     providerReference: string,
   ): Promise<PaymentIntentRecord> {
     const updated = await this.prisma.paymentIntent.update({
-      where: { id },
+      where: { organizationId_id: { organizationId, id } },
       data: { provider, environment, providerReference },
     });
-    if (updated.organizationId !== organizationId) {
-      throw new Error('payment intent organization mismatch');
-    }
     return this.toRecord(updated);
   }
 
@@ -115,24 +109,51 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
     paymentIntentId: string,
     organizationId: string,
   ): Promise<PaymentIntentRecord> {
-    const updated = await this.prisma.walletEntry.create({
-      data: {
-        organizationId,
-        paymentIntentId,
-        amountMinor,
-        currency,
-        reference,
-        description: 'MTN MoMo wallet top-up',
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const intent = await tx.paymentIntent.findUniqueOrThrow({
+        where: { organizationId_id: { organizationId, id: paymentIntentId } },
+      });
+      if (intent.purpose !== 'WALLET_TOP_UP' || intent.amountMinor !== amountMinor || intent.currency !== currency) {
+        throw new ConflictException({
+          error: { code: 'payment_credit_mismatch', message: 'Payment intent cannot credit this wallet.' },
+        });
+      }
+      const existing = await tx.walletEntry.findUnique({
+        where: {
+          organizationId_paymentIntentId: {
+            organizationId,
+            paymentIntentId,
+          },
+        },
+      });
+      if (existing) {
+        if (existing.amountMinor !== amountMinor || existing.currency !== currency) {
+          throw new ConflictException({
+            error: { code: 'payment_credit_mismatch', message: 'Existing wallet credit does not match the payment.' },
+          });
+        }
+        const succeeded = await tx.paymentIntent.update({
+          where: { organizationId_id: { organizationId, id: paymentIntentId } },
+          data: { status: 'SUCCEEDED' },
+        });
+        return this.toRecord(succeeded);
+      }
+      await tx.walletEntry.create({
+        data: {
+          organizationId,
+          paymentIntentId,
+          amountMinor,
+          currency,
+          reference,
+          description: 'MTN MoMo wallet top-up',
+        },
+      });
+      const succeeded = await tx.paymentIntent.update({
+        where: { organizationId_id: { organizationId, id: paymentIntentId } },
+        data: { status: 'SUCCEEDED' },
+      });
+      return this.toRecord(succeeded);
     });
-    const intent = await this.prisma.paymentIntent.update({
-      where: { id: paymentIntentId },
-      data: { status: 'SUCCEEDED' },
-    });
-    if (updated.organizationId !== organizationId) {
-      throw new Error('wallet entry organization mismatch');
-    }
-    return this.toRecord(intent);
   }
 
   private toRecord(row: {

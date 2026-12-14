@@ -1,9 +1,10 @@
-import { BadRequestException, ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PaymentProvidersService } from '../payments/payment-providers.service.js';
 import {
   BILLING_STORE,
   type BillingProfile,
   type BillingStore,
+  type LedgerRecord,
   type TopUpRecord,
 } from './billing.store.js';
 
@@ -24,20 +25,36 @@ export class BillingService {
   ) {}
 
   async wallet(organizationId: string) {
-    return { currency: 'UGX', amountMinor: (await this.store.balance(organizationId)).toString() };
+    const summary = await this.store.walletSummary(organizationId);
+    return {
+      currency: summary.currency,
+      amountMinor: summary.balanceMinor.toString(),
+      reservedMinor: summary.reservedMinor.toString(),
+      availableMinor: summary.availableMinor.toString(),
+    };
   }
-  async transactions(organizationId: string, cursor?: string) {
+  async transactions(
+    organizationId: string,
+    cursor?: string,
+    query: { type?: string; status?: string; from?: string; to?: string } = {},
+  ) {
     if (cursor !== undefined) requireUuid(cursor);
-    const rows = await this.store.transactions(organizationId, cursor);
+    const filters = this.ledgerFilters(query);
+    const rows = await this.store.transactions(organizationId, cursor, filters);
     const entries = rows.slice(0, 50);
     return {
-      entries: entries.map((row) => ({
-        ...row,
-        amountMinor: row.amountMinor.toString(),
-        createdAt: row.createdAt.toISOString(),
-      })),
+      entries: entries.map((row) => this.ledgerView(row)),
       nextCursor: rows.length > 50 ? entries.at(-1)!.id : null,
     };
+  }
+  async transaction(organizationId: string, transactionId: string) {
+    requireUuid(transactionId);
+    const row = await this.store.transaction(organizationId, transactionId);
+    if (!row)
+      throw new NotFoundException({
+        error: { code: 'transaction_not_found', message: 'Transaction not found.' },
+      });
+    return this.ledgerView(row);
   }
   async billing(organizationId: string) {
     const [profile, topUps, collection] = await Promise.all([
@@ -132,6 +149,48 @@ export class BillingService {
       status: 'PENDING' as const,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+  private ledgerView(row: LedgerRecord) {
+    return {
+      id: row.id,
+      amountMinor: row.amountMinor.toString(),
+      currency: row.currency,
+      reference: row.reference,
+      description: row.description,
+      type: row.type,
+      status: row.status,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+  private ledgerFilters(query: {
+    type?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const type =
+      query.type === undefined || query.type === ''
+        ? undefined
+        : ['CREDIT', 'DEBIT', 'REFUND', 'ADJUSTMENT'].includes(query.type)
+          ? (query.type as LedgerRecord['type'])
+          : invalid('invalid_transaction_type', 'Transaction type is not supported.');
+    const status =
+      query.status === undefined || query.status === ''
+        ? undefined
+        : query.status === 'COMPLETED'
+          ? ('COMPLETED' as const)
+          : invalid('invalid_transaction_status', 'Transaction status is not supported.');
+    const from = this.dateFilter(query.from, 'from');
+    const to = this.dateFilter(query.to, 'to');
+    if (from && to && from >= to) invalid('invalid_date_range', 'The start date must be before the end date.');
+    return { type, status, from, to };
+  }
+  private dateFilter(value: string | undefined, label: string): Date | undefined {
+    if (!value) return undefined;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) invalid('invalid_date', `The ${label} date is invalid.`);
+    if (label === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(value)) date.setUTCDate(date.getUTCDate() + 1);
+    return date;
   }
   private text(value: unknown, limit: number, label: string): string {
     if (typeof value !== 'string' || !value.trim() || value.trim().length > limit)

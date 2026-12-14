@@ -10,6 +10,7 @@ import type {
   BillingAdminTopUpRequest,
   BillingAdminWalletBalance,
   BillingAdminWalletEntry,
+  BillingAdminWalletEntryFilters,
 } from './billing-admin.store.js';
 
 type BillingAdminClient = Pick<
@@ -17,8 +18,9 @@ type BillingAdminClient = Pick<
   | 'organization'
   | 'membership'
   | 'campaign'
-  | 'billingProfile'
-  | 'walletEntry'
+   | 'billingProfile'
+   | 'walletEntry'
+   | 'campaignDispatchReservation'
   | 'topUpRequest'
   | 'securityAuditEvent'
   | 'identityAuditEvent'
@@ -74,13 +76,18 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
     });
 
     const organizationIds = organizations.map((organization) => organization.id);
-    const [walletGroups, topUpGroups] = await Promise.all([
+    const [walletGroups, reservationGroups, topUpGroups] = await Promise.all([
       this.prisma.walletEntry.groupBy({
         by: ['organizationId', 'currency'],
         where: { organizationId: { in: organizationIds } },
         _sum: { amountMinor: true },
         _count: { _all: true },
         _max: { createdAt: true },
+      }),
+      this.prisma.campaignDispatchReservation.groupBy({
+        by: ['organizationId', 'currency'],
+        where: { organizationId: { in: organizationIds }, state: 'HELD' },
+        _sum: { amountMinor: true },
       }),
       this.prisma.topUpRequest.groupBy({
         by: ['organizationId', 'currency'],
@@ -94,12 +101,23 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
     return organizations.map((organization) => {
       const walletBalances: BillingAdminWalletBalance[] = walletGroups
         .filter((group) => group.organizationId === organization.id)
-        .map((group) => ({
-          currency: group.currency,
-          amountMinor: group._sum.amountMinor ?? 0n,
-          entryCount: group._count._all,
-          lastEntryAt: group._max.createdAt ?? null,
-        }));
+        .map((group) => {
+          const reservedMinor =
+            reservationGroups.find(
+              (reservation) =>
+                reservation.organizationId === group.organizationId &&
+                reservation.currency === group.currency,
+            )?._sum.amountMinor ?? 0n;
+          const amountMinor = group._sum.amountMinor ?? 0n;
+          return {
+            currency: group.currency,
+            amountMinor,
+            availableMinor: amountMinor - reservedMinor,
+            reservedMinor,
+            entryCount: group._count._all,
+            lastEntryAt: group._max.createdAt ?? null,
+          };
+        });
       const topUpRequests = topUpGroups
         .filter((group) => group.organizationId === organization.id)
         .map((group) => ({
@@ -133,6 +151,7 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
     organizationId: string,
     cursor: string | undefined,
     limit: number,
+    filters?: BillingAdminWalletEntryFilters,
   ): Promise<readonly BillingAdminWalletEntry[]> {
     const anchor =
       cursor === undefined
@@ -150,6 +169,23 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
     const entries = await this.prisma.walletEntry.findMany({
       where: {
         organizationId,
+        ...(filters?.type === 'ADJUSTMENT'
+          ? { reference: { startsWith: 'billing-adjustment:' } }
+          : filters?.type === 'REFUND'
+            ? { reference: { startsWith: 'voice-usage-reversal:' } }
+            : filters?.type === 'CREDIT'
+              ? { amountMinor: { gt: 0n } }
+              : filters?.type === 'DEBIT'
+                ? { amountMinor: { lt: 0n } }
+                : {}),
+        ...(filters?.from || filters?.to
+          ? {
+              createdAt: {
+                ...(filters.from ? { gte: filters.from } : {}),
+                ...(filters.to ? { lt: filters.to } : {}),
+              },
+            }
+          : {}),
         ...(anchor
           ? {
               OR: [
@@ -179,6 +215,21 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
       description: entry.description,
       createdAt: entry.createdAt,
     }));
+  }
+
+  async walletEntry(organizationId: string, entryId: string): Promise<BillingAdminWalletEntry | undefined> {
+    const entry = await this.prisma.walletEntry.findUnique({
+      where: { organizationId_id: { organizationId, id: entryId } },
+      select: {
+        id: true,
+        amountMinor: true,
+        currency: true,
+        reference: true,
+        description: true,
+        createdAt: true,
+      },
+    });
+    return entry ?? undefined;
   }
 
   async topUpRequests(input: {

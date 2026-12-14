@@ -5,16 +5,41 @@ import type {
   LedgerRecord,
   TopUpRecord,
 } from '../../src/billing/billing.store.js';
+type FakeLedgerInput = Omit<LedgerRecord, 'reference' | 'type' | 'status'> & {
+  readonly reference?: string;
+};
 export class FakeBillingStore implements BillingStore {
   profiles = new Map<string, BillingProfile>();
-  entries = new Map<string, LedgerRecord[]>();
+  entries = new Map<string, FakeLedgerInput[]>();
   requests: TopUpRecord[] = [];
   async balance(organizationId: string) {
     return (this.entries.get(organizationId) ?? []).reduce((sum, row) => sum + row.amountMinor, 0n);
   }
+  async walletSummary(organizationId: string) {
+    const balanceMinor = await this.balance(organizationId);
+    return { currency: 'UGX' as const, balanceMinor, reservedMinor: 0n, availableMinor: balanceMinor };
+  }
   async transactions(organizationId: string, cursor?: string) {
     const entries = this.entries.get(organizationId) ?? [];
-    return entries.slice(cursor ? entries.findIndex((row) => row.id === cursor) + 1 : 0, 51);
+    return entries
+      .slice(cursor ? entries.findIndex((row) => row.id === cursor) + 1 : 0, 51)
+      .map((row) => ({
+        ...row,
+        reference: row.reference ?? row.id,
+        type: row.amountMinor > 0n ? ('CREDIT' as const) : ('DEBIT' as const),
+        status: 'COMPLETED' as const,
+      }));
+  }
+  async transaction(organizationId: string, transactionId: string) {
+    const row = (this.entries.get(organizationId) ?? []).find((entry) => entry.id === transactionId);
+    return row
+      ? {
+          ...row,
+          reference: row.reference ?? row.id,
+          type: row.amountMinor > 0n ? ('CREDIT' as const) : ('DEBIT' as const),
+          status: 'COMPLETED' as const,
+        }
+      : null;
   }
   async profile(organizationId: string) {
     return this.profiles.get(organizationId) ?? null;

@@ -165,7 +165,13 @@ export class MtnCallbackProcessor {
     const mtmStatus = mtnStatus.status as 'SUCCESSFUL' | 'FAILED' | 'PENDING';
 
     // Record callback evidence durably
-    await this.recordCallbackEvent(externalId, intent.organizationId, intent.id, mtmStatus, true);
+    await this.recordCallbackEvent(
+      externalId,
+      intent.organizationId,
+      intent.id,
+      mtmStatus,
+      mtmStatus === 'SUCCESSFUL' || mtmStatus === 'FAILED',
+    );
 
     // Only credit wallet on authoritative SUCCESSFUL status
     if (mtmStatus === 'SUCCESSFUL') {
@@ -181,7 +187,6 @@ export class MtnCallbackProcessor {
       }
 
       await this.creditWallet(intent);
-      await this.paymentIntents.updateStatus(organizationId, intent.id, 'SUCCEEDED');
     } else if (mtmStatus === 'FAILED') {
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'FAILED');
     } else {

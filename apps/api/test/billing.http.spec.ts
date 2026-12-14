@@ -99,6 +99,8 @@ describe('RBAC-004 authenticated billing HTTP journey', () => {
     expect((await call('get', `${root}/wallet`)).body).toEqual({
       currency: 'UGX',
       amountMinor: '0',
+      reservedMinor: '0',
+      availableMinor: '0',
     });
     expect((await call('get', `${root}/wallet/transactions`)).body.entries).toEqual([]);
     expect(

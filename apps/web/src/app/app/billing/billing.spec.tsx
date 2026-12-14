@@ -18,7 +18,15 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
 const data = {
-  wallet: { data: { currency: 'UGX' as const, amountMinor: '9007199254740993' }, error: null },
+  wallet: {
+    data: {
+      currency: 'UGX' as const,
+      amountMinor: '9007199254740993',
+      reservedMinor: '1000',
+      availableMinor: '9007199254740993',
+    },
+    error: null,
+  },
   billing: {
     data: {
       profile: null,
@@ -42,8 +50,11 @@ const data = {
           id: 'entry',
           currency: 'UGX' as const,
           amountMinor: '10000',
+          reference: 'payment-topup:entry',
           createdAt: '2026-10-19',
           description: 'Confirmed payment',
+          type: 'CREDIT' as const,
+          status: 'COMPLETED' as const,
         },
       ],
       nextCursor: null,
