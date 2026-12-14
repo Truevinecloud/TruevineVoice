@@ -377,7 +377,7 @@ describe('Contacts interactive integration through the same-origin API client', 
     await mount();
     await openActions();
     expect(menuItem('Delete contact').disabled).toBe(true);
-    expect(host.textContent).toContain('Suppressed contacts are retained');
+    expect(menuItem('Delete contact').title).toContain('Suppressed contacts are retained');
     await act(async () => {
       root.render(
         <ContactsView
