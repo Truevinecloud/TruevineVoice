@@ -44,17 +44,19 @@ async function openActions(index = 0) {
 }
 async function clickMenu(label: string) {
   await act(async () => {
-    const element = [...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(
-      (entry) => entry.textContent?.trim() === label,
-    );
+    const element = [
+      ...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+      ...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    ].find((entry) => entry.textContent?.trim() === label);
     if (!element) throw new Error(`Missing menu item: ${label}`);
     element.click();
   });
 }
 function menuItem(label: string): HTMLButtonElement {
-  const element = [...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(
-    (entry) => entry.textContent?.includes(label),
-  );
+  const element = [
+    ...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    ...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+  ].find((entry) => entry.textContent?.includes(label));
   if (!element) throw new Error(`Missing menu item: ${label}`);
   return element;
 }
@@ -375,7 +377,7 @@ describe('Contacts interactive integration through the same-origin API client', 
     await mount();
     await openActions();
     expect(menuItem('Delete contact').disabled).toBe(true);
-    expect(host.textContent).toContain('Suppressed contacts are retained');
+    expect(menuItem('Delete contact').title).toContain('Suppressed contacts are retained');
     await act(async () => {
       root.render(
         <ContactsView
@@ -390,9 +392,10 @@ describe('Contacts interactive integration through the same-origin API client', 
     expect(host.textContent).not.toContain('Add Contact');
     expect(host.textContent).not.toContain('Import contacts');
     // The menu stayed open across the re-render; only open it when closed.
-    if (!host.querySelector('[role="menu"]')) await openActions();
+    // Menu is rendered in a portal, so check document.body as well.
+    if (!host.querySelector('[role="menu"]') && !document.body.querySelector('[role="menu"]')) await openActions();
     expect(menuItem('Edit contact').disabled).toBe(true);
     expect(menuItem('Delete contact').disabled).toBe(true);
-    expect(host.textContent).toContain('You do not have permission to edit contacts');
+    expect(menuItem('Edit contact').title).toContain('You do not have permission to edit contacts');
   });
 });

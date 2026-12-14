@@ -59,6 +59,23 @@ export function formatDateTime(iso: string | null | undefined): string {
   }).format(date);
 }
 
+/** Compact two-line date+time for dense tables. */
+export function formatDateTimeCompact(iso: string | null | undefined): string {
+  if (!iso) return 'Not set';
+
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'Not set';
+
+  const datePart = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+  }).format(date);
+  const timePart = new Intl.DateTimeFormat(undefined, {
+    timeStyle: 'short',
+  }).format(date);
+
+  return `${datePart}\n${timePart}`;
+}
+
 /**
  * The earliest value a new schedule may hold: the API refuses anything less
  * than five minutes ahead, so the control offers the same boundary.

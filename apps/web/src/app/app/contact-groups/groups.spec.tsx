@@ -220,18 +220,23 @@ describe('Contact groups directory, drawer and dialogs', () => {
   it('shows the three-dot menu with only the actions the permissions allow', async () => {
     await mount();
     await openMenu();
-    for (const label of ['View group', 'Edit group', 'Manage members', 'Delete group'])
-      expect(host.textContent).toContain(label);
+    // Menu is rendered in a portal (document.body), check both host and document.body
+    const menuText = host.textContent + document.body.textContent;
+    for (const label of ['View group', 'Edit group', 'Manage members', 'Delete group']) {
+      expect(menuText).toContain(label);
+    }
     await act(async () => {
       menuButton('Actions for Customers').click();
     });
     await mount(false, false);
     await openMenu();
-    expect(host.textContent).toContain('View group');
-    expect(host.textContent).not.toContain('Edit group');
-    expect(host.textContent).not.toContain('Manage members');
-    expect(host.textContent).not.toContain('Delete group');
-    expect(host.textContent).not.toContain('Create group');
+    // Check document.body for portal-rendered menu
+    const menuText2 = host.textContent + document.body.textContent;
+    expect(menuText2).toContain('View group');
+    expect(menuText2).not.toContain('Edit group');
+    expect(menuText2).not.toContain('Manage members');
+    expect(menuText2).not.toContain('Delete group');
+    expect(menuText2).not.toContain('Create group');
   });
 
   it('edits from the drawer with a discard confirmation, then returns to the drawer', async () => {
@@ -640,11 +645,11 @@ describe('FE-004 final QA CSS contracts (BUG-008 to BUG-013)', () => {
     // desktop width, with defined column widths and a contacts-scoped
     // wider page container; the fit-without-overflow guarantee is kept.
     expect(css).toMatch(
-      /@media \(min-width: 901px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
+      /@media \(min-width: 901px\) \{[\s\S]*?\.contacts-directory-table \{\s*table-layout: fixed;/,
     );
     expect(css).toMatch(/@media \(min-width: 901px\) \{[\s\S]*?white-space: normal;/);
     expect(css).toMatch(
-      /\.app-main:has\(\.contacts-table\) > \.page-content \{[^}]*max-width: min\(96rem, 100%\);/,
+      /\.app-main:has\(\.contacts-directory-table\) > \.page-content \{[^}]*max-width: min\(96rem, 100%\);/,
     );
     expect(css).toMatch(/\.contacts-list \{[^}]*overflow-x: auto;/);
   });
