@@ -40,6 +40,10 @@ const deploymentWorkflow = readFileSync(
   resolve(process.cwd(), '.github/workflows/deploy.yml'),
   'utf8',
 );
+const deploymentExecutor = readFileSync(
+  resolve(process.cwd(), 'infrastructure/scripts/deploy.mjs'),
+  'utf8',
+);
 const requiredJobs = [
   'Lint, typecheck and Prisma validation',
   'Unit tests',
@@ -90,6 +94,62 @@ describe('production deployment approval gate', () => {
     expect(deploymentWorkflow).toMatch(/latest.*RELEASE_SHA/);
     expect(deploymentWorkflow).toMatch(/release_sha is no longer the exact tip of main/);
     expect(deploymentWorkflow).not.toMatch(/DEPLOY_CURRENT|Superseded commit; deployment skipped/);
+  });
+
+  it('holds the existing server lock across preflight, staging, transfer and deployment', () => {
+    expect(deploymentWorkflow).toMatch(
+      /flock --exclusive --wait 1800 .*deployment\.lock bash -c/,
+    );
+    expect(deploymentWorkflow).toMatch(/node .*--preflight/);
+    expect(deploymentWorkflow).toMatch(/mkdir -m 750 '\$incoming'/);
+    expect(deploymentWorkflow).toMatch(/tar -x -C '\$incoming'/);
+    expect(deploymentWorkflow).toMatch(/node infrastructure\/scripts\/deploy\.mjs '\$DEPLOY_SHA'/);
+    expect(deploymentWorkflow).not.toMatch(
+      /ssh[\s\S]*"mkdir -m 750 '\$incoming'"\s*\n\s*git archive/,
+    );
+  });
+});
+
+describe('deployment capacity protection integration contracts', () => {
+  it('checks capacity before install, build, migration and activation', () => {
+    for (const phase of [
+      'before-install',
+      'before-build',
+      'before-migration',
+      'before-activation',
+    ]) {
+      expect(deploymentExecutor).toContain(`phase: '${phase}'`);
+    }
+    expect(deploymentExecutor.indexOf("phase: 'before-install'")).toBeLessThan(
+      deploymentExecutor.indexOf("run('npm', ['ci'"),
+    );
+    expect(deploymentExecutor.indexOf("phase: 'before-build'")).toBeLessThan(
+      deploymentExecutor.indexOf("run('npm', ['run', 'build'"),
+    );
+    expect(deploymentExecutor.indexOf("phase: 'before-migration'")).toBeLessThan(
+      deploymentExecutor.indexOf('await activate('),
+    );
+    expect(deploymentExecutor).toContain('await capacity?.(release)');
+  });
+
+  it('does not restart or switch PM2 when the post-migration capacity check blocks', async () => {
+    const ops = {
+      release: 'new',
+      previous: 'old',
+      migrate: vi.fn(),
+      capacity: vi.fn().mockRejectedValue(new Error('capacity blocked')),
+      restart: vi.fn(),
+      check: vi.fn(),
+      switchLink: vi.fn(),
+      save: vi.fn(),
+      stopNew: vi.fn(),
+    };
+    await expect(activate(ops)).rejects.toThrow('capacity blocked');
+    expect(ops.migrate).toHaveBeenCalledOnce();
+    expect(ops.restart).not.toHaveBeenCalled();
+    expect(ops.check).not.toHaveBeenCalled();
+    expect(ops.switchLink).not.toHaveBeenCalled();
+    expect(ops.save).not.toHaveBeenCalled();
   });
 });
 

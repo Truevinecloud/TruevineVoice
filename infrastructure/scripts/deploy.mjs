@@ -25,6 +25,7 @@ import {
   validateProcesses,
   verifyHttp,
 } from './verify-deployment.mjs';
+import { assertCapacity, loadCapacityConfig } from './deploy-capacity.mjs';
 
 const ROOT = '/var/www/TruevineVoice';
 const RELEASES = join(ROOT, 'releases');
@@ -290,6 +291,7 @@ export async function activate({
   release,
   previous,
   migrate,
+  capacity,
   restart,
   check,
   switchLink,
@@ -298,6 +300,7 @@ export async function activate({
 }) {
   // Outside activation recovery: a failed migration must not touch the running baseline.
   await migrate(release);
+  await capacity?.(release);
   try {
     await restart(release);
     await check(release);
@@ -332,12 +335,24 @@ async function main() {
   const sha = process.argv[rollback ? 3 : 2];
   if (!/^[a-f0-9]{40}$/.test(sha ?? '')) throw new Error('A full verified commit SHA is required');
   const config = validateConfig(JSON.parse(readFileSync(join(ROOT, 'deployment.json'), 'utf8')));
+  const capacityConfig = loadCapacityConfig(ROOT);
   const envFile = join(ROOT, '.env');
   const envStat = statSync(envFile);
   if (!envStat.isFile() || (envStat.mode & 0o027) !== 0) {
     throw new Error(
       'Production .env must already exist with mode 600 or 640; it will not be changed',
     );
+  }
+  const archiveBytes = Number(process.env.DEPLOY_ARCHIVE_BYTES ?? 0);
+  if (!rollback) {
+    assertCapacity({
+      phase: 'before-install',
+      filesystemPath: ROOT,
+      stagingPath: process.cwd(),
+      activeReleasePath: CURRENT,
+      archiveBytes: Number.isSafeInteger(archiveBytes) && archiveBytes >= 0 ? archiveBytes : 0,
+      config: capacityConfig,
+    });
   }
   // The audited legacy checkout is retained for recovery, never used as release input.
   mkdirSync(RELEASES, { recursive: true, mode: 0o750 });
@@ -379,6 +394,14 @@ async function main() {
     run('npm', ['ci', '--include=dev'], staging);
     run('npm', ['run', 'prisma:generate'], staging);
     run('npm', ['run', 'prisma:validate'], staging);
+    assertCapacity({
+      phase: 'before-build',
+      filesystemPath: ROOT,
+      stagingPath: staging,
+      activeReleasePath: CURRENT,
+      archiveBytes: Number.isSafeInteger(archiveBytes) && archiveBytes >= 0 ? archiveBytes : 0,
+      config: capacityConfig,
+    });
     run('npm', ['run', 'build'], staging);
     release = join(RELEASES, `${sha}-${Date.now()}`);
     renameSync(staging, release);
@@ -394,6 +417,16 @@ async function main() {
     if (!existsSync(join(release, file))) throw new Error(`Missing production build: ${file}`);
   }
   assertReviewedMigrations(release);
+  if (!rollback) {
+    assertCapacity({
+      phase: 'before-migration',
+      filesystemPath: ROOT,
+      stagingPath: release,
+      activeReleasePath: CURRENT,
+      archiveBytes: Number.isSafeInteger(archiveBytes) && archiveBytes >= 0 ? archiveBytes : 0,
+      config: capacityConfig,
+    });
+  }
   await activate({
     release,
     previous,
@@ -401,6 +434,18 @@ async function main() {
     migrate: rollback
       ? () => {}
       : (directory) => migrateReviewedRelease({ release: directory, envFile }),
+    capacity: rollback
+      ? undefined
+      : (directory) =>
+          assertCapacity({
+            phase: 'before-activation',
+            filesystemPath: ROOT,
+            stagingPath: directory,
+            activeReleasePath: CURRENT,
+            archiveBytes:
+              Number.isSafeInteger(archiveBytes) && archiveBytes >= 0 ? archiveBytes : 0,
+            config: capacityConfig,
+          }),
     // Restart is a genuine switch, not a reload. Rollback re-enters this same
     // function with `previous`, so the baseline is started from its own
     // ecosystem rather than inheriting the failed release's process paths.
