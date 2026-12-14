@@ -298,6 +298,7 @@ function Directory({
 }) {
   const [query, setQuery] = useState('');
   const [selected, select] = useState('');
+  const [ledgerFilters, setLedgerFilters] = useState('');
   const [revision, refresh] = useState(0);
   const [notice, message] = useState('');
   return (
@@ -388,13 +389,48 @@ function Directory({
                   </>
                 ) : (
                   org && (
-                    <Pages<{ entries: WalletEntryRow[]; nextCursor: string | null }>
-                      label="Ledger"
-                      key={org.id}
-                      path={`organizations/${org.id}/wallet/transactions`}
-                    >
-                      {(data) => <WalletEntriesTable entries={data.entries} />}
-                    </Pages>
+                    <>
+                      <form
+                        className="search-bar mt-4"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const form = new FormData(event.currentTarget);
+                          const params = new URLSearchParams();
+                          for (const field of ['type', 'from', 'to']) {
+                            const value = String(form.get(field) ?? '').trim();
+                            if (value) params.set(field, value);
+                          }
+                          setLedgerFilters(params.toString());
+                        }}
+                      >
+                        <label>
+                          Transaction type
+                          <select name="type" defaultValue="">
+                            <option value="">All types</option>
+                            <option value="CREDIT">Credits</option>
+                            <option value="DEBIT">Debits</option>
+                            <option value="REFUND">Refunds</option>
+                            <option value="ADJUSTMENT">Adjustments</option>
+                          </select>
+                        </label>
+                        <label>
+                          From
+                          <input type="date" name="from" />
+                        </label>
+                        <label>
+                          To
+                          <input type="date" name="to" />
+                        </label>
+                        <button type="submit">Filter ledger</button>
+                      </form>
+                      <Pages<{ entries: WalletEntryRow[]; nextCursor: string | null }>
+                        label="Ledger"
+                        key={`${org.id}:${ledgerFilters}`}
+                        path={`organizations/${org.id}/wallet/transactions${ledgerFilters ? `?${ledgerFilters}` : ''}`}
+                      >
+                        {(data) => <WalletEntriesTable entries={data.entries} />}
+                      </Pages>
+                    </>
                   )
                 )}
               </>
