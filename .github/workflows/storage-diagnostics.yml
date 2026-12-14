@@ -1,0 +1,81 @@
+name: Production storage diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_diagnostics:
+        description: Run storage diagnostics on production server
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    env:
+      SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+      SSH_USER: ${{ secrets.VPS_SSH_USER }}
+      SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+    steps:
+      - name: Run storage diagnostics
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = '77.216.129.196'
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/diag-ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/diag-ssh/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/diag-ssh/known_hosts"
+          opts=(-i "$RUNNER_TEMP/diag-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/diag-ssh/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          
+          echo "=== DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /var/www"
+          echo ""
+          echo "=== INODE USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -i /var/www"
+          echo ""
+          echo "=== INCOMING DIRECTORY ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/incoming/ 2>/dev/null || echo 'Directory does not exist'"
+          echo ""
+          echo "=== INCOMING DIRECTORY SIZES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/incoming/* 2>/dev/null | sort -hr | head -30 || echo 'No directories found'"
+          echo ""
+          echo "=== ACTIVE RELEASE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/current 2>/dev/null || echo 'No current symlink'"
+          echo ""
+          echo "=== ALL RELEASES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/releases/ 2>/dev/null || echo 'No releases directory'"
+          echo ""
+          echo "=== RELEASE SIZES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/releases/* 2>/dev/null | sort -hr || echo 'No releases found'"
+          echo ""
+          echo "=== DOCKER STORAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "docker system df 2>/dev/null || echo 'Docker not available'"
+          echo ""
+          echo "=== JOURNAL STORAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "journalctl --disk-usage 2>/dev/null || echo 'Journalctl not available'"
+          echo ""
+          echo "=== SYSTEM LOGS ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/log 2>/dev/null || echo 'No /var/log'"
+          echo ""
+          echo "=== TEMP FILES ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /tmp /var/tmp 2>/dev/null || echo 'No temp dirs'"
+          echo ""
+          echo "=== ROOT DISK USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -h /"
+          echo ""
+          echo "=== ROOT INODE USAGE ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "df -i /"
+          echo ""
+          echo "=== LARGEST DIRECTORIES IN /var/www ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/* 2>/dev/null | sort -hr"
