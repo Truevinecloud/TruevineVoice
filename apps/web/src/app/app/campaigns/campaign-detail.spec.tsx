@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Campaign } from '../../../lib/org-api';
+import { localDateTimeValue } from '../../../lib/datetime';
 import { CampaignDetail } from './campaign-detail';
 
 type Recorded = { url: string; method: string; body: unknown; headers: Record<string, string> };
@@ -23,7 +24,7 @@ function campaign(overrides: Partial<Campaign> = {}): Campaign {
   };
 }
 function button(label: string): HTMLButtonElement {
-  const el = [...host.querySelectorAll('button')].find((e) => e.textContent?.trim() === label);
+  const el = [...document.querySelectorAll('button')].find((e) => e.textContent?.trim() === label);
   if (!el) throw new Error(`Missing button: ${label}`);
   return el;
 }
@@ -42,11 +43,18 @@ function setSchedule(value: string): void {
   const input = host.querySelector('input[type="datetime-local"]') as HTMLInputElement | null;
   if (!input) throw new Error('Missing schedule input');
   const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
-  act(() => { setter?.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); });
+  act(() => {
+    const tracker = (input as HTMLInputElement & {
+      _valueTracker?: { setValue(value: string): void };
+    })._valueTracker;
+    tracker?.setValue(input.value);
+    setter?.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 
 const FIXED_NOW = new Date('2026-12-06T10:00:00.000Z');
-const VALID_SCHEDULE_LOCAL = '2026-12-06T12:00';
+const VALID_SCHEDULE_LOCAL = localDateTimeValue(new Date(FIXED_NOW.getTime() + 2 * 60 * 60_000).toISOString());
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -138,7 +146,7 @@ describe('CampaignDetail activation/scheduling', () => {
     await mount(true);
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
-    expect(host.textContent).toContain('Confirm schedule');
+    expect(document.body.textContent).toContain('Confirm schedule');
     await click('Cancel');
     expect(requests.some((r) => r.url.endsWith('/schedule'))).toBe(false);
   });
@@ -156,7 +164,7 @@ describe('CampaignDetail activation/scheduling', () => {
     expect(req?.body).toEqual({ scheduledAt: new Date(VALID_SCHEDULE_LOCAL).toISOString() });
     expect(requests.some((r) => r.url.endsWith('/campaigns/camp-1') && r.method === 'GET')).toBe(true);
     expect(onUpdated).toHaveBeenCalled();
-    expect(host.textContent).toContain('Campaign scheduled');
+    expect(document.body.textContent).toContain('Campaign scheduled');
   });
 
   it('keeps same idempotency key when retrying same failed request', async () => {
@@ -175,7 +183,7 @@ describe('CampaignDetail activation/scheduling', () => {
     await settle();
     const first = requests.filter((r) => r.url.endsWith('/activate'));
     expect(first).toHaveLength(1);
-    expect(host.textContent).toContain('Try again');
+    expect(document.body.textContent).toContain('Try again');
     // Retry same confirmation (same attempt/key)
     await click('Confirm and submit');
     await settle();
@@ -193,8 +201,8 @@ describe('CampaignDetail activation/scheduling', () => {
     await click('Schedule campaign');
     await click('Confirm and submit');
     await settle();
-    expect(host.textContent).toContain('Campaign is not ready.');
-    expect(host.textContent).not.toContain('Campaign scheduled');
+    expect(document.body.textContent).toContain('Campaign is not ready.');
+    expect(document.body.textContent).not.toContain('Campaign scheduled');
   });
 });
 
