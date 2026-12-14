@@ -74,12 +74,13 @@ async function clickConfirm(label: string): Promise<void> {
 }
 
 /** Map -> Validate -> Review -> accessible confirmation dialog. */
-async function startImport(total: number): Promise<void> {
-  await click('Continue to validation');
-  await click('Continue to review');
-  await click(`Import ${total} contacts`);
-  await clickConfirm(`Import ${total} contacts`);
-}
+  async function startImport(total: number): Promise<void> {
+    const label = `Import ${total} ${total === 1 ? 'contact' : 'contacts'}`;
+    await click('Continue to validation');
+    await click('Continue to review');
+    await click(label);
+    await clickConfirm(label);
+  }
 
 async function typeInto(selector: string, value: string): Promise<void> {
   const element = host.querySelector<HTMLInputElement>(selector);
@@ -394,7 +395,7 @@ describe('ContactImportPanel', () => {
     );
 
     // Sample preview shows the file's own values under its own headers.
-    expect(host.textContent).toContain('Sample of the first 1 rows');
+    expect(host.textContent).toContain('Sample of the first 1 row');
     expect(host.textContent).toContain('Ada');
 
     await startImport(1);
@@ -406,5 +407,33 @@ describe('ContactImportPanel', () => {
     expect(host.textContent).toContain('Import reference');
     expect(host.textContent).toContain('imp-1');
     expect(host.textContent).toContain('COMPLETED');
+  });
+
+  it('rejects unsupported file formats and empty files with a clear message', async () => {
+    await act(async () => {
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
+    });
+    await chooseFile('phone,name\n+256700000001,Ada', 'contacts.xlsx');
+    expect(host.textContent).toContain('Only CSV files can be imported');
+    expect(host.textContent).toContain('Drag a CSV file here');
+
+    await chooseFile('', 'empty.csv');
+    expect(host.textContent).toContain('no header row');
+  });
+
+  it('reports partial success with a copyable reference and imports another file', async () => {
+    await act(async () => {
+      root.render(<ContactImportPanel organizationId="org-a" onImported={onImported} onClose={onClose} />);
+    });
+    await chooseFile(csvWith(1), 'people.csv');
+    await startImport(1);
+
+    expect(host.textContent).toContain('partial success, some rows were rejected');
+    expect(host.textContent).toContain('Copy');
+    expect(host.textContent).toContain('3 rows.');
+
+    await click('Import another file');
+    expect(host.textContent).toContain('Drag a CSV file here');
+    expect(host.textContent).toContain('Step 1 of 5: Choose a CSV file');
   });
 });

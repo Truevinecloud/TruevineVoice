@@ -102,6 +102,21 @@ describe('contact import batching', () => {
         completedAt: '2026-10-27T00:01:00.000Z',
       }),
     ).toBe('10 rows processed, 6 created, 2 updated, 1 unchanged, 1 rejected, 3 warnings');
+    expect(
+      summariseImport({
+        importId: 'import-2',
+        status: 'COMPLETED',
+        nextBatchNumber: 1,
+        rowsProcessed: 1,
+        created: 1,
+        updated: 0,
+        unchanged: 0,
+        rejected: 0,
+        warnings: 1,
+        createdAt: '2026-10-27T00:00:00.000Z',
+        completedAt: '2026-10-27T00:01:00.000Z',
+      }),
+    ).toBe('1 row processed, 1 created, 0 updated, 0 unchanged, 0 rejected, 1 warning');
   });
 
   it('reports how many data rows each batch carries', () => {

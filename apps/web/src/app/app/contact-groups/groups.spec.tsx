@@ -635,12 +635,16 @@ describe('FE-004 final QA CSS contracts (BUG-008 to BUG-013)', () => {
     );
   });
 
-  it('BUG-011: tablet table layouts fit their container instead of forcing page overflow', () => {
+  it('BUG-011: desktop table layouts fit their container instead of forcing page overflow', () => {
+    // FE005-BUG-008 widened this from the old 901-1600px band to every
+    // desktop width, with defined column widths and a contacts-scoped
+    // wider page container; the fit-without-overflow guarantee is kept.
     expect(css).toMatch(
-      /@media \(min-width: 901px\) and \(max-width: 1600px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
+      /@media \(min-width: 901px\) \{[\s\S]*?\.contacts-table \{\s*table-layout: fixed;/,
     );
+    expect(css).toMatch(/@media \(min-width: 901px\) \{[\s\S]*?white-space: normal;/);
     expect(css).toMatch(
-      /@media \(min-width: 901px\) and \(max-width: 1600px\) \{[\s\S]*?white-space: normal;/,
+      /\.app-main:has\(\.contacts-table\) > \.page-content \{[^}]*max-width: min\(96rem, 100%\);/,
     );
     expect(css).toMatch(/\.contacts-list \{[^}]*overflow-x: auto;/);
   });
