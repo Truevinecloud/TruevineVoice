@@ -385,6 +385,89 @@ export class PrismaAudioStore implements AudioStore {
     }
   }
 
+  async getQuota(organizationId: string): Promise<{
+    readonly currentTotalBytes: number;
+    readonly currentFileCount: number;
+    readonly maxTotalBytes: number;
+    readonly maxSingleFileBytes: number;
+    readonly maxFiles: number;
+  }> {
+    const quota = await this.prisma.organizationAudioQuota.findUnique({
+      where: { organizationId },
+    });
+    const usage = await this.prisma.audioBlob.aggregate({
+      where: { organizationId },
+      _sum: { byteSize: true },
+      _count: { id: true },
+    });
+    const currentTotalBytes = Number(usage._sum.byteSize ?? 0);
+    const currentFileCount = usage._count.id ?? 0;
+    return {
+      currentTotalBytes,
+      currentFileCount,
+      maxTotalBytes: quota ? Number(quota.maxTotalBytes) : 50 * 1024 * 1024,
+      maxSingleFileBytes: 10 * 1024 * 1024,
+      maxFiles: quota ? quota.maxFiles : 100,
+    };
+  }
+
+  async deleteAsset(input: {
+    organizationId: string;
+    actorUserId: string;
+    assetId: string;
+  }): Promise<{ readonly byteSize: number; readonly storageKey: string }> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await authorizeTenantWrite(tx, input.organizationId, input.actorUserId, 'audio:delete');
+        const asset = await tx.audioAsset.findUnique({
+          where: { organizationId_id: { organizationId: input.organizationId, id: input.assetId } },
+          include: { campaigns: { select: { id: true } } },
+        });
+        if (!asset) throw audioAssetNotFound();
+        if (asset.campaigns.length > 0) {
+          throw invalidAudio('Audio is used by one or more campaigns and cannot be deleted.');
+        }
+
+        const byteSize = Number(asset.byteSize);
+        const storageKey = asset.storageKey;
+
+        await tx.audioAsset.delete({
+          where: { organizationId_id: { organizationId: input.organizationId, id: input.assetId } },
+        });
+
+        await tx.audioBlob.delete({
+          where: { organizationId_assetId: { organizationId: input.organizationId, assetId: input.assetId } },
+        });
+
+        await writeMutationAudit(tx, {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          action: 'audio.asset.deleted',
+          targetType: 'audio_asset',
+          targetId: input.assetId,
+          before: { name: asset.name, source: asset.source, byteSize: asset.byteSize },
+          change: { deleted: true },
+          after: { name: asset.name },
+          reasonCode: 'audio_asset_deleted',
+        });
+
+        return { byteSize, storageKey };
+      });
+    } catch (error) {
+      return mutationRefused(
+        this.prisma,
+        {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          action: 'audio.asset.deleted',
+          targetType: 'audio_asset',
+          targetId: input.assetId,
+        },
+        error,
+      );
+    }
+  }
+
   private sha256(value: Uint8Array): string {
     return createHash('sha256').update(value).digest('hex');
   }

@@ -19,7 +19,7 @@ describe('effective organization permissions', () => {
     expect(CUSTOM_DELEGABLE_PERMISSIONS).not.toContain('campaign:cancel');
     expect(ORGANIZATION_PERMISSIONS.filter((permission) =>
       !CUSTOM_DELEGABLE_PERMISSIONS.some((delegable) => delegable === permission),
-    )).toHaveLength(19);
+    )).toHaveLength(20);
     expect(PLATFORM_PERMISSIONS).toHaveLength(22);
     expect(PLATFORM_PERMISSIONS).toContain('platform:email:read');
     expect(PLATFORM_PERMISSIONS).toContain('platform:email:configure');
