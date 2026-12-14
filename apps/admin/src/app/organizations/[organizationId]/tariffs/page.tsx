@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { api, ApiError } from '../../../../lib/api';
 import { resolveTariffAccess, type TariffAccess } from '../../../../lib/tariff-access';
 import { toDateTimeLocal, validateTariffDraft } from '../../../../lib/tariff-draft';
+import { ModalDialog } from '../../../modal-dialog';
 
 export type TariffRow = {
   readonly id: string;
@@ -84,6 +85,7 @@ export default function OrganizationTariffsPage({
   const [error, setError] = useState('');
   const [access, setAccess] = useState<TariffAccess | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
 
   const [createName, setCreateName] = useState('');
   const [createCurrency, setCreateCurrency] = useState('UGX');
@@ -94,6 +96,7 @@ export default function OrganizationTariffsPage({
   const [createProvider, setCreateProvider] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState('');
+  const [success, setSuccess] = useState('');
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
 
@@ -154,7 +157,10 @@ export default function OrganizationTariffsPage({
   }, [load]);
 
   function resetForm() {
+    setFormOpen(false);
     setEditingId(null);
+    setCreateError('');
+    setActionError('');
     setCreateName('');
     setCreateCurrency('UGX');
     setCreateRate('');
@@ -165,6 +171,7 @@ export default function OrganizationTariffsPage({
   }
 
   function startEdit(tariff: TariffRow) {
+    setFormOpen(true);
     setEditingId(tariff.id);
     setCreateName(tariff.name);
     setCreateCurrency(tariff.currency);
@@ -182,6 +189,7 @@ export default function OrganizationTariffsPage({
   async function submitTariff(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
+    setSuccess('');
     // Amounts are integer minor units end-to-end (see lib/tariff-draft):
     // no floating-point conversion, and no x100 scaling — the operator
     // enters minor units and those exact units are stored.
@@ -206,11 +214,13 @@ export default function OrganizationTariffsPage({
 
     setCreateBusy(true);
     try {
+      const wasEditing = editingId !== null;
       await api(editingId ? `${basePath}/${editingId}` : basePath, {
         method: editingId ? 'PATCH' : 'POST',
         body: JSON.stringify(validation.value),
       });
       resetForm();
+      setSuccess(wasEditing ? 'Draft tariff updated.' : 'Draft tariff created.');
       setState('loading');
       setError('');
       void load();
@@ -245,6 +255,7 @@ export default function OrganizationTariffsPage({
         body: JSON.stringify({ status }),
       });
       if (editingId === tariffId) resetForm();
+      setSuccess(status === 'APPROVED' ? 'Tariff approved.' : 'Tariff revoked.');
       setError('');
       void load();
     } catch (caught) {
@@ -261,28 +272,32 @@ export default function OrganizationTariffsPage({
   const canWrite = access?.canWrite === true;
 
   return (
-    <main className="operations-shell platform-admin-shell">
-      <header className="topbar">
-        <div>
+    <main className="operations-shell platform-admin-shell mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <header className="mb-6 flex flex-col items-start gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="min-w-0">
           <span className="eyebrow">TRUEVINE VOICE · PLATFORM ADMIN</span>
-          <h1>Voice Tariffs</h1>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">Voice Tariffs</h1>
         </div>
-        <Link className="quiet-button" href="/billing">
-          Billing
-        </Link>
-        <Link className="quiet-button" href="/">
-          Operations home
-        </Link>
+        <div className="flex w-full flex-wrap gap-2 md:w-auto md:justify-end">
+          <Link className="quiet-button" href="/billing">
+            Billing
+          </Link>
+          <Link className="quiet-button" href="/">
+            Operations home
+          </Link>
+        </div>
       </header>
 
       {state === 'loading' ? (
-        <p>Loading tariffs…</p>
+        <p className="notice" role="status">
+          Loading tariffs…
+        </p>
       ) : state === 'denied' ? (
         <>
           <p className="notice form-error" role="alert">
             {error || 'This account does not have billing access for this organization.'}
           </p>
-          <button type="button" onClick={retryLoad}>
+          <button type="button" className="mt-3 w-full sm:w-auto" onClick={retryLoad}>
             Retry
           </button>
         </>
@@ -291,27 +306,54 @@ export default function OrganizationTariffsPage({
           <p className="notice form-error" role="alert">
             {error}
           </p>
-          <button type="button" onClick={retryLoad}>
+          <button type="button" className="mt-3 w-full sm:w-auto" onClick={retryLoad}>
             Retry
           </button>
         </>
       ) : (
         <>
-          <section className="card">
-            <div className="section-heading">
-              <h2>
-                Organization: {access?.organizationName || organizationId}
-              </h2>
-              <span>Voice tariff management</span>
+          {success && (
+            <p className="notice form-success mb-4" role="status">
+              {success}
+            </p>
+          )}
+          <section className="card overflow-hidden">
+            <div className="mb-4 flex flex-col gap-3 border-b border-[var(--card-border)] pb-4 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <h2 className="text-xl font-semibold">
+                  {access?.organizationName || 'Organization'}
+                </h2>
+                <details className="mt-1 text-sm text-[var(--muted-fg)]">
+                  <summary className="cursor-pointer">Show organization identifier</summary>
+                  <code className="mt-2 block break-all text-xs">{organizationId}</code>
+                </details>
+              </div>
+              <span className="text-sm text-[var(--muted-fg)]">Voice tariff management</span>
             </div>
-            <p className="footnote">
+            <p className="footnote max-w-3xl">
               Tariffs control per-second voice pricing for this organization. Only approved tariffs
               can be used to activate campaigns.
             </p>
 
-            <h3>Existing tariffs</h3>
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h3 className="text-lg font-semibold">Existing tariffs</h3>
+              {canWrite && (
+                <button
+                  type="button"
+                  className="w-full sm:w-auto"
+                  onClick={() => {
+                    resetForm();
+                    setFormOpen(true);
+                  }}
+                >
+                  Create draft tariff
+                </button>
+              )}
+            </div>
             {tariffs.length === 0 ? (
-              <p className="footnote">No tariffs defined for this organization.</p>
+              <p className="mt-2 rounded-lg border border-dashed border-[var(--card-border)] p-4 text-sm text-[var(--muted-fg)]">
+                No tariffs defined for this organization.
+              </p>
             ) : (
               <div className="table-wrap">
                 <table className="platform-admin-table">
@@ -390,19 +432,23 @@ export default function OrganizationTariffsPage({
               </div>
             )}
 
-            <h3>{editingId ? 'Edit draft tariff' : 'Create draft tariff'}</h3>
-            <p className="footnote">
-              {editingId
-                ? 'Only a draft can be edited. Saving replaces the draft details; an approved tariff is immutable and must be replaced by a new tariff with its own effective window.'
-                : 'Draft tariffs must be approved by a billing administrator before campaigns can use them. Rates are in minor units per second.'}
-            </p>
-            {createError && (
-              <p className="notice form-error" role="alert">
-                {createError}
-              </p>
-            )}
-            {canWrite ? (
-              <form className="search-bar" onSubmit={submitTariff}>
+            {formOpen && canWrite && (
+              <ModalDialog
+                title={editingId ? 'Edit draft tariff' : 'Create draft tariff'}
+                onCancel={resetForm}
+                busy={createBusy}
+              >
+                <p className="mb-4 text-sm text-[var(--muted-fg)]">
+                  {editingId
+                    ? 'Only a draft can be edited. Approved tariffs are immutable.'
+                    : 'Draft tariffs require billing approval before campaigns can use them. Rates use minor units per second.'}
+                </p>
+                {createError && (
+                  <p className="notice form-error" role="alert">
+                    {createError}
+                  </p>
+                )}
+                <form className="grid gap-4" onSubmit={submitTariff}>
                 <label>
                   Name
                   <input
@@ -486,15 +532,16 @@ export default function OrganizationTariffsPage({
                     Cancel edit
                   </button>
                 )}
-              </form>
-            ) : access === null ? (
-              // Permission not known yet: do not claim denial before /me resolves.
-              <p className="field-hint" role="status">
-                Checking your tariff permissions…
-              </p>
-            ) : (
-              <p className="field-hint">Your role cannot create or manage tariffs.</p>
+                </form>
+              </ModalDialog>
             )}
+            {!canWrite
+              ? access === null
+                ? <p className="field-hint" role="status">
+                    Checking your tariff permissions…
+                  </p>
+                : <p className="field-hint">Your role cannot create or manage tariffs.</p>
+              : null}
             {actionError && (
               <p className="notice form-error" role="alert">
                 {actionError}

@@ -409,7 +409,7 @@ function Directory({
 export default function BillingAdminPage() {
   const current = useSyncExternalStore(subscribe, section, () => 'overview' as const);
   return (
-    <main className="operations-shell platform-admin-shell billing-workspace">
+    <main className="operations-shell platform-admin-shell billing-workspace mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
       <BillingHeader title="Billing Admin" />
       <BillingNav current={current} />
       <Read<BillingOperator> path="me">
