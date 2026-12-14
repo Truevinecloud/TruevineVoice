@@ -44,17 +44,19 @@ async function openActions(index = 0) {
 }
 async function clickMenu(label: string) {
   await act(async () => {
-    const element = [...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(
-      (entry) => entry.textContent?.trim() === label,
-    );
+    const element = [
+      ...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+      ...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    ].find((entry) => entry.textContent?.trim() === label);
     if (!element) throw new Error(`Missing menu item: ${label}`);
     element.click();
   });
 }
 function menuItem(label: string): HTMLButtonElement {
-  const element = [...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')].find(
-    (entry) => entry.textContent?.includes(label),
-  );
+  const element = [
+    ...host.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+    ...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]'),
+  ].find((entry) => entry.textContent?.includes(label));
   if (!element) throw new Error(`Missing menu item: ${label}`);
   return element;
 }
