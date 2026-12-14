@@ -396,6 +396,6 @@ describe('Contacts interactive integration through the same-origin API client', 
     if (!host.querySelector('[role="menu"]') && !document.body.querySelector('[role="menu"]')) await openActions();
     expect(menuItem('Edit contact').disabled).toBe(true);
     expect(menuItem('Delete contact').disabled).toBe(true);
-    expect(host.textContent).toContain('You do not have permission to edit contacts');
+    expect(menuItem('Edit contact').title).toContain('You do not have permission to edit contacts');
   });
 });
