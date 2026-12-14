@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: truevinevoice-storage-diagnostics
+  cancel-in-progress: true
+
 jobs:
   diagnostics:
     runs-on: ubuntu-latest
