@@ -4,35 +4,195 @@
 | ---------------- | --------------------------------------------------------------------- |
 | Task             | BILL-001 — billing audit and readiness assessment                      |
 | Type             | Evidence-based audit. No financial behaviour was changed.              |
-| Audited revision | `8ca7ac673431d5eafbea3338e56d22015af83a14` (`origin/main`)               |
-| Branch           | `docs/bill-001-billing-audit`                                          |
-| Evidence cut-off | 2026-12-12 (UTC)                                                       |
-| Production build | `cacb13391772a5c5a9e5aea084b1fb10d5a82a8d` (`/health`, read-only probe) |
-| Status           | Audit complete. Billing is **not ready** for production enablement.    |
+| Audited revision | `4003d93e80563b40794d6674b2c256a825a14bbe` (current checkout)             |
+| Prior baseline   | `8ca7ac673431d5eafbea3338e56d22015af83a14` (`origin/main`, PR #269)       |
+| Evidence cut-off | 2026-12-14 (UTC)                                                         |
+| Production build | `36c4b27b763afba872c342fb5412402ac1ddd60c` (read-only browser/health)     |
+| Status           | Revalidated. Billing is **not ready** for production enablement.          |
 
 This document is a read-only assessment of the billing architecture already in
 the repository. It does not redesign billing, add financial functionality,
 alter the Prisma schema or migrations, change balances, initiate payments or
 campaigns, modify production configuration or records, or begin BILL-002.
 
+## Revalidation addendum — 2026-12-14
+
+The PR #269 findings were rechecked against the current checkout and remain
+applicable unless explicitly noted below. No source, schema, migration,
+configuration, production record or financial state was changed during this
+revalidation.
+
+### Current classification
+
+| Area | Classification | Current evidence |
+| --- | --- | --- |
+| Ledger immutability, integer money and compensating-entry model | **PASS** | Current schema/migrations and hosted verification remain consistent with ADRs 0012 and 0025. |
+| Tenant isolation and RBAC design | **PARTIAL** | Customer and platform routes are permission-guarded, but the payment-intent store still updates by ID before checking organization scope (BILL-G-05). |
+| Payment environment and activation | **FAIL — P0** | Initiation, callback and reconciliation still resolve `MTN_MOMO/SANDBOX`; initiation still does not require `active` (BILL-G-01). |
+| Payment settlement and callback state machine | **FAIL — P0** | Wallet credit/status writes remain separable, and verified provider-event rows remain overwrite-based; provisional states can suppress later success (BILL-G-02/G-03). |
+| Customer payment journey | **FAIL — P1** | The browser payment client paths remain absent from the web BFF allowlist (BILL-G-06). |
+| Tariff administration and billing UI | **PARTIAL** | Read/write surfaces, integer formatting, confirmation affordances and role-aware views exist; tariff database invariants and full payment execution remain incomplete. |
+| Tailwind implementation | **PARTIAL** | Tailwind v4/PostCSS is configured in both apps and utilities are used on selected web billing layouts, but most billing/admin presentation remains handwritten CSS and semantic classes rather than a consistently mobile-first utility architecture. |
+| Production admin authentication | **NOT VERIFIED / P1 follow-up** | Read-only production inspection rendered operational data but logged 401 responses for `/admin/api/me` and `/admin/api/platform/operations/me`. This requires an approved session/proxy investigation; no conclusion of data exposure is drawn from this observation. |
+
+### UI, responsive and production evidence
+
+- Required viewport review targets were treated as 320, 375, 390, 768, 1024,
+  1440 and 1920px. The repository uses wrapping controls, fixed-layout
+  tables, `min-width: 0`, container queries and responsive web grid utilities;
+  however, there is no complete automated billing visual matrix across all
+  target widths. Responsive readiness is therefore **PARTIAL**, not PASS.
+- The dark canvas, gold accent, existing typography and navigation conventions
+  remain present. This revalidation does not authorize a visual rebuild.
+- Production read-only smoke checks rendered the admin status surface and the
+  client contacts surface; API/PostgreSQL/Redis were reported healthy and the
+  voice provider reported `CONFIGURED_NOT_READY`. A client contact search
+  returned one matching synthetic record and was cleared. No billing write,
+  payment, wallet mutation or provider action was attempted.
+- Hosted CI reruns passed production build, unit, E2E/security, billing-browser,
+  auth-UI and role-switch browser checks. The audio browser job timed out while
+  installing its pinned browser dependency before scenarios ran; this is an
+  infrastructure/setup failure, not an application assertion.
+
+### Revalidated disposition
+
+The release disposition is unchanged: **BLOCKED for production billing
+enablement**. The P0 findings BILL-G-01, BILL-G-02 and BILL-G-03 remain release
+blockers, with BILL-G-04 through BILL-G-08 required hardening before any
+collection enablement. Production provider rows, migration state and payment
+activation state remain unverified and must not be inferred from the healthy
+health endpoint.
+
+## Tailwind CSS and billing UI acceptance audit — 2026-12-14
+
+This closes the outstanding frontend acceptance review. It is documentation and
+backlog only; it does not authorize BILL-002 or any application change.
+
+### Tailwind verification matrix
+
+| Check | Classification | Exact evidence |
+| --- | --- | --- |
+| Installed version | **PASS** | Tailwind CSS `4.3.5` and `@tailwindcss/postcss` `4.3.5` in `apps/admin/package.json`, `apps/web/package.json`, and `package-lock.json`. |
+| PostCSS | **PASS** | `apps/admin/postcss.config.mjs` and `apps/web/postcss.config.mjs` load `@tailwindcss/postcss`. |
+| Global stylesheets | **PASS** | `apps/admin/src/app/globals.css:1` and `apps/web/src/app/globals.css:1` import `tailwindcss`; web CSS-first `@theme` is at `apps/web/src/app/globals.css:10-22`. |
+| Admin billing utilities | **PARTIAL** | `apps/admin/src/app/billing/page.tsx` and `billing-ui.tsx` use semantic classes (`card`, `health-grid`, `button-row`, `technical-nav`); responsive layout is primarily handwritten CSS. |
+| Admin tariffs utilities | **PARTIAL** | `apps/admin/src/app/organizations/[organizationId]/tariffs/page.tsx` uses `.platform-admin-table` and `.search-bar`, not Tailwind responsive utilities for its header/form. |
+| Customer billing utilities | **PARTIAL** | `apps/web/src/app/app/billing/BillingView.tsx:127,133` uses `grid`, `gap-4`, `lg:grid-cols-2`; forms and billing CSS remain predominantly handwritten. |
+| Shared components/tokens | **PARTIAL** | Admin `modal-dialog.tsx`; web `AppUI.tsx` (`SectionCard`, `EmptyState`, `StatusBadge`); token files are `apps/admin/src/app/design-system/tokens.css` and `apps/web/src/app/app/design-system/tokens.css`. Web imports tokens from `apps/web/src/app/layout.tsx:6`; admin root layout imports only `globals.css` and `platform-shell.css`, so admin tokens are not globally wired for billing. No shared billing table/form primitives exist. |
+| Legacy CSS/inline styling | **PARTIAL** | `apps/admin/src/app/billing/billing.css`, `apps/web/src/app/app/billing/billing.css`, and broad global rules in both `globals.css` files remain the primary billing styling. No reviewed billing JSX uses inline `style`. |
+| Production inclusion | **PASS for inclusion; NOT VERIFIED for source coverage** | Hosted production builds passed and deployed billing pages visibly render compiled styles. No `.next` artifact is committed for generated-CSS inspection. |
+
+### Billing page classification
+
+| Page | Classification | Evidence |
+| --- | --- | --- |
+| Billing Overview | **PARTIALLY IMPLEMENTED** | `apps/admin/src/app/billing/page.tsx`, `billing-ui.tsx`; functional cards exist but are semantic-CSS based. |
+| Wallet management | **PARTIALLY IMPLEMENTED** | `billing/page.tsx`, `billing-ui.tsx`, `billing.css`; tables/mobile records exist without a complete width matrix. |
+| Voice Tariffs | **PARTIALLY IMPLEMENTED** | `apps/admin/src/app/organizations/[organizationId]/tariffs/page.tsx`; CRUD exists, mobile header/identifier/form need redesign. |
+| Payments | **PARTIALLY IMPLEMENTED** | Billing payments tab renders; collection is unavailable and customer payment execution remains incomplete. |
+| Reconciliation | **PARTIALLY IMPLEMENTED** | Reconciliation panel renders alerts/unavailable messaging; provider settlement workflow is incomplete. |
+| Financial Audit | **PARTIALLY IMPLEMENTED** | Audit history renders; long actor/reference values and mobile record density need a shared record pattern. |
+| Customer billing and wallet | **PARTIALLY IMPLEMENTED** | `apps/web/src/app/app/billing/page.tsx`, `BillingView.tsx`, `BillingForms.tsx`, and `billing.css`; reads/profile/pending requests work, but payment routes are not BFF-allowlisted. |
+
+### Desktop/mobile UI assessment and six findings
+
+The supplied desktop and mobile captures, production read-only inspection and
+source review were assessed against the requested widths 320, 375, 390, 768,
+1024, 1440 and 1920px. The supplied captures demonstrate representative
+desktop/mobile states; they do not constitute automated evidence at every
+listed width. Dark/gold branding is preserved. The six outstanding UI findings
+are:
+
+| ID | Priority | Finding and exact evidence | Recommendation |
+| --- | --- | --- | --- |
+| BILL-UI-001 | P1 | Voice Tariffs mobile header actions compete with the wrapped title; `page.tsx:263-276`, supplied mobile captures. | Shared responsive header: stacked title/context/actions on mobile, aligned actions at breakpoints. |
+| BILL-UI-002 | P1 | Full organization UUID dominates and wraps through the mobile card; `page.tsx:300-305`, supplied captures. | Use organization name primarily; expose shortened UUID with accessible full-value disclosure/copy. |
+| BILL-UI-003 | P1 | Create/edit is an inline `.search-bar` form; `page.tsx:393-489`, `globals.css:137-139`; mobile becomes a long scroll. | Use accessible `ModalDialog`, one field per row, consistent widths, focus return/Escape and mobile scrolling. |
+| BILL-UI-004 | P1 | Responsive table behavior differs: global table scroll/card rules exist at `admin/globals.css:65-68,239-257`, but tariff rows have no labelled mobile-record transformation (`page.tsx:316-389`). | Reusable desktop-table/mobile-record component with safe wrapping and no page overflow. |
+| BILL-UI-005 | P2 | Tariff loading/error/empty states are plain (`page.tsx:278-297`) while billing has richer section states. | Shared accessible `LoadingState`, `EmptyState`, `ErrorState` and retry patterns. |
+| BILL-UI-006 | P1 | Customer payment client calls are not in `apps/web/src/app/api/[...path]/allowlist.ts:36-41`; collection cannot complete through the BFF. | Keep fail-closed; after backend fixes add allowlist and browser journey coverage. |
+
+Required remediation standards: preserve dark/gold branding and typography; use
+Tailwind responsive utilities; one field per row; accessible create/edit dialogs;
+consistent input widths; responsive tables/mobile records; reusable loading,
+empty and error states; and automated checks for keyboard access, dialog
+semantics and `scrollWidth === clientWidth`.
+
+### Prioritized frontend backlog
+
+| Assignment | Priority | Acceptance criteria |
+| --- | --- | --- |
+| BILL-FE-001 — Tariff header/identifier | P1 | At 320/375/390px no overlap or clipping; organization name is primary and UUID is accessible without dominating; desktop alignment passes at 1024/1440/1920px. |
+| BILL-FE-002 — Tariff dialog | P1 | `role=dialog`, accessible name, focus trap/return, Escape cancel, one field per row, validation preserved, no overflow at all targets. |
+| BILL-FE-003 — Responsive records | P1 | Desktop headings remain; mobile records expose labels/actions and wrap long IDs safely for wallets/payments/audit/tariffs. |
+| BILL-FE-004 — State components/Tailwind migration | P2 | Every page has tested loading/empty/error/retry states and documented Tailwind layout utilities without token regression. |
+| BILL-FE-005 — Customer billing journey | P1 | Explicit unavailable/read-only state now; after backend enablement, pending/success/failure/retry browser flows pass at all widths. |
+| BILL-FE-006 — Visual/accessibility matrix | P1 | Hosted browser assertions and screenshots cover all seven widths, keyboard behavior and zero unintended horizontal overflow. |
+
+### Backend backlog
+
+`BILL-002` (P0) unify provider environment/activation; `BILL-003` (P0) make
+credit/status/evidence atomic; `BILL-004` (P0) correct callback state and
+idempotency; `BILL-005` (P1) authenticate callbacks and scope updates;
+`BILL-006` (P1) restore/test BFF payment routes and replay comparison; and
+`BILL-007` (P1) make reconciliation single-owner, concurrency-safe and
+alertable. BILL-008–011 remain the P2/P3 schema, lifecycle, reporting and
+documentation backlog from the existing report.
+
+### Authentication follow-up
+
+Production inspection rendered the admin shell/operational data but logged
+`401 Unauthorized` for `/admin/api/me` and
+`/admin/api/platform/operations/me`. Expected behavior is that the admin BFF
+forwards `tv_session`, API `SessionGuard` validates it, and platform permission
+resolution returns the current role; a 401 should produce controlled
+sign-in/session-expired handling, not a partially authenticated console.
+
+Authorized coverage exists in
+`apps/api/test/authorization.guard.spec.ts`,
+`apps/api/test/w6-05-platform-admin.http.spec.ts`,
+`apps/api/test/technical.http.spec.ts`,
+`apps/api/test/payment-providers.http.spec.ts`,
+`apps/api/test/billing-admin.http.spec.ts`,
+`apps/admin/src/app/PlatformShell.session.spec.tsx`, and
+`apps/admin/src/app/operations-dashboard.session.spec.tsx`. These cover valid,
+unknown, expired and revoked sessions, role checks and protected routes, but do
+not reproduce the exact deployed mixed-401 sequence. Impact is **NOT VERIFIED**:
+the anomaly may cause stale permissions, missing navigation or misleading
+partial data. Investigate cookie attributes, proxy forwarding, API lookup and
+response handling with authorized fixtures only; do not weaken controls.
+
+### Acceptance gates and limitations
+
+Every subsequent billing assignment requires scoped owner approval, matching
+unit/HTTP/database/browser tests, hosted lint/typecheck/Prisma/unit/E2E/build
+success, and read-only production verification. Frontend assignments additionally
+require the seven-width matrix, keyboard/accessibility checks, all state
+variants and no unintended overflow. Backend assignments additionally require
+tenant/RBAC, immutable-ledger/idempotency and migration-review evidence.
+
+Limitations: generated `.next` CSS is not committed; production inclusion is
+therefore evidenced by hosted builds and rendered styles. No complete billing
+visual regression suite covers all seven widths. The mixed-401 sequence has not
+been reproduced in an authorized automated environment. Payment configuration,
+migrations and live reconciliation remain unverified and fail-closed.
+
 ## Method and limits
 
 - Static review of the audited revision: Prisma schema and migrations, billing
   and payment API modules, worker settlement, pricing, web and admin surfaces,
   permission registry, tests, CI workflows, ADRs and runbooks.
-- Hosted CI results for the audited revision were used; no local automated
-  application tests were run for this audit.
-- The only production interaction used as evidence here was a read-only `GET
-  /health` probe. No database, admin console, provider API, payment, callback or
-  wallet write was performed. Production provider-configuration rows and
-  migration state are therefore **unverified** and are recorded as such.
-- `cacb133` (production) and `8ca7ac6` (audited) differ by one commit, the
-  registration fix in PR #267. `git diff` shows no difference in
-  `apps/api/src/billing`, `apps/api/src/billing-admin`,
-  `apps/api/src/payments`, `apps/api/src/pricing`,
-  `packages/telephony/src/usage-settlement.ts`, the Prisma schema or the
-  migrations. **The findings below describe code that is deployed in
-  production**, not a future branch.
+- Hosted CI results for the audited revision and current deployment reruns were
+  used; no local automated application tests were run for this audit.
+- Production inspection was read-only: health checks and browser rendering of
+  admin/client surfaces only. No database, provider API, payment, callback or
+  wallet write was performed. Production provider-configuration rows,
+  migration state and payment activation state are therefore **unverified**.
+- The current production deployment observed during revalidation was
+  `36c4b27b763afba872c342fb5412402ac1ddd60c`. The source paths containing the
+  payment and billing findings remain unchanged in the current checkout.
+  **The findings below describe deployed capability where confirmed, and
+  repository capability where production state is explicitly unverified.**
 
 ---
 
@@ -1092,22 +1252,23 @@ These are commercial or policy decisions; the audit does not choose them.
 
 ### J.1 Branch, revision and files
 
-- Branch: `docs/bill-001-billing-audit`
-- Audited SHA: `8ca7ac673431d5eafbea3338e56d22015af83a14`
-- Base: `origin/main`
-- Production build observed: `cacb13391772a5c5a9e5aea084b1fb10d5a82a8d`
-- Files added by this task:
+- Branch: `infra-opt-002-capacity-protection`
+- Revalidated SHA: `4003d93e80563b40794d6674b2c256a825a14bbe`
+- Prior audited SHA: `8ca7ac673431d5eafbea3338e56d22015af83a14`
+- Production build observed: `36c4b27b763afba872c342fb5412402ac1ddd60c`
+- Files changed by this revalidation:
   - `docs/bill-001-billing-audit.md`
-- Files changed: none outside this document.
+- Application, schema and migration files changed: none.
 
 ### J.2 Commands and verification
 
-- Static inspection commands (`git grep`, `Select-String`, file reads) over the
-  audited revision.
-- `GET https://voice.truevinecloud.online/health` — returned `status: ok`,
-  `environment: production`, `version: cacb133...`, PostgreSQL and Redis `up`.
-- Hosted CI for this documentation-only PR:
-  <https://github.com/Truevinecloud/TruevineVoice/pull/269/checks>
+- Static inspection commands and file reads over the current checkout.
+- Read-only production health/browser smoke checks against the deployed build;
+  API, PostgreSQL and Redis reported healthy, while the voice provider reported
+  `CONFIGURED_NOT_READY`.
+- Hosted CI reruns passed production build, unit, E2E/security, billing-browser,
+  auth-UI and role-switch browser checks. The audio browser rerun timed out
+  during pinned browser dependency installation before scenarios.
 - No local automated application tests were run. No provider API, callback,
   payment, wallet write, database migration or production change was performed.
 - No Prisma schema or migration was modified.
