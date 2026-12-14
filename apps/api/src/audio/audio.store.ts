@@ -75,4 +75,16 @@ export interface AudioStore {
     readonly actorUserId: string;
     readonly assetId: string;
   }): Promise<void>;
+  deleteAsset(input: {
+    readonly organizationId: string;
+    readonly actorUserId: string;
+    readonly assetId: string;
+  }): Promise<{ readonly byteSize: number; readonly storageKey: string }>;
+  getQuota(organizationId: string): Promise<{
+    readonly currentTotalBytes: number;
+    readonly currentFileCount: number;
+    readonly maxTotalBytes: number;
+    readonly maxSingleFileBytes: number;
+    readonly maxFiles: number;
+  }>;
 }

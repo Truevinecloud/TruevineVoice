@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   Inject,
@@ -47,6 +48,14 @@ export class AudioController {
   @RequireOrganizationPermission('audio:read')
   voices() {
     return this.audio.voices();
+  }
+
+  @Get('quota')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('audio:read')
+  quota(@CurrentOrganization() org: { organizationId: string }) {
+    return this.audio.quota(org.organizationId);
   }
 
   @Post('recordings')
@@ -132,5 +141,17 @@ export class AudioController {
     @Param('assetId') assetId: string,
   ) {
     return this.audio.playbackLink(org.organizationId, principal.userId, assetId);
+  }
+
+  @Delete(':assetId')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('audio:delete')
+  async remove(
+    @CurrentOrganization() org: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('assetId') assetId: string,
+  ) {
+    return this.audio.deleteAsset(org.organizationId, principal.userId, assetId);
   }
 }

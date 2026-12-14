@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 
 import { messageFor, request, upload } from '../../../lib/api';
 import { EmptyState, SectionCard } from '../AppUI';
@@ -27,6 +28,13 @@ interface VoiceInfo {
   storageAvailable: boolean;
   voices: Voice[];
 }
+interface QuotaInfo {
+  currentTotalBytes: number;
+  currentFileCount: number;
+  maxTotalBytes: number;
+  maxSingleFileBytes: number;
+  maxFiles: number;
+}
 
 // Mirrors the server contract in @truevine/audio. The API remains authoritative;
 // these checks give immediate, actionable feedback before a request is sent.
@@ -46,12 +54,45 @@ async function fetchLibrary(
   return { assets, voiceInfo };
 }
 
+async function fetchQuota(organizationId: string): Promise<QuotaInfo> {
+  return request<QuotaInfo>(`/organizations/${organizationId}/audio-assets/quota`);
+}
+
+async function deleteAsset(organizationId: string, assetId: string): Promise<void> {
+  await request<void>(`/organizations/${organizationId}/audio-assets/${assetId}`, { method: 'DELETE' });
+}
+
 const assetDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
+const byteFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 1 });
 
 function displayName(name: string): string {
   const match = /^Recording (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/.exec(name);
   if (!match?.[1] || !Number.isFinite(Date.parse(match[1]))) return name;
   return `Recording · ${assetDate.format(new Date(match[1]))} · ${match[1].slice(11, 16)} UTC`;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${byteFormat.format(bytes / 1024)} KiB`;
+  return `${byteFormat.format(bytes / (1024 * 1024))} MiB`;
+}
+
+function formatDurationMs(ms: number | null): string {
+  if (ms == null) return '—';
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+function getMimeTypeLabel(mimeType: string): string {
+  const base = mimeType.split(';', 1)[0]!.toLowerCase();
+  const map: Record<string, string> = {
+    'audio/webm': 'WebM',
+    'audio/ogg': 'Ogg',
+    'audio/mp4': 'MP4',
+    'audio/mpeg': 'MP3',
+    'audio/wav': 'WAV',
+  };
+  return map[base] || base;
 }
 
 function MicrophoneLevel({
@@ -116,6 +157,165 @@ function audioValidationError(blob: Blob): string {
     : '';
 }
 
+interface ActionsMenuProps {
+  items: readonly {
+    key: string;
+    label: string;
+    onSelect: () => void;
+    disabled?: boolean;
+    disabledReason?: string;
+    danger?: boolean;
+  }[];
+  label: string;
+}
+
+function ActionsMenu({
+  items,
+  label,
+}: ActionsMenuProps): React.JSX.Element {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [panelStyle, setPanelStyle] = useState<React.CSSProperties>({});
+
+  useEffect(() => {
+    if (!open) return;
+    function onPointerDown(event: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
+    }
+    document.addEventListener('mousedown', onPointerDown);
+    return () => document.removeEventListener('mousedown', onPointerDown);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [open]);
+
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current || !panelRef.current) return;
+    const button = buttonRef.current;
+    const panel = panelRef.current;
+    const rect = button.getBoundingClientRect();
+    const panelRect = panel.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+
+    let left = rect.right - panelRect.width;
+    let top = rect.bottom + 4;
+
+    if (left + panelRect.width > viewportWidth - 8) {
+      left = viewportWidth - panelRect.width - 8;
+    }
+    if (left < 8) {
+      left = 8;
+    }
+    if (top + panelRect.height > viewportHeight - 8) {
+      top = rect.top - panelRect.height - 4;
+    }
+    if (top < 8) {
+      top = 8;
+    }
+
+    setPanelStyle({ left: `${left}px`, top: `${top}px` });
+  }, [open]);
+
+  function enabledItems(): HTMLButtonElement[] {
+    return [
+      ...(panelRef.current?.querySelectorAll<HTMLButtonElement>(
+        'button[data-menu-item]:not([disabled])',
+      ) ?? []),
+    ];
+  }
+
+  function onKeyDown(event: React.KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+      buttonRef.current?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const list = enabledItems();
+    if (list.length === 0) return;
+    const current = document.activeElement as HTMLButtonElement;
+    const index = list.indexOf(current);
+    if (event.key === 'Home') list[0]!.focus();
+    else if (event.key === 'End') list[list.length - 1]!.focus();
+    else if (event.key === 'ArrowDown')
+      list[index === list.length - 1 || index === -1 ? 0 : index + 1]!.focus();
+    else list[index <= 0 ? list.length - 1 : index - 1]!.focus();
+  }
+
+  function choose(item: ActionsMenuProps['items'][0]) {
+    setOpen(false);
+    item.onSelect?.();
+  }
+
+  const panel = open ? (
+    <div
+      ref={panelRef}
+      className="audio-actions-menu__panel"
+      role="menu"
+      aria-label={label}
+      style={panelStyle}
+    >
+      {items.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="menuitem"
+          data-menu-item=""
+          className={item.danger ? 'is-danger' : undefined}
+          disabled={item.disabled}
+          aria-disabled={item.disabled || undefined}
+          title={item.disabledReason}
+          onClick={() => choose(item)}
+        >
+          <span className="audio-actions-menu__label">{item.label}</span>
+          {item.disabled && item.disabledReason && (
+            <span className="audio-actions-menu__reason">{item.disabledReason}</span>
+          )}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  return (
+    <div className="audio-actions-menu" ref={rootRef} onKeyDown={onKeyDown}>
+      <button
+        ref={buttonRef}
+        type="button"
+        className="audio-icon-button"
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+            event.preventDefault();
+            enabledItems()[0]?.focus();
+          }
+        }}
+      >
+        <span aria-hidden="true">⋮</span>
+      </button>
+      {panel && createPortal(panel, document.body)}
+    </div>
+  );
+}
+
 export function AudioLibrary({
   organizationId,
   canCreate,
@@ -133,7 +333,7 @@ export function AudioLibrary({
   const [language, setLanguage] = useState('');
   const [voice, setVoice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [busyAction, setBusyAction] = useState<'recording' | 'upload' | 'tts' | null>(null);
+  const [busyAction, setBusyAction] = useState<'recording' | 'upload' | 'tts' | 'delete' | null>(null);
   const [loading, setLoading] = useState(true);
   const [libraryError, setLibraryError] = useState('');
   const [error, setError] = useState('');
@@ -150,6 +350,10 @@ export function AudioLibrary({
   );
   const [fileTooLong, setFileTooLong] = useState(false);
   const [query, setQuery] = useState('');
+  const [quota, setQuota] = useState<QuotaInfo | null>(null);
+  const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [assetDetailsOpen, setAssetDetailsOpen] = useState<Asset | null>(null);
 
   const fileInput = useRef<HTMLInputElement>(null);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -173,6 +377,13 @@ export function AudioLibrary({
     () => (language ? voices.filter((item) => item.language === language) : voices),
     [voices, language],
   );
+
+  const stats = useMemo(() => ({
+    total: assets.length,
+    ready: assets.length,
+    processing: 0,
+    failed: 0,
+  }), [assets]);
 
   function clearTimer(): void {
     if (timer.current !== null) {
@@ -243,14 +454,18 @@ export function AudioLibrary({
     setLoading(true);
     setLibraryError('');
     try {
-      const { assets: items, voiceInfo } = await fetchLibrary(organizationId);
+      const [library, quotaInfo] = await Promise.all([
+        fetchLibrary(organizationId),
+        fetchQuota(organizationId),
+      ]);
       if (!mounted.current) return;
-      setAssets(items);
-      setVoices(voiceInfo.voices);
-      setTtsAvailable(voiceInfo.available);
-      setStorageAvailable(voiceInfo.storageAvailable);
-      setLanguage((current) => current || voiceInfo.voices[0]?.language || '');
-      setVoice((current) => current || voiceInfo.voices[0]?.id || '');
+      setAssets(library.assets);
+      setVoices(library.voiceInfo.voices);
+      setTtsAvailable(library.voiceInfo.available);
+      setStorageAvailable(library.voiceInfo.storageAvailable);
+      setQuota(quotaInfo);
+      setLanguage((current) => current || library.voiceInfo.voices[0]?.language || '');
+      setVoice((current) => current || library.voiceInfo.voices[0]?.id || '');
     } catch (cause) {
       if (mounted.current) setLibraryError(messageFor(cause));
     } finally {
@@ -260,15 +475,19 @@ export function AudioLibrary({
 
   useEffect(() => {
     let active = true;
-    void fetchLibrary(organizationId)
-      .then(({ assets: items, voiceInfo }) => {
+    void Promise.all([
+      fetchLibrary(organizationId),
+      fetchQuota(organizationId),
+    ])
+      .then(([library, quotaInfo]) => {
         if (!active) return;
-        setAssets(items);
-        setVoices(voiceInfo.voices);
-        setTtsAvailable(voiceInfo.available);
-        setStorageAvailable(voiceInfo.storageAvailable);
-        setLanguage((current) => current || voiceInfo.voices[0]?.language || '');
-        setVoice((current) => current || voiceInfo.voices[0]?.id || '');
+        setAssets(library.assets);
+        setVoices(library.voiceInfo.voices);
+        setTtsAvailable(library.voiceInfo.available);
+        setStorageAvailable(library.voiceInfo.storageAvailable);
+        setQuota(quotaInfo);
+        setLanguage((current) => current || library.voiceInfo.voices[0]?.language || '');
+        setVoice((current) => current || library.voiceInfo.voices[0]?.id || '');
       })
       .catch((cause: unknown) => {
         if (active) setLibraryError(messageFor(cause));
@@ -500,6 +719,42 @@ export function AudioLibrary({
     setNotice('Ready for a new generation request.');
   }
 
+  async function handleDelete(): Promise<void> {
+    if (!assetToDelete) return;
+    setBusy(true);
+    setBusyAction('delete');
+    setError('');
+    setNotice('');
+    try {
+      await deleteAsset(organizationId, assetToDelete.id);
+      if (!mounted.current) return;
+      setNotice(`"${assetToDelete.name}" deleted.`);
+      setAssetToDelete(null);
+      setDeleteConfirmOpen(false);
+      await refresh();
+    } catch (cause) {
+      if (mounted.current) setError(messageFor(cause));
+    } finally {
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
+    }
+  }
+
+  function openDeleteConfirm(asset: Asset): void {
+    setAssetToDelete(asset);
+    setDeleteConfirmOpen(true);
+  }
+
+  function openAssetDetails(asset: Asset): void {
+    setAssetDetailsOpen(asset);
+  }
+
+  function closeAssetDetails(): void {
+    setAssetDetailsOpen(null);
+  }
+
   const search = query.trim().toLowerCase();
   const visibleAssets = assets.filter(
     (asset) =>
@@ -508,9 +763,13 @@ export function AudioLibrary({
       displayName(asset.name).toLowerCase().includes(search),
   );
 
+  const quotaPercent = quota ? Math.min(100, Math.round((quota.currentTotalBytes / quota.maxTotalBytes) * 100)) : 0;
+  const quotaWarning = quota && quotaPercent >= 90;
+  const quotaCritical = quota && quotaPercent >= 100;
+
   return (
     <div className={styles.library}>
-      {loading && <p role="status">Loading the audio library…</p>}
+      {loading && <p role="status" className={styles.loading}>Loading the audio library…</p>}
       {error && (
         <p className="notice notice-error" role="alert">
           {error}
@@ -536,423 +795,625 @@ export function AudioLibrary({
           {notice}
         </p>
       )}
-      {!loading && canCreate && (
+
+      {!loading && (
         <>
-          {!storageAvailable && (
-            <p className="notice notice-info" role="status">
-              Audio storage is currently unavailable. Contact your workspace administrator if this
-              persists.
-            </p>
-          )}
-          <div className={styles.createGrid}>
+          <div className={styles.statsGrid} role="region" aria-label="Audio library statistics">
             <SectionCard
-              title="Record audio"
-              description="Capture and preview audio from your microphone."
-              className={styles.card}
+              title="Total audio files"
+              className={styles.statCard}
+              description={`${stats.total} asset${stats.total !== 1 ? 's' : ''}`}
             >
-              <div className="field">
-                <label htmlFor="audio-asset-name">Asset name</label>
-                <input
-                  id="audio-asset-name"
-                  value={name}
-                  maxLength={120}
-                  onChange={(event) => setName(event.target.value)}
-                  disabled={busy || !storageAvailable}
-                />
-                <span className="field-hint">
-                  Optional for a recording; a timestamped name is used if blank.
-                </span>
-              </div>
-              <div className={styles.actions}>
-                {!recording && !recordedBlob ? (
-                  <button
-                    type="button"
-                    disabled={busy || !storageAvailable || requestingMic}
-                    onClick={() => void startRecording()}
-                  >
-                    <span className={styles.micIcon} aria-hidden="true" />
-                    Start recording
-                  </button>
-                ) : recording ? (
-                  <>
-                    <button type="button" onClick={stopRecording}>
-                      Stop recording
-                    </button>
-                    <button className="button-secondary" type="button" onClick={discardRecording}>
-                      Discard recording
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void saveRecording(
-                          recordedBlob!,
-                          name.trim() || `Recording ${new Date().toISOString()}`,
-                        )
-                      }
-                      disabled={busy || !recordedBlob}
-                    >
-                      Save recording
-                    </button>
-                    <button
-                      className="button-secondary"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void reRecord()}
-                    >
-                      Re-record
-                    </button>
-                    <button
-                      className="button-secondary"
-                      type="button"
-                      disabled={busy}
-                      onClick={discardRecording}
-                    >
-                      Discard recording
-                    </button>
-                  </>
-                )}
-              </div>
-              {requestingMic && <p role="status">Waiting for microphone access…</p>}
-              {recording && (
-                <div className={styles.recording}>
-                  <span role="status">Recording</span>
-                  <time aria-label="Elapsed recording time">{formatDuration(elapsedMs)}</time>
-                  <MicrophoneLevel recorder={recorder} />
-                </div>
-              )}
-              {busyAction === 'recording' && (
-                <p role="status">Saving recording… Do not close this page.</p>
-              )}
-              {recordedUrl && (
-                <div className={styles.preview}>
-                  <p className="field-hint">Preview before saving</p>
-                  <audio
-                    controls
-                    preload="metadata"
-                    src={recordedUrl}
-                    aria-label="Recording preview"
-                  />
-                </div>
-              )}
-              <p className="field-hint">Maximum recording length is five minutes.</p>
+              <div className={styles.statValue}>{stats.total}</div>
             </SectionCard>
             <SectionCard
-              title="Upload audio"
-              description="Add a file from your device."
-              className={styles.card}
+              title="Ready"
+              className={styles.statCard}
+              description={`${stats.ready} asset${stats.ready !== 1 ? 's' : ''} available`}
             >
-              <div
-                className={styles.dropZone}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  if (event.dataTransfer.files.length > 1) {
-                    setError('Choose one audio file at a time.');
-                    return;
-                  }
-                  const file = event.dataTransfer.files[0];
-                  if (file) selectFile(file);
-                }}
-              >
-                <span aria-hidden="true" className={styles.uploadIcon}>
-                  ↑
-                </span>
-                <strong>Drop an audio file here</strong>
-                <span className="field-hint">
-                  WebM, Ogg, MP4, MP3 or WAV · Up to 10 MiB and five minutes
-                </span>
-                <input
-                  ref={fileInput}
-                  aria-label="Audio file"
-                  type="file"
-                  hidden
-                  accept={SUPPORTED_MIME_TYPES.join(',')}
-                  disabled={busy || !storageAvailable}
-                  onChange={(event) => {
-                    const file = event.currentTarget.files?.[0];
-                    event.currentTarget.value = '';
-                    if (file) selectFile(file);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busy || !storageAvailable}
-                  onClick={() => fileInput.current?.click()}
-                >
-                  {selectedFile ? 'Replace file' : 'Browse files'}
-                </button>
+              <div className={styles.statValue}>{stats.ready}</div>
+            </SectionCard>
+            <SectionCard
+              title="Storage used"
+              className={styles.statCard}
+              description={quota ? `${formatBytes(quota.currentTotalBytes)} of ${formatBytes(quota.maxTotalBytes)}` : '—'}
+            >
+              <div className={styles.statValue}>
+                {quota ? formatBytes(quota.currentTotalBytes) : '—'}
               </div>
-              {selectedFile && (
-                <div className={styles.preview}>
-                  <strong>{selectedFile.file.name}</strong>
-                  <span className="field-hint">
-                    {new Intl.NumberFormat('en', { maximumFractionDigits: 1 }).format(
-                      selectedFile.file.size / 1024,
-                    )}{' '}
-                    KiB
-                  </span>
-                  {selectedFile.url && (
-                    <audio
-                      key={selectedFile.url}
-                      src={selectedFile.url}
-                      controls
-                      preload="metadata"
-                      aria-label="Upload preview"
-                      onLoadedMetadata={(event) =>
-                        setFileTooLong(event.currentTarget.duration * 1000 > MAX_AUDIO_DURATION_MS)
-                      }
-                    />
-                  )}
-                  {fileTooLong && <p role="alert">Choose audio that is five minutes or shorter.</p>}
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      disabled={busy || recording || requestingMic || fileTooLong}
-                      onClick={() =>
-                        void saveRecording(
-                          selectedFile.file,
-                          selectedFile.file.name,
-                          selectedFile.key,
-                        )
-                      }
-                    >
-                      Save audio file
-                    </button>
-                    <button
-                      type="button"
-                      className="button-secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setSelectedFile(null);
-                        setError('');
-                      }}
-                    >
-                      Remove file
-                    </button>
-                  </div>
-                  {busyAction === 'upload' && <p role="status">Uploading audio…</p>}
-                </div>
-              )}
             </SectionCard>
           </div>
-          <SectionCard
-            title="Generate speech"
-            className={styles.card}
-            description={ttsAvailable ? 'Turn written text into an audio asset.' : undefined}
-          >
-            {!ttsAvailable ? (
-              <p className="notice notice-info" role="status">
-                Text-to-speech is currently unavailable. You can still record or upload your own
-                audio.
-              </p>
-            ) : (
-              <>
-                <div className="field">
-                  <label htmlFor="audio-tts-name">Speech asset name</label>
-                  <input
-                    id="audio-tts-name"
-                    value={speechName}
-                    maxLength={120}
-                    onChange={(event) => {
-                      setSpeechName(event.target.value);
-                      invalidateTtsRequest();
-                    }}
-                    disabled={busy || !storageAvailable}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="audio-tts-text">Text</label>
-                  <textarea
-                    id="audio-tts-text"
-                    value={text}
-                    maxLength={MAX_TTS_CHARACTERS}
-                    onChange={(event) => {
-                      setText(event.target.value);
-                      invalidateTtsRequest();
-                    }}
-                    disabled={busy || !storageAvailable}
-                  />
-                  <span className="field-hint" aria-live="polite">
-                    {text.length}/{MAX_TTS_CHARACTERS} characters
-                  </span>
-                </div>
-                {languages.length > 0 && (
-                  <div className="field">
-                    <label htmlFor="audio-tts-language">Language</label>
-                    <select
-                      id="audio-tts-language"
-                      value={language}
-                      onChange={(event) => {
-                        const next = event.target.value;
-                        setLanguage(next);
-                        setVoice(voices.find((item) => item.language === next)?.id ?? '');
-                        invalidateTtsRequest();
-                      }}
-                      disabled={busy || !storageAvailable}
-                    >
-                      {languages.map((item) => (
-                        <option key={item} value={item}>
-                          {item}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div className="field">
-                  <label htmlFor="audio-tts-voice">Voice</label>
-                  <select
-                    id="audio-tts-voice"
-                    value={voice}
-                    onChange={(event) => {
-                      setVoice(event.target.value);
-                      invalidateTtsRequest();
-                    }}
-                    disabled={busy || !storageAvailable}
-                  >
-                    {filteredVoices.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label} · {item.language}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    disabled={
-                      busy ||
-                      recording ||
-                      requestingMic ||
-                      !storageAvailable ||
-                      !ttsAvailable ||
-                      !text.trim() ||
-                      !speechName.trim() ||
-                      !voice
-                    }
-                    onClick={() => void synthesize()}
-                  >
-                    Generate and save
-                  </button>
-                  <button
-                    className="button-secondary"
-                    type="button"
-                    disabled={busy || !text}
-                    onClick={() => {
-                      setText('');
-                      invalidateTtsRequest();
-                      setError('');
-                      setNotice('');
-                    }}
-                  >
-                    Clear text
-                  </button>
-                  {ttsAttemptFailed && (
-                    <>
-                      <button
-                        className="button-secondary"
-                        type="button"
-                        disabled={busy || recording || requestingMic}
-                        onClick={() => void synthesize()}
-                      >
-                        Retry same request
-                      </button>
-                      <button
-                        className="button-secondary"
-                        type="button"
-                        disabled={busy}
-                        onClick={startNewTtsRequest}
-                      >
-                        Start new request
-                      </button>
-                    </>
-                  )}
-                </div>
-                {busyAction === 'tts' && (
-                  <p role="status">Generating speech… Do not close this page.</p>
-                )}
-                {ttsPreview && (
-                  <div className={styles.preview}>
-                    <p className="field-hint">Preview generated audio</p>
-                    <SavedAudioPlayer
-                      organizationId={organizationId}
-                      assetId={ttsPreview.id}
-                      name={ttsPreview.name}
-                    />
-                  </div>
-                )}
-              </>
-            )}
-          </SectionCard>
-        </>
-      )}
-      {!loading && (
-        <SectionCard
-          title="Audio assets"
-          className={styles.card}
-          description={
-            assets.length === 1
-              ? '1 asset in this workspace'
-              : `${assets.length} assets in this workspace`
-          }
-          actions={
-            assets.length > 0 && (
-              <label className={styles.search}>
-                Search audio
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder="Search by name"
-                />
-              </label>
-            )
-          }
-        >
-          {assets.length === 0 ? (
-            <EmptyState
-              title={storageAvailable ? 'No audio assets yet' : 'Audio storage is not configured'}
+
+          {quota && (
+            <SectionCard
+              title="Storage quota"
+              className={styles.quotaCard}
+              description={quotaWarning ? 'Approaching storage limit' : 'Storage capacity'}
             >
-              {storageAvailable
-                ? 'Record, upload or generate audio to make it selectable in a campaign draft.'
-                : 'When secure storage is configured for this environment, recordings and generated audio will appear here.'}
-            </EmptyState>
-          ) : visibleAssets.length === 0 ? (
-            <EmptyState title="No matching audio">Try a different asset name.</EmptyState>
-          ) : (
-            <ul className={styles.assets}>
-              {visibleAssets.map((asset) => (
-                <li className={styles.asset} key={asset.id}>
-                  <div className={styles.assetDetails}>
-                    <strong title={asset.name}>{displayName(asset.name)}</strong>
-                    <div className={styles.metadata}>
-                      <span>
-                        {asset.source === 'TTS' ? 'Generated speech' : 'Recording or upload'}
+              <div className={styles.quotaBar}>
+                <div
+                  className={`${styles.quotaFill} ${quotaCritical ? styles.quotaCritical : quotaWarning ? styles.quotaWarning : ''}`}
+                  style={{ width: `${Math.min(100, quotaPercent)}%` }}
+                  role="progressbar"
+                  aria-valuenow={quotaPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Storage usage ${quotaPercent}%`}
+                />
+              </div>
+              <div className={styles.quotaLabels}>
+                <span>{formatBytes(quota.currentTotalBytes)} used</span>
+                <span>{quotaPercent}%</span>
+                <span>{formatBytes(quota.maxTotalBytes)} total</span>
+              </div>
+              {quotaCritical && (
+                <p className="notice notice-error" role="alert">Storage quota exceeded. Delete assets or contact your administrator.</p>
+              )}
+              {quotaWarning && !quotaCritical && (
+                <p className="notice notice-warning" role="status">Storage usage above 90%.</p>
+              )}
+            </SectionCard>
+          )}
+
+          {!loading && canCreate && (
+            <>
+              {!storageAvailable && (
+                <p className="notice notice-info" role="status">
+                  Audio storage is currently unavailable. Contact your workspace administrator if this
+                  persists.
+                </p>
+              )}
+              <div className={styles.createGrid}>
+                <SectionCard
+                  title="Record audio"
+                  description="Capture and preview audio from your microphone."
+                  className={styles.card}
+                >
+                  <div className="field">
+                    <label htmlFor="audio-asset-name">Asset name</label>
+                    <input
+                      id="audio-asset-name"
+                      value={name}
+                      maxLength={120}
+                      onChange={(event) => setName(event.target.value)}
+                      disabled={busy || !storageAvailable}
+                    />
+                    <span className="field-hint">
+                      Optional for a recording; a timestamped name is used if blank.
+                    </span>
+                  </div>
+                  <div className={styles.actions}>
+                    {!recording && !recordedBlob ? (
+                      <button
+                        type="button"
+                        disabled={busy || !storageAvailable || requestingMic}
+                        onClick={() => void startRecording()}
+                      >
+                        <span className={styles.micIcon} aria-hidden="true" />
+                        Start recording
+                      </button>
+                    ) : recording ? (
+                      <>
+                        <button type="button" onClick={stopRecording}>
+                          Stop recording
+                        </button>
+                        <button className="button-secondary" type="button" onClick={discardRecording}>
+                          Discard recording
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void saveRecording(
+                              recordedBlob!,
+                              name.trim() || `Recording ${new Date().toISOString()}`,
+                            )
+                          }
+                          disabled={busy || !recordedBlob}
+                        >
+                          Save recording
+                        </button>
+                        <button
+                          className="button-secondary"
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void reRecord()}
+                        >
+                          Re-record
+                        </button>
+                        <button
+                          className="button-secondary"
+                          type="button"
+                          disabled={busy}
+                          onClick={discardRecording}
+                        >
+                          Discard recording
+                        </button>
+                      </>
+                    )}
+                  </div>
+                  {requestingMic && <p role="status">Waiting for microphone access…</p>}
+                  {recording && (
+                    <div className={styles.recording}>
+                      <span role="status">Recording</span>
+                      <time aria-label="Elapsed recording time">{formatDuration(elapsedMs)}</time>
+                      <MicrophoneLevel recorder={recorder} />
+                    </div>
+                  )}
+                  {busyAction === 'recording' && (
+                    <p role="status">Saving recording… Do not close this page.</p>
+                  )}
+                  {recordedUrl && (
+                    <div className={styles.preview}>
+                      <p className="field-hint">Preview before saving</p>
+                      <audio
+                        controls
+                        preload="metadata"
+                        src={recordedUrl}
+                        aria-label="Recording preview"
+                      />
+                    </div>
+                  )}
+                  <p className="field-hint">Maximum recording length is five minutes.</p>
+                </SectionCard>
+                <SectionCard
+                  title="Upload audio"
+                  description="Add a file from your device."
+                  className={styles.card}
+                >
+                  <div
+                    className={styles.dropZone}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={(event) => {
+                      event.preventDefault();
+                      if (event.dataTransfer.files.length > 1) {
+                        setError('Choose one audio file at a time.');
+                        return;
+                      }
+                      const file = event.dataTransfer.files[0];
+                      if (file) selectFile(file);
+                    }}
+                  >
+                    <span aria-hidden="true" className={styles.uploadIcon}>
+                      ↑
+                    </span>
+                    <strong>Drop an audio file here</strong>
+                    <span className="field-hint">
+                      WebM, Ogg, MP4, MP3 or WAV · Up to 10 MiB and five minutes
+                    </span>
+                    <input
+                      ref={fileInput}
+                      aria-label="Audio file"
+                      type="file"
+                      hidden
+                      accept={SUPPORTED_MIME_TYPES.join(',')}
+                      disabled={busy || !storageAvailable}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = '';
+                        if (file) selectFile(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      disabled={busy || !storageAvailable}
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      {selectedFile ? 'Replace file' : 'Browse files'}
+                    </button>
+                  </div>
+                  {selectedFile && (
+                    <div className={styles.preview}>
+                      <strong>{selectedFile.file.name}</strong>
+                      <span className="field-hint">
+                        {formatBytes(selectedFile.file.size)}
                       </span>
-                      {asset.createdAt && (
-                        <time dateTime={asset.createdAt}>
-                          {assetDate.format(new Date(asset.createdAt))}
-                        </time>
+                      {selectedFile.url && (
+                        <audio
+                          key={selectedFile.url}
+                          src={selectedFile.url}
+                          controls
+                          preload="metadata"
+                          aria-label="Upload preview"
+                          onLoadedMetadata={(event) =>
+                            setFileTooLong(event.currentTarget.duration * 1000 > MAX_AUDIO_DURATION_MS)
+                          }
+                        />
                       )}
-                      <span>
-                        {asset.campaignCount} {asset.campaignCount === 1 ? 'campaign' : 'campaigns'}
+                      {fileTooLong && <p role="alert">Choose audio that is five minutes or shorter.</p>}
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          disabled={busy || recording || requestingMic || fileTooLong}
+                          onClick={() =>
+                            void saveRecording(
+                              selectedFile.file,
+                              selectedFile.file.name,
+                              selectedFile.key,
+                            )
+                          }
+                        >
+                          Save audio file
+                        </button>
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          disabled={busy}
+                          onClick={() => {
+                            setSelectedFile(null);
+                            setError('');
+                          }}
+                        >
+                          Remove file
+                        </button>
+                      </div>
+                      {busyAction === 'upload' && <p role="status">Uploading audio…</p>}
+                    </div>
+                  )}
+                </SectionCard>
+              </div>
+              <SectionCard
+                title="Generate speech"
+                className={styles.card}
+                description={ttsAvailable ? 'Turn written text into an audio asset.' : undefined}
+              >
+                {!ttsAvailable ? (
+                  <p className="notice notice-info" role="status">
+                    Text-to-speech is currently unavailable. You can still record or upload your own
+                    audio.
+                  </p>
+                ) : (
+                  <>
+                    <div className="field">
+                      <label htmlFor="audio-tts-name">Speech asset name</label>
+                      <input
+                        id="audio-tts-name"
+                        value={speechName}
+                        maxLength={120}
+                        onChange={(event) => {
+                          setSpeechName(event.target.value);
+                          invalidateTtsRequest();
+                        }}
+                        disabled={busy || !storageAvailable}
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="audio-tts-text">Text</label>
+                      <textarea
+                        id="audio-tts-text"
+                        value={text}
+                        maxLength={MAX_TTS_CHARACTERS}
+                        onChange={(event) => {
+                          setText(event.target.value);
+                          invalidateTtsRequest();
+                        }}
+                        disabled={busy || !storageAvailable}
+                      />
+                      <span className="field-hint" aria-live="polite">
+                        {text.length}/{MAX_TTS_CHARACTERS} characters
                       </span>
                     </div>
-                  </div>
-                  <SavedAudioPlayer
-                    organizationId={organizationId}
-                    assetId={asset.id}
-                    name={displayName(asset.name)}
-                    durationMs={asset.durationMs}
-                  />
-                </li>
-              ))}
-            </ul>
+                    {languages.length > 0 && (
+                      <div className="field">
+                        <label htmlFor="audio-tts-language">Language</label>
+                        <select
+                          id="audio-tts-language"
+                          value={language}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setLanguage(next);
+                            setVoice(voices.find((item) => item.language === next)?.id ?? '');
+                            invalidateTtsRequest();
+                          }}
+                          disabled={busy || !storageAvailable}
+                        >
+                          {languages.map((item) => (
+                            <option key={item} value={item}>
+                              {item}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="field">
+                      <label htmlFor="audio-tts-voice">Voice</label>
+                      <select
+                        id="audio-tts-voice"
+                        value={voice}
+                        onChange={(event) => {
+                          setVoice(event.target.value);
+                          invalidateTtsRequest();
+                        }}
+                        disabled={busy || !storageAvailable}
+                      >
+                        {filteredVoices.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.label} · {item.language}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className={styles.actions}>
+                      <button
+                        type="button"
+                        disabled={
+                          busy ||
+                          recording ||
+                          requestingMic ||
+                          !storageAvailable ||
+                          !ttsAvailable ||
+                          !text.trim() ||
+                          !speechName.trim() ||
+                          !voice
+                        }
+                        onClick={() => void synthesize()}
+                      >
+                        Generate and save
+                      </button>
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        disabled={busy || !text}
+                        onClick={() => {
+                          setText('');
+                          invalidateTtsRequest();
+                          setError('');
+                          setNotice('');
+                        }}
+                      >
+                        Clear text
+                      </button>
+                      {ttsAttemptFailed && (
+                        <>
+                          <button
+                            className="button-secondary"
+                            type="button"
+                            disabled={busy || recording || requestingMic}
+                            onClick={() => void synthesize()}
+                          >
+                            Retry same request
+                          </button>
+                          <button
+                            className="button-secondary"
+                            type="button"
+                            disabled={busy}
+                            onClick={startNewTtsRequest}
+                          >
+                            Start new request
+                          </button>
+                        </>
+                      )}
+                    </div>
+                    {busyAction === 'tts' && (
+                      <p role="status">Generating speech… Do not close this page.</p>
+                    )}
+                    {ttsPreview && (
+                      <div className={styles.preview}>
+                        <p className="field-hint">Preview generated audio</p>
+                        <SavedAudioPlayer
+                          organizationId={organizationId}
+                          assetId={ttsPreview.id}
+                          name={ttsPreview.name}
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </SectionCard>
+            </>
           )}
-        </SectionCard>
+
+          {!loading && (
+            <SectionCard
+              title="Audio assets"
+              className={styles.card}
+              description={
+                assets.length === 1
+                  ? '1 asset in this workspace'
+                  : `${assets.length} assets in this workspace`
+              }
+              actions={
+                assets.length > 0 && (
+                  <label className={styles.search}>
+                    Search audio
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      placeholder="Search by name"
+                    />
+                  </label>
+                )
+              }
+            >
+              {assets.length === 0 ? (
+                <EmptyState
+                  title={storageAvailable ? 'No audio assets yet' : 'Audio storage is not configured'}
+                >
+                  {storageAvailable
+                    ? 'Record, upload or generate audio to make it selectable in a campaign draft.'
+                    : 'When secure storage is configured for this environment, recordings and generated audio will appear here.'}
+                </EmptyState>
+              ) : visibleAssets.length === 0 ? (
+                <EmptyState title="No matching audio">Try a different asset name.</EmptyState>
+              ) : (
+                <ul className={styles.assets}>
+                  {visibleAssets.map((asset) => (
+                    <li className={styles.asset} key={asset.id}>
+                      <div className={styles.assetDetails}>
+                        <strong title={asset.name}>{displayName(asset.name)}</strong>
+                        <div className={styles.metadata}>
+                          <span className={styles.sourceBadge}>
+                            {asset.source === 'TTS' ? 'Generated speech' : 'Recording or upload'}
+                          </span>
+                          <span className={styles.formatBadge}>
+                            {getMimeTypeLabel(asset.mimeType)}
+                          </span>
+                          {asset.durationMs != null && (
+                            <span className={styles.durationBadge}>
+                              {formatDurationMs(asset.durationMs)}
+                            </span>
+                          )}
+                          <span className={styles.sizeBadge}>
+                            {formatBytes(parseInt(asset.byteSize, 10))}
+                          </span>
+                          {asset.createdAt && (
+                            <time dateTime={asset.createdAt}>
+                              {assetDate.format(new Date(asset.createdAt))}
+                            </time>
+                          )}
+                          <span className={styles.campaignBadge}>
+                            {asset.campaignCount} {asset.campaignCount === 1 ? 'campaign' : 'campaigns'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className={styles.assetActions}>
+                        <SavedAudioPlayer
+                          organizationId={organizationId}
+                          assetId={asset.id}
+                          name={displayName(asset.name)}
+                          durationMs={asset.durationMs}
+                        />
+                        {canCreate && (
+                          <ActionsMenu
+                            label={`Actions for ${displayName(asset.name)}`}
+                            items={[
+                              {
+                                key: 'details',
+                                label: 'View details',
+                                onSelect: () => openAssetDetails(asset),
+                              },
+                              {
+                                key: 'delete',
+                                label: 'Delete',
+                                onSelect: () => openDeleteConfirm(asset),
+                                disabled: asset.campaignCount > 0,
+                                disabledReason: asset.campaignCount > 0
+                                  ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.`
+                                  : undefined,
+                                danger: true,
+                              },
+                            ]}
+                          />
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SectionCard>
+          )}
+        </>
+      )}
+
+      {deleteConfirmOpen && assetToDelete && (
+        <div className={styles.modalOverlay} onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="delete-confirm-title" className={styles.modalTitle}>Delete audio</h2>
+            <p className={styles.modalText}>
+              Are you sure you want to delete <strong>&quot;{assetToDelete.name}&quot;</strong>?
+            </p>
+            {assetToDelete.campaignCount > 0 && (
+              <p className={styles.modalWarning}>
+                This audio is used by {assetToDelete.campaignCount} campaign{assetToDelete.campaignCount > 1 ? 's' : ''} and cannot be deleted.
+              </p>
+            )}
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); }}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button-primary is-danger"
+                onClick={handleDelete}
+                disabled={busy || assetToDelete.campaignCount > 0}
+              >
+                {busyAction === 'delete' ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {assetDetailsOpen && (
+        <div className={styles.modalOverlay} onClick={closeAssetDetails}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="asset-details-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="asset-details-title" className={styles.modalTitle}>{displayName(assetDetailsOpen.name)}</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close details"
+                onClick={closeAssetDetails}
+              >
+                ×
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.detailsGrid}>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Name</span>
+                  <span className={styles.detailValue}>{assetDetailsOpen.name}</span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Source</span>
+                  <span className={styles.detailValue}>
+                    {assetDetailsOpen.source === 'TTS' ? 'Generated speech' : 'Recording or upload'}
+                  </span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Format</span>
+                  <span className={styles.detailValue}>{getMimeTypeLabel(assetDetailsOpen.mimeType)}</span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>File size</span>
+                  <span className={styles.detailValue}>{formatBytes(parseInt(assetDetailsOpen.byteSize, 10))}</span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Duration</span>
+                  <span className={styles.detailValue}>{formatDurationMs(assetDetailsOpen.durationMs)}</span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Created</span>
+                  <span className={styles.detailValue}>
+                    {assetDetailsOpen.createdAt && assetDate.format(new Date(assetDetailsOpen.createdAt))}
+                  </span>
+                </div>
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Campaign usage</span>
+                  <span className={styles.detailValue}>
+                    {assetDetailsOpen.campaignCount} {assetDetailsOpen.campaignCount === 1 ? 'campaign' : 'campaigns'}
+                  </span>
+                </div>
+              </div>
+              <div className={styles.detailsPlayer}>
+                <SavedAudioPlayer
+                  organizationId={organizationId}
+                  assetId={assetDetailsOpen.id}
+                  name={displayName(assetDetailsOpen.name)}
+                  durationMs={assetDetailsOpen.durationMs}
+                />
+              </div>
+            </div>
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={closeAssetDetails}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -61,6 +61,17 @@ export class AudioService {
     };
   }
 
+  async quota(organizationId: string): Promise<{
+    readonly currentTotalBytes: number;
+    readonly currentFileCount: number;
+    readonly maxTotalBytes: number;
+    readonly maxSingleFileBytes: number;
+    readonly maxFiles: number;
+  }> {
+    if (!this.objects) throw audioNotConfigured();
+    return this.store.getQuota(organizationId);
+  }
+
   async record(input: {
     readonly organizationId: string;
     readonly actorUserId: string;
@@ -208,6 +219,18 @@ export class AudioService {
     // access control. Never serve bytes when that check could not be recorded.
     await this.store.recordPlaybackLink({ organizationId, actorUserId, assetId });
     return result;
+  }
+
+  async deleteAsset(
+    organizationId: string,
+    actorUserId: string,
+    assetId: string,
+  ): Promise<{ readonly byteSize: number; readonly storageKey: string }> {
+    const result = await this.store.deleteAsset({ organizationId, actorUserId, assetId });
+    if (this.objects) {
+      await this.objects.deleteObject(result.storageKey).catch(() => undefined);
+    }
+    return { byteSize: result.byteSize, storageKey: result.storageKey };
   }
 
   private async saveAsset(input: {

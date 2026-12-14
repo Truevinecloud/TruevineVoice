@@ -786,10 +786,12 @@ describe('RBAC-003 contacts and audio permission declarations', () => {
       {
         list: 'audio:read',
         voices: 'audio:read',
+        quota: 'audio:read',
         recording: 'audio:create',
         synthesize: 'audio:create',
         playback: 'audio:read',
         content: 'audio:read',
+        remove: 'audio:delete',
       },
     ],
   ] as const;
