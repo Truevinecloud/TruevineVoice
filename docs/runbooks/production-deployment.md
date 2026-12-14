@@ -462,6 +462,77 @@ Encrypt state; no Nginx configuration is overwritten by the pipeline.
 
 ## Routine deployment and failures
 
+### Capacity protection
+
+Every source deployment measures the filesystem containing
+`/var/www/TruevineVoice` before transfer, dependency installation, build,
+migration and activation. The checks are performed while holding the existing
+`/var/www/TruevineVoice/.deployment.lock`; the initial transfer preflight and
+the archive extraction are inside that same lock, so another deployment cannot
+pass capacity validation and consume the same staging space concurrently.
+
+The deployment emits one structured `DEPLOYMENT_CAPACITY_REPORT` line per
+preflight. It contains total and available filesystem bytes, disk utilization,
+available inodes, available memory and swap, estimated additional requirements,
+configured thresholds, warning level and `PASS` or `BLOCKED`. It never prints
+environment values or secrets.
+
+The default hard requirements are:
+
+| Setting | Default | Purpose |
+|---|---:|---|
+| `minFreeBytes` | `10GiB` | Operational free-space reserve after estimated work |
+| `minFreeInodes` | `250000` | Operational inode reserve |
+| `minAvailableMemoryBytes` | `2GiB` | Uses Linux `MemAvailable`, not raw free memory |
+| `minAvailableSwapBytes` | `0` | Swap is measured; installations may raise this requirement |
+| `estimatedDependencyBytes` | `4GiB` | npm dependency-install allowance |
+| `estimatedBuildBytes` | `2GiB` | Package and four-application build allowance |
+| `estimatedTemporaryBytes` | `2GiB` | Archive/build/migration temporary allowance |
+| `estimatedDependencyInodes` | `250000` | Dependency inode allowance |
+| `estimatedBuildInodes` | `100000` | Build inode allowance |
+
+The inode and resource allowances are conservative starting values. Before
+production activation, perform the read-only VPS capacity verification and
+calibrate them against measured peak deployment usage. Values are configured
+in the private VPS `deployment.json` under a non-secret `capacity` object;
+environment variables named `DEPLOY_*` override them for supervised
+diagnostics. The repository never supplies production secrets through these
+settings.
+
+The supported capacity object is:
+
+```json
+{
+  "capacity": {
+    "minFreeBytes": "10GiB",
+    "minFreeInodes": 250000,
+    "minAvailableMemoryBytes": "2GiB",
+    "minAvailableSwapBytes": 0,
+    "estimatedDependencyBytes": "4GiB",
+    "estimatedBuildBytes": "2GiB",
+    "estimatedTemporaryBytes": "2GiB",
+    "estimatedDependencyInodes": 250000,
+    "estimatedBuildInodes": 100000,
+    "warningPercent": 75,
+    "elevatedPercent": 85,
+    "criticalPercent": 90
+  }
+}
+```
+
+Disk warning thresholds are informational and separate from hard capacity
+blocking:
+
+- 75%: warning.
+- 85%: elevated.
+- 90%: critical.
+
+If capacity is blocked, do not remove files, restart services, run migrations,
+change `current`, or retry repeatedly. Preserve the active release and PM2
+processes, record the structured report, and inspect the VPS read-only using
+the approved administrator procedure. Corrective release cleanup is a separate
+audited task and is not performed by this deployment protection.
+
 A source archive of the CI-tested SHA is transferred using pinned host keys,
 then built on Ubuntu in `incoming`. Builds complete before PM2 activation. The
 pipeline uses the actual root build script, checks all four build outputs, links

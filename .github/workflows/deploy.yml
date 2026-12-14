@@ -109,6 +109,21 @@ jobs:
           opts=(-i "$RUNNER_TEMP/deploy-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/deploy-ssh/known_hosts" -o ConnectTimeout=20)
           destination="$SSH_USER@$SSH_HOST"
           incoming="/var/www/TruevineVoice/incoming/$DEPLOY_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "mkdir -m 750 '$incoming'"
-          git archive "$DEPLOY_SHA" | ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "tar -x -C '$incoming'"
-          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "export PATH=/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin; cd '$incoming' && npm run deploy:release -- '$DEPLOY_SHA'"
+          archive_bytes=$(git archive "$DEPLOY_SHA" | wc -c | tr -d '[:space:]')
+          [[ "$archive_bytes" =~ ^[0-9]+$ ]] && test "$archive_bytes" -gt 0
+          capacity_helper="/tmp/truevine-deploy-capacity-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mjs"
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "umask 077; cat > '$capacity_helper'" \
+            < infrastructure/scripts/deploy-capacity.mjs
+          remote_command="set -euo pipefail
+          export PATH=/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin
+          trap 'rm -f \"$capacity_helper\"' EXIT
+          flock --exclusive --wait 1800 /var/www/TruevineVoice/.deployment.lock bash -c '
+            set -euo pipefail
+            node '$capacity_helper' --preflight /var/www/TruevineVoice '$archive_bytes'
+            mkdir -m 750 '$incoming'
+            tar -x -C '$incoming'
+            cd '$incoming'
+            export DEPLOY_ARCHIVE_BYTES='$archive_bytes'
+            node infrastructure/scripts/deploy.mjs '$DEPLOY_SHA'
+          '"
+          git archive "$DEPLOY_SHA" | ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "$remote_command"
