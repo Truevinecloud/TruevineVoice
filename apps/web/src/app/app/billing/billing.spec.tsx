@@ -94,7 +94,12 @@ describe('billing-only customer screen', () => {
     ])
       expect(markup).toContain(label);
     expect(markup).not.toMatch(/Launch campaign|Edit contacts|href="[^"]*campaign/);
-    expect(mocks.billing).toHaveBeenCalledWith('a', undefined);
+    expect(mocks.billing).toHaveBeenCalledWith('a', undefined, {
+      type: undefined,
+      status: undefined,
+      from: undefined,
+      to: undefined,
+    });
   });
   it('refuses unauthorized or foreign tenant selection before reading billing data', async () => {
     mocks.session.mockResolvedValue(session());
