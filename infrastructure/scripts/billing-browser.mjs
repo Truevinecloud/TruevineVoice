@@ -252,7 +252,7 @@ try {
             await button('Adjust wallet').click();
             await page.getByRole('radio', { name: /Debit/ }).check();
             await page.getByLabel('Amount (UGX)').fill('5000');
-            await page.getByLabel('Reason', { exact: true }).fill('Correction');
+            await page.getByLabel('Reason', { exact: false }).fill('Correction');
             await page.getByText('Current ledger balance:', { exact: false }).waitFor();
             await capture(width, 'adjustment-form');
             await button('Review adjustment').click();
@@ -332,7 +332,7 @@ try {
       await button('Adjust wallet').click();
       await page.getByRole('radio', { name: /Debit/ }).check();
       await page.getByLabel('Amount (UGX)').fill('5000');
-      await page.getByLabel('Reason', { exact: true }).fill('Fixture correction');
+      await page.getByLabel('Reason', { exact: false }).fill('Fixture correction');
       await button('Review adjustment').click();
       await button('Confirm adjustment').click();
       await page.getByText('Fixture unavailable').waitFor();
