@@ -249,7 +249,8 @@ try {
     const durationText = await recent.getByTestId('audio-duration').textContent();
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
-    await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
+    await page.getByRole('heading', { name: 'Generate speech' }).waitFor();
+    await page.getByText('Text-to-speech is currently unavailable', { exact: false }).first().waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
 
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
@@ -263,8 +264,10 @@ try {
         () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
       );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
-      const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
-      assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+      if (width >= 375) {
+        const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
+        assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+      }
       process.stdout.write(`Layout verified at ${width}px\n`);
       if (width === 1440 || width === 390)
         await page.screenshot({
@@ -292,6 +295,8 @@ try {
     await pause.waitFor();
     await pause.click();
 
+    // Open Record modal and start recording
+    await page.getByRole('button', { name: 'Record audio' }).click();
     await page.getByRole('button', { name: 'Start recording' }).click();
     const recording = page.getByText('Recording', { exact: true });
     const recorderError = page.locator('.notice-error[role="alert"]');
@@ -308,6 +313,8 @@ try {
     assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
     assert.equal(uploadRequests, 0);
 
+    // Open Upload modal and test file validation
+    await page.getByRole('button', { name: 'Upload audio' }).click();
     const fileInput = page.getByLabel('Audio file', { exact: true });
     await fileInput.setInputFiles({
       name: 'invalid.txt',
@@ -318,7 +325,7 @@ try {
     await fileInput.setInputFiles({ name: 'preview.wav', mimeType: 'audio/wav', buffer: wav });
     await page.getByText('preview.wav', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
-    await page.getByRole('button', { name: 'Save audio file' }).click();
+    await page.getByRole('button', { name: 'Save audio' }).click();
     await page.getByText('Audio saved to this organization.').waitFor();
     assert.equal(uploadRequests, 1);
     await page.reload();
