@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const { chromium, webkit, expect } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
+const { expect } = await import('playwright/test');
 const portal = 'http://127.0.0.1:3000';
 const audioPath = '/organizations/audio-demo/audio-assets';
 const contentPath = `${audioPath}/sample/content`;
