@@ -26,6 +26,7 @@ import type { AudioAssetRecord, AudioStore, NewAudioAsset } from './audio.store.
 export interface AudioAssetView {
   readonly id: string;
   readonly name: string;
+  readonly description: string | null;
   readonly source: AudioAssetSource;
   readonly mimeType: AudioMimeType;
   readonly byteSize: string;
@@ -233,6 +234,17 @@ export class AudioService {
     return { byteSize: result.byteSize, storageKey: result.storageKey };
   }
 
+  async updateAsset(
+    organizationId: string,
+    actorUserId: string,
+    assetId: string,
+    name?: string,
+    description?: string | null,
+  ): Promise<AudioAssetView> {
+    const asset = await this.store.updateAsset({ organizationId, actorUserId, assetId, name, description });
+    return this.toView(asset);
+  }
+
   private async saveAsset(input: {
     readonly organizationId: string;
     readonly actorUserId: string;
@@ -341,6 +353,7 @@ export class AudioService {
     return this.toView({
       id,
       name: input.name,
+      description: null,
       source: input.source,
       mimeType: input.mimeType,
       storageBackend: backend,
@@ -410,6 +423,7 @@ export class AudioService {
     return {
       id: asset.id,
       name: asset.name,
+      description: asset.description,
       source: asset.source,
       mimeType: asset.mimeType,
       byteSize: asset.byteSize.toString(),

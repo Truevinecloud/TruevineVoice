@@ -6,6 +6,7 @@ import {
   Headers,
   Inject,
   Param,
+  Patch,
   Post,
   Req,
   Res,
@@ -141,6 +142,25 @@ export class AudioController {
     @Param('assetId') assetId: string,
   ) {
     return this.audio.playbackLink(org.organizationId, principal.userId, assetId);
+  }
+
+  @Patch(':assetId')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('audio:update')
+  update(
+    @CurrentOrganization() org: { organizationId: string },
+    @CurrentPrincipal() principal: { userId: string },
+    @Param('assetId') assetId: string,
+    @Body() body: { readonly name?: string; readonly description?: string | null },
+  ) {
+    return this.audio.updateAsset(
+      org.organizationId,
+      principal.userId,
+      assetId,
+      body.name,
+      body.description ?? null,
+    );
   }
 
   @Delete(':assetId')

@@ -38,6 +38,7 @@ const storedAsset = {
   ttsCharacterCount: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   campaignCount: 0,
+  description: null,
 };
 
 const store = {
@@ -48,6 +49,7 @@ const store = {
   findPlaybackTarget: vi.fn<AudioStore['findPlaybackTarget']>(),
   recordPlaybackLink: vi.fn<AudioStore['recordPlaybackLink']>(),
   deleteAsset: vi.fn<AudioStore['deleteAsset']>(),
+  updateAsset: vi.fn<AudioStore['updateAsset']>(),
   getQuota: vi.fn<AudioStore['getQuota']>(),
 } satisfies AudioStore;
 const objects = {

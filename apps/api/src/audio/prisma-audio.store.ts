@@ -468,6 +468,74 @@ export class PrismaAudioStore implements AudioStore {
     }
   }
 
+  async updateAsset(input: {
+    organizationId: string;
+    actorUserId: string;
+    assetId: string;
+    name?: string;
+    description?: string | null;
+  }): Promise<AudioAssetRecord> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await authorizeTenantWrite(tx, input.organizationId, input.actorUserId, 'audio:update');
+        const asset = await tx.audioAsset.findUnique({
+          where: { organizationId_id: { organizationId: input.organizationId, id: input.assetId } },
+        });
+        if (!asset) throw audioAssetNotFound();
+
+        const updateData: { name?: string; description?: string | null } = {};
+        if (input.name !== undefined) {
+          if (typeof input.name !== 'string' || input.name.trim().length < 1 || input.name.trim().length > 120 || [...input.name].some((char) => char.charCodeAt(0) < 32)) {
+            throw invalidAudio('Audio name must be 1 to 120 printable characters.');
+          }
+          updateData.name = input.name.trim();
+        }
+        if (input.description !== undefined) {
+          if (input.description !== null && (input.description.length > 500 || [...input.description].some((char) => char.charCodeAt(0) < 32))) {
+            throw invalidAudio('Description must be 500 printable characters or fewer.');
+          }
+          updateData.description = input.description?.trim() || null;
+        }
+
+        if (Object.keys(updateData).length === 0) {
+          return this.toRecord(asset, 0);
+        }
+
+        const before = { name: asset.name, description: asset.description };
+        const updated = await tx.audioAsset.update({
+          where: { organizationId_id: { organizationId: input.organizationId, id: input.assetId } },
+          data: updateData,
+        });
+
+        await writeMutationAudit(tx, {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          action: 'audio.asset.updated',
+          targetType: 'audio_asset',
+          targetId: input.assetId,
+          before,
+          change: updateData,
+          after: { name: updated.name, description: updated.description },
+          reasonCode: 'audio_asset_updated',
+        });
+
+        return this.toRecord(updated, 0);
+      });
+    } catch (error) {
+      return mutationRefused(
+        this.prisma,
+        {
+          organizationId: input.organizationId,
+          actorUserId: input.actorUserId,
+          action: 'audio.asset.updated',
+          targetType: 'audio_asset',
+          targetId: input.assetId,
+        },
+        error,
+      );
+    }
+  }
+
   private sha256(value: Uint8Array): string {
     return createHash('sha256').update(value).digest('hex');
   }
@@ -476,6 +544,7 @@ export class PrismaAudioStore implements AudioStore {
     row: {
       id: string;
       name: string;
+      description: string | null;
       source: 'RECORDING' | 'TTS';
       mimeType: string;
       storageBackend: 'POSTGRESQL' | 'S3';

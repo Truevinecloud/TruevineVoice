@@ -760,6 +760,7 @@ model AudioAsset {
   id                String                @default(uuid()) @db.Uuid
   createdById       String                @map("created_by_user_id") @db.Uuid
   name              String                @db.VarChar(120)
+  description       String?               @db.VarChar(500) @map("description")
   source            AudioAssetSource
   mimeType          String                @map("mime_type") @db.VarChar(64)
   storageKey        String                @map("storage_key") @db.VarChar(512)

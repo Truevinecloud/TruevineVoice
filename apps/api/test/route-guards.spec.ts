@@ -792,6 +792,7 @@ describe('RBAC-003 contacts and audio permission declarations', () => {
         playback: 'audio:read',
         content: 'audio:read',
         remove: 'audio:delete',
+        update: 'audio:update',
       },
     ],
   ] as const;

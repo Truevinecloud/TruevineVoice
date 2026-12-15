@@ -6,6 +6,7 @@ export type AudioUsageAction =
 export interface AudioAssetRecord {
   readonly id: string;
   readonly name: string;
+  readonly description: string | null;
   readonly source: AudioAssetSource;
   readonly mimeType: AudioMimeType;
   readonly storageBackend: 'POSTGRESQL' | 'S3';
@@ -80,6 +81,13 @@ export interface AudioStore {
     readonly actorUserId: string;
     readonly assetId: string;
   }): Promise<{ readonly byteSize: number; readonly storageKey: string }>;
+  updateAsset(input: {
+    readonly organizationId: string;
+    readonly actorUserId: string;
+    readonly assetId: string;
+    readonly name?: string;
+    readonly description?: string | null;
+  }): Promise<AudioAssetRecord>;
   getQuota(organizationId: string): Promise<{
     readonly currentTotalBytes: number;
     readonly currentFileCount: number;
