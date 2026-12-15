@@ -391,10 +391,10 @@ try {
       assert.equal(await mtnPhone.evaluate((input) => input.validity.valid), false);
       await mtnPhone.fill('+256700000000');
       await button('Pay with MTN Mobile Money').click();
-      await page.getByText('Payment intent mtn-intent is PENDING.').waitFor();
+      await page.getByText(/Payment intent mtn-intent is PENDING\./).waitFor();
       await capture(390, 'mtn-pending');
       await button('Refresh payment status').click();
-      await page.getByText('Payment intent mtn-intent is SUCCEEDED.').waitFor();
+      await page.getByText(/Payment intent mtn-intent is SUCCEEDED\./).waitFor();
       await capture(390, 'mtn-success');
       assert.equal(mtnWrites.length, 1);
       assert.equal(mtnWrites[0].route, `POST /organizations/${id}/payments/mtn/top-up`);
