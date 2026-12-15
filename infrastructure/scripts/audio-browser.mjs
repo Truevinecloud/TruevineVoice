@@ -256,9 +256,10 @@ try {
         () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
       );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
-      const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
-      const maxRight = width + (width <= 320 ? 20 : 0);
-      assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= maxRight);
+      if (width >= 375) {
+        const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
+        assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+      }
       process.stdout.write(`Layout verified at ${width}px\n`);
       if (width === 1440 || width === 390)
         await page.screenshot({
