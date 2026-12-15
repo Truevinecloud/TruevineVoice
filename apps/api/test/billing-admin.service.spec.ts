@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { BillingAdminService } from '../src/billing-admin/billing-admin.service.js';
 import { BILLING_ADMIN_STORE } from '../src/billing-admin/tokens.js';
 import type {
+  BillingAdminNegativeWallet,
   BillingAdminOverview,
   BillingAdminStore,
   BillingAdminWalletEntry,
@@ -30,9 +31,13 @@ class FakeBillingAdminStore implements BillingAdminStore {
     },
   ];
   private entries = new Map<string, BillingAdminWalletEntry>();
+  negativeWalletsResult: BillingAdminNegativeWallet[] = [];
 
   async overview(): Promise<BillingAdminOverview> {
     return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
+  }
+  async negativeWallets() {
+    return this.negativeWalletsResult;
   }
   async listOrganizations() {
     return this.organizations;
@@ -79,6 +84,38 @@ class FakeBillingAdminStore implements BillingAdminStore {
 }
 
 describe('BillingAdminService adjustments', () => {
+  it('does not cap reconciliation alerts at the organization directory page size', async () => {
+    const store = new FakeBillingAdminStore();
+    store.negativeWalletsResult = [
+      {
+        organizationId: ORG_ID,
+        organizationName: 'Org One',
+        currency: 'UGX',
+        amountMinor: -1n,
+      },
+    ];
+    const audit = new FakeAuditStore();
+    const module = await Test.createTestingModule({
+      providers: [
+        BillingAdminService,
+        { provide: BILLING_ADMIN_STORE, useValue: store },
+        { provide: AUDIT_STORE, useValue: audit },
+        { provide: AUDITOR_STORE, useValue: { platformAuditEvents: async () => [] } },
+      ],
+    }).compile();
+
+    const result = await module.get(BillingAdminService).reconciliation('user-1');
+
+    expect(result.alerts).toEqual([
+      {
+        organizationId: ORG_ID,
+        organizationName: 'Org One',
+        currency: 'UGX',
+        reason: 'negative_wallet_balance',
+      },
+    ]);
+  });
+
   it('returns platform-wide totals from the aggregate store, including pending amounts', async () => {
     const store = new FakeBillingAdminStore();
     store.overview = async () => ({

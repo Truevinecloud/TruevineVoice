@@ -58,6 +58,13 @@ export interface BillingAdminOverview {
   readonly topUpRequests: readonly BillingAdminTopUpSummary[];
 }
 
+export interface BillingAdminNegativeWallet {
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly currency: string;
+  readonly amountMinor: bigint;
+}
+
 export interface BillingAdminOrganizationQuery {
   readonly organizationId?: string;
   readonly query?: string;
@@ -81,6 +88,7 @@ export interface BillingAdminWalletAdjustmentResult {
 }
 export interface BillingAdminStore {
   overview(): Promise<BillingAdminOverview>;
+  negativeWallets(): Promise<readonly BillingAdminNegativeWallet[]>;
   listOrganizations(input: BillingAdminOrganizationQuery): Promise<readonly BillingAdminOrganizationSummary[]>;
   findOrganization(id: string): Promise<BillingAdminOrganizationSummary | undefined>;
   walletEntries(

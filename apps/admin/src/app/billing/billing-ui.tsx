@@ -406,8 +406,7 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
         </div>
       )}
       <p className="footnote">
-        Checks for negative balances across up to 500 organizations. Provider settlement is
-        unavailable.
+        Checks all organizations for negative ledger balances. Provider settlement is unavailable.
       </p>
     </div>
   );

@@ -211,20 +211,13 @@ export class BillingAdminService {
   }
 
   async reconciliation(actorUserId: string) {
-    const organizations = await this.store.listOrganizations({ limit: 500 });
-    const alerts: Array<{ organizationId: string; organizationName: string; currency: string; reason: string }> = [];
-    for (const organization of organizations) {
-      for (const balance of organization.walletBalances) {
-        if (balance.amountMinor < 0n) {
-          alerts.push({
-            organizationId: organization.id,
-            organizationName: organization.name,
-            currency: balance.currency,
-            reason: 'negative_wallet_balance',
-          });
-        }
-      }
-    }
+    const negativeWallets = await this.store.negativeWallets();
+    const alerts = negativeWallets.map((wallet) => ({
+      organizationId: wallet.organizationId,
+      organizationName: wallet.organizationName,
+      currency: wallet.currency,
+      reason: 'negative_wallet_balance',
+    }));
 
     await this.recordIdentity(actorUserId, 'platform.billing.reconciliation_viewed', {
       alertCount: alerts.length,

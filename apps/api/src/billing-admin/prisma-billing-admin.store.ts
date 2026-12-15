@@ -6,6 +6,7 @@ import { writeIdentityMutationAudit, writeMutationAudit } from '../auth/sensitiv
 import type {
   BillingAdminOrganizationQuery,
   BillingAdminOrganizationSummary,
+  BillingAdminNegativeWallet,
   BillingAdminOverview,
   BillingAdminStore,
   BillingAdminTopUpRequest,
@@ -103,6 +104,33 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
         lastRequestedAt: null,
       })),
     };
+  }
+
+  async negativeWallets(): Promise<readonly BillingAdminNegativeWallet[]> {
+    const groups = await this.prisma.walletEntry.groupBy({
+      by: ['organizationId', 'currency'],
+      _sum: { amountMinor: true },
+    });
+    const negativeGroups = groups.filter((group) => (group._sum.amountMinor ?? 0n) < 0n);
+    if (negativeGroups.length === 0) return [];
+
+    const organizations = await this.prisma.organization.findMany({
+      where: { id: { in: negativeGroups.map((group) => group.organizationId) } },
+      select: { id: true, name: true },
+    });
+    const names = new Map(organizations.map((organization) => [organization.id, organization.name]));
+    return negativeGroups.flatMap((group) => {
+      const organizationName = names.get(group.organizationId);
+      if (organizationName === undefined) return [];
+      return [
+        {
+          organizationId: group.organizationId,
+          organizationName,
+          currency: group.currency,
+          amountMinor: group._sum.amountMinor ?? 0n,
+        },
+      ];
+    });
   }
 
   async listOrganizations(

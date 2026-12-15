@@ -63,6 +63,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
   async overview(): Promise<BillingAdminOverview> {
     return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
   }
+  async negativeWallets() {
+    return [];
+  }
   async listOrganizations() {
     return this.organizations;
   }
