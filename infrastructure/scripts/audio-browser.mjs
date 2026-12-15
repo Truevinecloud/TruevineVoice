@@ -241,6 +241,7 @@ try {
     const durationText = await recent.getByTestId('audio-duration').textContent();
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
+    await page.getByRole('heading', { name: 'Generate speech' }).waitFor();
     await page.getByRole('status', { name: 'Text-to-speech is currently unavailable. You can still record or upload your own audio.' }).waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
 
