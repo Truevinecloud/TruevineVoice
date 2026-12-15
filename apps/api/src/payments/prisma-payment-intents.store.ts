@@ -110,8 +110,13 @@ export class PrismaPaymentIntentStore implements PaymentIntentStore {
     organizationId: string,
   ): Promise<PaymentIntentRecord> {
     return this.prisma.$transaction(async (tx) => {
-      const intent = await tx.paymentIntent.findUniqueOrThrow({
+      // Lock the intent row before checking for an existing credit. This
+      // serializes concurrent callbacks/reconciliation attempts for the same
+      // payment intent, so the unique ledger key is a final invariant rather
+      // than the only duplicate-prevention mechanism.
+      const intent = await tx.paymentIntent.update({
         where: { organizationId_id: { organizationId, id: paymentIntentId } },
+        data: { updatedAt: new Date() },
       });
       if (intent.purpose !== 'WALLET_TOP_UP' || intent.amountMinor !== amountMinor || intent.currency !== currency) {
         throw new ConflictException({

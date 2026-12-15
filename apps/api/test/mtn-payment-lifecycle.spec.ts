@@ -71,7 +71,11 @@ class FakePaymentIntentStore {
     if (this.credits[paymentIntentId]) return this.credits[paymentIntentId];
     const credit = { id: crypto.randomUUID(), amountMinor, currency, reference, paymentIntentId, organizationId, createdAt: new Date() };
     this.credits[paymentIntentId] = credit;
-    return credit;
+    const intent = (Object.values(this.intents) as Record<string, unknown>[]).find(
+      (candidate) => candidate.id === paymentIntentId && candidate.organizationId === organizationId,
+    );
+    if (intent) intent.status = 'SUCCEEDED';
+    return intent ? { ...intent, status: 'SUCCEEDED' } : credit;
   }
   getCreditCount(paymentIntentId: string) {
     return this.credits[paymentIntentId] ? 1 : 0;

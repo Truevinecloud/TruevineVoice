@@ -463,7 +463,8 @@ export class BillingAdminService {
           : invalid('invalid_transaction_type', 'Transaction type is not supported.');
     const from = this.dateFilter(query.from, 'from');
     const to = this.dateFilter(query.to, 'to');
-    if (from && to && from >= to) invalid('invalid_date_range', 'The start date must be before the end date.');
+    if (from && to && from >= to)
+      invalid('invalid_date_range', 'The start date must be before the end date.');
     return { type, from, to };
   }
   private dateFilter(value: string | undefined, label: string): Date | undefined {

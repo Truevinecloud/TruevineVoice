@@ -84,7 +84,7 @@ describe('billing-only customer screen', () => {
     expect(markup).toContain('UGX 9,007,199,254,740,993');
     expect(markup).toContain('19 Oct 2026, 00:00 UTC');
     expect(markup).toContain('Edit billing details');
-    expect(markup).not.toContain('<form');
+    expect(markup).toContain('Apply filters');
     for (const label of [
       'Transaction history',
       'Confirmed payment',
@@ -144,7 +144,7 @@ describe('billing-only customer screen', () => {
         transactions={{ data: { entries: [], nextCursor: 'cursor' }, error: null }}
       />,
     );
-    expect(markup).not.toContain('<form');
+    expect(markup).toContain('Apply filters');
     expect(markup).not.toContain('Edit billing details');
     expect(markup).not.toContain('Request top-up');
     expect(markup).toContain('organization=a&amp;cursor=cursor');

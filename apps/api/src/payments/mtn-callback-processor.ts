@@ -170,7 +170,7 @@ export class MtnCallbackProcessor {
       intent.organizationId,
       intent.id,
       mtmStatus,
-      mtmStatus === 'SUCCESSFUL' || mtmStatus === 'FAILED',
+      false,
     );
 
     // Only credit wallet on authoritative SUCCESSFUL status
@@ -187,8 +187,22 @@ export class MtnCallbackProcessor {
       }
 
       await this.creditWallet(intent);
+      await this.recordCallbackEvent(
+        externalId,
+        intent.organizationId,
+        intent.id,
+        mtmStatus,
+        true,
+      );
     } else if (mtmStatus === 'FAILED') {
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'FAILED');
+      await this.recordCallbackEvent(
+        externalId,
+        intent.organizationId,
+        intent.id,
+        mtmStatus,
+        true,
+      );
     } else {
       // PENDING - leave for reconciliation
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'VERIFYING');

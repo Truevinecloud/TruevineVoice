@@ -8,8 +8,8 @@ import {
   type TopUpRecord,
 } from './billing.store.js';
 
-function invalid(message: string): never {
-  throw new BadRequestException({ error: { code: 'invalid_billing', message } });
+function invalid(message: string, code = 'invalid_billing'): never {
+  throw new BadRequestException({ error: { code, message } });
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function requireUuid(value: unknown): string {
@@ -173,22 +173,23 @@ export class BillingService {
         ? undefined
         : ['CREDIT', 'DEBIT', 'REFUND', 'ADJUSTMENT'].includes(query.type)
           ? (query.type as LedgerRecord['type'])
-          : invalid('invalid_transaction_type', 'Transaction type is not supported.');
+          : invalid('Transaction type is not supported.', 'invalid_transaction_type');
     const status =
       query.status === undefined || query.status === ''
         ? undefined
         : query.status === 'COMPLETED'
           ? ('COMPLETED' as const)
-          : invalid('invalid_transaction_status', 'Transaction status is not supported.');
+          : invalid('Transaction status is not supported.', 'invalid_transaction_status');
     const from = this.dateFilter(query.from, 'from');
     const to = this.dateFilter(query.to, 'to');
-    if (from && to && from >= to) invalid('invalid_date_range', 'The start date must be before the end date.');
+    if (from && to && from >= to)
+      invalid('The start date must be before the end date.', 'invalid_date_range');
     return { type, status, from, to };
   }
   private dateFilter(value: string | undefined, label: string): Date | undefined {
     if (!value) return undefined;
     const date = new Date(value);
-    if (Number.isNaN(date.getTime())) invalid('invalid_date', `The ${label} date is invalid.`);
+    if (Number.isNaN(date.getTime())) invalid(`The ${label} date is invalid.`, 'invalid_date');
     if (label === 'to' && /^\d{4}-\d{2}-\d{2}$/.test(value)) date.setUTCDate(date.getUTCDate() + 1);
     return date;
   }
