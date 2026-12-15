@@ -1,9 +1,9 @@
 # BILL-003 payment integration
 
 Status: deployed at the exact merged SHA, with disposable MTN sandbox
-verification complete and authenticated production UI read-only acceptance
-complete. Production MTN collection remains intentionally fail-closed. This
-record is current as of 2026-12-15.
+verification, authenticated production UI read-only acceptance, and
+owner-completed production database verification. Production MTN collection
+remains intentionally fail-closed. This record is current as of 2026-12-15.
 
 ## Implemented boundary
 
@@ -46,18 +46,106 @@ Before production enablement, the payment owner must supply and approve:
 Airtel remains deferred. Do not infer its contract from MTN or from the
 repository's configuration field names.
 
+## MTN owner configuration instructions — not an activation authorization
+
+These instructions distinguish repository configuration vocabulary from provider
+contract facts. Do not enter production credentials or activate production until
+the payment owner has supplied the missing provider evidence and the reviewed
+runtime changes are deployed.
+
+### Dashboard and server prerequisites
+
+1. Use the dedicated Platform Admin host:
+   `https://admin.voice.truevinecloud.online/admin/settings/payments`.
+2. Sign in as a `PLATFORM_OWNER`. Payment-provider configuration is platform
+   owned; tenant owners, Billing Admins, support users and auditors do not have
+   access.
+3. The production release must have
+   `PAYMENT_CREDENTIAL_ENCRYPTION_KEY` provisioned through the secret process.
+   Never paste the key or provider credentials into this document, chat, an
+   issue or an audit event.
+4. Select **MTN Mobile Money → Production**. The UI shows field presence only;
+   it never returns a saved credential value. Saving credentials does not
+   activate the environment.
+
+### Required MTN credential fields
+
+The current reviewed repository contract accepts these three fields, each
+obtained through MTN's approved production onboarding process:
+
+- **Subscription key** (`subscriptionKey`): the MTN Collections product
+  subscription key.
+- **API user** (`apiUser`): the environment-specific MTN API user reference.
+- **API key** (`apiKey`): the API key paired with that API user.
+
+These names are the application's encrypted configuration vocabulary. They do
+not replace MTN's onboarding contract. Sandbox and production credentials are
+separate, and a Collections subscription key must not be substituted with a
+Disbursement or Remittance key.
+
+### Provider facts that must be supplied before production activation
+
+The owner must attach or privately retain the authoritative MTN onboarding
+artifact confirming all of the following:
+
+1. Production Collections base URL and exact OAuth token URL.
+2. Production target-environment value and the merchant's Uganda/UGX
+   entitlement.
+3. Whether the merchant is a standard Collection account or an aggregator, and
+   whether any aggregator-only request field is required.
+4. Callback method and the exact Collection callback URL field/header. The
+   retrieved MTN material contains a `POST`/`PUT` and callback-header
+   inconsistency; do not choose one by inference.
+5. Registered callback hostname, HTTPS/443 requirements, approved source
+   controls, and the provider's actual signature/shared-secret contract if one
+   exists. No signature scheme is currently verified.
+6. The authoritative settlement/status/reconciliation artifact and the
+   discrepancy escalation procedure.
+
+The current code supports only the documented sandbox transport:
+`MtnMomoClient.supportsEnvironment('PRODUCTION')` is false, the production
+base/token URL is not configured, and `DisabledMtnCallbackAuthenticator`
+rejects public callback ingress. The API controller accepts
+`POST`/`PUT /payments/mtn/callback`, but the customer BFF allowlist and current
+Nginx routing do not yet establish that public callback path. Therefore the
+illustrative callback URL shown in the UI is not evidence that production
+callbacks are routable. A reviewed provider-contract and routing/authentication
+change is required before activation.
+
+### Verification sequence after the reviewed provider change
+
+1. Confirm hosted CI and the protected deployment for the exact SHA are green.
+2. Save the production credentials and callback URL while the environment is
+   inactive. Confirm the Admin response shows presence only and that the
+   configuration audit contains field names/presence, never values.
+3. Confirm the provider-specific connection test uses the verified production
+   endpoint. The current production test must remain unavailable until that
+   contract is implemented; a success from the sandbox endpoint is not
+   production evidence.
+4. Confirm the callback method, route, TLS, authentication/source control and
+   redacted event recording through an owner-approved provider test. Reject
+   callbacks that fail authentication before provider lookup or financial
+   writes.
+5. Confirm the authoritative reconciliation source and discrepancy procedure
+   are available to the operator.
+6. Obtain separate written owner authorization, then activate only one MTN
+   environment. Verify the Admin state and audit event. Do not submit a real
+   payment during configuration verification.
+
 ## Hosted verification evidence
 
-The acceptance evidence above is hosted CI execution. Post-change local
-verification was attempted separately; it did not access production, submit a
+The application acceptance evidence above is hosted CI execution. The
+documentation-only checks for this record did not access production, submit a
 payment, mutate a wallet, or query the production database.
 
-| Area                                                                | Result | Evidence                                                                                                                                                               |
-| ------------------------------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PR quality, unit, E2E, production build, and billing browser checks | PASS   | [CI run 49566075011](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49566075011): all five jobs passed                                                    |
-| Isolated payment-intents PostgreSQL suite                           | PASS   | [job 152619730980](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49566075009/job/152619730980): 1 file, 10/10 tests passed against disposable PostgreSQL |
-| Main push regression gates                                          | PASS   | [CI run 49567156008](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49567156008): quality, unit, E2E, browser, and build jobs passed                      |
-| Protected production deployment                                     | PASS   | [deployment run 49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702), exact SHA `888e5688d19f3f39016884e114ce37c96f3572e8`            |
+| Area                                                                | Result | Evidence                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PR quality, unit, E2E, production build, and billing browser checks | PASS   | [CI run 49566075011](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49566075011): all five jobs passed                                                                                                                                                     |
+| Isolated payment-intents PostgreSQL suite                           | PASS   | [job 152619730980](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49566075009/job/152619730980): 1 file, 10/10 tests passed against disposable PostgreSQL                                                                                                  |
+| Main push regression gates                                          | PASS   | [CI run 49567156008](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49567156008): quality, unit, E2E, browser, and build jobs passed                                                                                                                       |
+| PR #304 merge and post-merge main verification                      | PASS   | [PR #304](https://github.com/Truevinecloud/TruevineVoice/pull/304) merged as `9036403919ecc319320369e3f5c0d870b5d22a0e`; [CI run 49610834880](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834880) passed                                           |
+| Post-merge browser regression workflows                             | PASS   | [Audio](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834710), [role switch](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834654), and [auth UI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834883) passed |
+| Protected production deployment                                     | PASS   | [deployment run 49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702), exact SHA `888e5688d19f3f39016884e114ce37c96f3572e8`                                                                                                             |
 
 The payment-intents suite covered organization mismatch rejection, concurrent
 idempotency creation, replay/concurrency settlement, failed and pending
@@ -95,6 +183,46 @@ The deployment log contained non-blocking warnings: 13 npm audit
 vulnerabilities (9 moderate, 3 high, 1 critical), a Prisma `SetNull` schema
 warning, a Prisma major-version update notice, and npm peer/deprecation
 warnings. They did not fail the deployment and remain follow-up work.
+
+## Owner-provided production verification
+
+The payment owner completed the documented read-only VPS verification against
+the active release using native PostgreSQL. No wallet balance, payment record,
+provider configuration, reconciliation state, service process or release was
+modified by the verification.
+
+### Release and infrastructure
+
+- Active production SHA: `888e5688d19f3f39016884e114ce37c96f3572e8`.
+- Production deployment run [49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702): **SUCCESS**.
+- All four managed PM2 services were online with zero restarts.
+- API health, PostgreSQL and Redis health checks passed.
+- PostgreSQL 18 was online.
+- Disk availability was 72 GB.
+- 46 Prisma migrations were applied, with zero unfinished and zero rolled-back
+  migrations.
+
+### Financial and audit results
+
+- Wallet balance: **UGX 8,000**.
+- Wallet ledger entries: **2**.
+- Existing pending top-up requests: **2**, totaling **UGX 60,900**.
+- Successful wallet-adjustment audit events: **2**.
+- Payment intents: **0**.
+- Payment attempts: **0**.
+- Payment-provider events: **0**.
+- Payment-linked wallet entries: **0**.
+- Duplicate wallet references: **0**.
+- Duplicate payment credits: **0**.
+- Successful payments without credit: **0**.
+- Invalid payment-linked credits: **0**.
+- All **53** reported financial database constraints validated.
+- All **11** reported unique indexes present.
+- All eight expected immutable-record triggers enabled.
+
+These results establish the production financial baseline and the absence of
+unsettled payment activity. They do not establish MTN production readiness or
+authorize a real payment.
 
 ## Authenticated live read-only acceptance
 
@@ -169,13 +297,13 @@ Evidence screenshots captured during this read-only pass are in
 
 ## Owner-only read-only production verification
 
-The following single command is prepared for one authorized owner to run on the
-VPS from the deployed release. It was **not run by this acceptance session**.
-It reads the active release, PM2 state, the Prisma migration ledger, financial
-invariants, trigger/index presence, financial audit counts, provider
-configuration readiness without secrets, and rollback compatibility. It does
-not run migrations, modify PostgreSQL, reload PM2, mutate a wallet, or execute
-rollback.
+The following single command is retained for reproducibility. It was run by an
+authorized owner on the VPS from the deployed release; this acceptance session
+did not access production. It reads the active release, PM2 state, the Prisma
+migration ledger, financial invariants, trigger/index presence, financial audit
+counts, provider configuration readiness without secrets, and rollback
+compatibility. It does not run migrations, modify PostgreSQL, reload PM2,
+mutate a wallet, or execute rollback.
 
 Run it in a private SSH transcript. Do not paste `.env`, PM2 JSON, database
 URLs, credential ciphertext, callback URLs, or provider credentials into chat
@@ -519,27 +647,131 @@ main().catch((error) => {
 NODE
 ```
 
-Record the command's `VERIFICATION=PASS` output and its redacted result blocks
-with the owner approval. If it reports any failure, stop; do not run
+Retain the private command transcript and its redacted result blocks with the
+owner approval. If a future run reports any failure, stop; do not run
 `prisma migrate deploy`, `migrate resolve`, `db push`, a write query, or a
 rollback to make the result green.
 
+## Non-destructive rollback readiness assessment
+
+**Assessment: PASS for code-path readiness; live filesystem uniqueness remains
+NOT VERIFIED.** No rollback was initiated.
+
+- The active production release is `888e5688d19f3f39016884e114ce37c96f3572e8`.
+- The immediately preceding successful production SHA recorded by the hosted
+  deployment history is `28415d9ddd090f3642e09b73a57d8a17d7cce512`
+  ([deployment run 49524173711](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49524173711)).
+- Repository comparison shows that `28415d9d` and `888e5688` contain the same
+  46 migration directories and no migration-directory delta. The previous
+  application is therefore compatible with the migration set already applied
+  by the active release. The owner evidence also reports zero payment intents,
+  attempts, provider events and payment-linked wallet entries, so no live
+  BILL-003 payment rows require interpretation by the previous code.
+- `deploy.mjs --rollback <SHA>` accepts only one READY release directory whose
+  name begins with the requested full SHA. It switches only the four managed
+  PM2 processes, reruns health/version checks, writes `READY` only after
+  verification, and saves PM2 state. It skips migrations.
+- The last separately recorded owner release-retention evidence reported 11
+  READY directories, including duplicate SHA directories, and identified
+  `54620c6279a96209f95abd9422df5b215d3ca940-1797324653765` as a previous
+  distinct candidate. That record predates the `888e5688` deployment; the
+  current VPS's exact READY-directory count and uniqueness for `28415d9d` were
+  not included in the latest evidence. The rollback command correctly refuses
+  an ambiguous SHA rather than guessing.
+- Code rollback does not reverse SQL, restore PostgreSQL, or undo financial
+  history. Database restoration is a separate destructive operation requiring
+  explicit authorization. A rollback must therefore be stopped if the selected
+  READY release is not confirmed compatible with the already-applied schema.
+
+The owner must privately confirm the exact current READY directory for
+`28415d9d` and that it is unique before any future rollback request. No release
+was deleted, no PM2 service was restarted, and no production rollback was
+performed for this acceptance.
+
+## Controlled first-payment acceptance procedure — future gated work
+
+This procedure is prepared only. It must not be started until the MTN contract,
+runtime routing/authentication, reconciliation source, production credentials,
+hosted verification and explicit owner activation approval are complete.
+
+### Preflight and baseline
+
+1. Record the exact deployed SHA, successful main CI/deployment evidence and
+   current PM2/API/dependency health.
+2. Confirm the owner-provided baseline in this document: UGX 8,000 balance,
+   two ledger entries, two pending top-up requests totaling UGX 60,900, zero
+   payment intents/attempts/provider events/payment-linked entries, and zero
+   duplicate or invalid-credit findings.
+3. Obtain a written owner approval naming one isolated organization, one
+   customer test account, one fixed UGX amount, the approved MSISDN, the test
+   window and the stop conditions. Do not put credentials or payment secrets in
+   the approval record.
+4. Confirm the MTN production environment is the single active environment and
+   that the callback and reconciliation controls are verified. Keep collection
+   disabled if any gate is missing.
+
+### One controlled request
+
+1. Activate production only after the gates above and the separate owner
+   authorization are recorded.
+2. Submit exactly one customer top-up through the authenticated customer flow,
+   reusing its durable idempotency key on any retry. Capture the payment intent
+   ID, provider reference and redacted request evidence.
+3. Treat the provider's initial HTTP acceptance or `PENDING` status as
+   **not settled**. Do not credit the wallet from a callback body or a 202
+   response.
+4. Verify the provider's authoritative terminal status matches the exact
+   provider reference, integer amount and `UGX` currency before settlement.
+
+### Successful settlement
+
+Confirm, in PostgreSQL and the redacted audit trail, that one transaction
+records the verified provider event, successful payment attempt, `SUCCEEDED`
+payment intent and exactly one append-only wallet entry. Confirm the wallet
+balance increases by the approved amount, the organization and payment-intent
+links match, and the financial invariants remain zero.
+
+### Duplicate event and retry handling
+
+Use only a provider-supported duplicate delivery or an owner-approved
+non-charging replay mechanism. Never submit a second charge to test
+idempotency. A duplicate verified event or status replay must return the
+already-resolved outcome, retain the original evidence, and create no second
+payment attempt or wallet entry. Recheck duplicate provider-event IDs,
+`(organization_id, payment_intent_id)`, wallet references and audit counts.
+
+### Failed, pending and reconciliation paths
+
+- For a provider `FAILED` result, verify no wallet entry is created, the intent
+  is not `SUCCEEDED`, the failed attempt/event is retained, and the failure is
+  visible to the owner.
+- For a timeout, ambiguous response, `PENDING` result or amount/reference
+  mismatch, stop customer retries and require the durable reconciliation path.
+  Do not create a compensating or manual wallet row.
+- Reconcile the provider status/settlement artifact by provider reference,
+  organization, amount and currency. Verify that any discrepancy becomes
+  `RECONCILIATION_REQUIRED`, is audited, and is not silently credited.
+- After the controlled test, capture the final redacted provider event,
+  payment-attempt status, intent status, wallet entry/reference, balance
+  projection and audit evidence. Deactivate production collection unless a
+  separately approved pilot requires it.
+
 ## Acceptance status
 
-| Criterion                                     | Status                          | Reason                                                                                                                                              |
-| --------------------------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BILL-003 implementation and sandbox lifecycle | PASS                            | Hosted unit, HTTP, PostgreSQL, and browser evidence passed                                                                                          |
-| Exact-SHA production deployment               | PASS                            | Protected deployment verified merged SHA `888e5688...`                                                                                              |
-| Live API/infrastructure health                | PASS                            | Health endpoint reported production, PostgreSQL up, Redis up, and exact version                                                                     |
-| Live public navigation/authentication gates   | PASS                            | Homepage, terms, customer gate, and Admin gate reached without browser errors                                                                       |
-| Live authenticated customer/Admin billing UX  | PASS                            | Existing authenticated owner sessions verified customer and Super Admin read-only billing surfaces                                                  |
-| Live payment-unavailable behavior             | PASS                            | Customer UI remained fail-closed and exposed no production collection controls                                                                      |
-| Production financial UI baseline              | PASS                            | Customer and Admin read-only views agreed on UGX 8,000 ledger/available, UGX 0 reserved, and two pending requests totalling UGX 60,900              |
-| Production SQL financial/release invariants   | NOT VERIFIED                    | The prepared read-only VPS command still requires owner execution; no production database query was run here                                        |
-| MTN production collection readiness           | BLOCKED                         | Provider contracts, credentials, callbacks, reconciliation source, and activation approval are missing                                              |
-| Real payment acceptance                       | NOT RUN                         | Deliberately prohibited while production contract and activation gates remain incomplete                                                            |
-| Authenticated live regression coverage        | PASS                            | Dashboard, Audio Library, Campaigns, campaign review, account/profile, Admin financial screens, tariffs and responsive views were read-only checked |
-| Rollback readiness                            | STATIC PASS / LIVE NOT VERIFIED | Code path and release checks are documented; no live rollback rehearsal was authorized                                                              |
+| Criterion                                     | Status  | Reason                                                                                                                                                                                     |
+| --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BILL-003 implementation and sandbox lifecycle | PASS    | Hosted unit, HTTP, PostgreSQL, and browser evidence passed                                                                                                                                 |
+| Exact-SHA production deployment               | PASS    | Protected deployment verified merged SHA `888e5688...`                                                                                                                                     |
+| Live API/infrastructure health                | PASS    | Health endpoint reported production, PostgreSQL up, Redis up, and exact version                                                                                                            |
+| Live public navigation/authentication gates   | PASS    | Homepage, terms, customer gate, and Admin gate reached without browser errors                                                                                                              |
+| Live authenticated customer/Admin billing UX  | PASS    | Existing authenticated owner sessions verified customer and Super Admin read-only billing surfaces                                                                                         |
+| Live payment-unavailable behavior             | PASS    | Customer UI remained fail-closed and exposed no production collection controls                                                                                                             |
+| Production financial UI baseline              | PASS    | Customer and Admin read-only views agreed on UGX 8,000 ledger/available, UGX 0 reserved, and two pending requests totalling UGX 60,900                                                     |
+| Production SQL financial/release invariants   | PASS    | Owner completed the native-PostgreSQL read-only verification: 46 migrations clean, financial invariants zero, 53 constraints and 11 unique indexes present, and immutable triggers enabled |
+| MTN production collection readiness           | BLOCKED | Provider contracts, credentials, callbacks, reconciliation source, and activation approval are missing                                                                                     |
+| Real payment acceptance                       | BLOCKED | Deliberately not run while the production contract, callback route/authentication and activation gates remain incomplete                                                                   |
+| Authenticated live regression coverage        | PASS    | Dashboard, Audio Library, Campaigns, campaign review, account/profile, Admin financial screens, tariffs and responsive views were read-only checked                                        |
+| Rollback readiness                            | BLOCKED | Code-path readiness is documented and the previous SHA is migration-compatible with active `888e5688`, but current unique READY-directory selection was not revalidated                    |
 
 ## Required follow-up before MTN activation
 
@@ -551,10 +783,11 @@ records all of the following:
 3. callback method, routing, authentication, and source controls;
 4. authoritative reconciliation source and discrepancy procedure;
 5. owner-approved credentials installed through the secrets process;
-6. the owner-run read-only production verification command above with
-   `VERIFICATION=PASS`;
-7. an authenticated live customer/Admin read-only acceptance pass; and
-8. explicit owner authorization for provider activation and a controlled
+6. a reviewed production callback route and authenticator deployed through
+   hosted CI;
+7. the owner-run read-only production verification evidence above;
+8. an authenticated live customer/Admin read-only acceptance pass; and
+9. explicit owner authorization for provider activation and a controlled
    payment test.
 
 The controlled real-payment plan, once those gates are met, is: activate only
