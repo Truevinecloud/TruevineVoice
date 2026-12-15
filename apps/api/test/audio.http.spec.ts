@@ -68,6 +68,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     ttsCharacterCount: null,
     createdAt: new Date('2026-01-01T00:00:00Z'),
     campaignCount: 0,
+    description: null,
   };
   const store = {
     beginOperation: vi.fn<AudioStore['beginOperation']>(),
@@ -77,6 +78,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
     findPlaybackTarget: vi.fn<AudioStore['findPlaybackTarget']>(),
     recordPlaybackLink: vi.fn<AudioStore['recordPlaybackLink']>(),
     deleteAsset: vi.fn<AudioStore['deleteAsset']>(),
+    updateAsset: vi.fn<AudioStore['updateAsset']>(),
     getQuota: vi.fn<AudioStore['getQuota']>(),
   } satisfies AudioStore;
   const objects = {
@@ -99,6 +101,7 @@ describe('RBAC-003 audio HTTP permissions with fake storage and TTS ports', () =
       byteSize: BigInt(input.byteSize),
       createdAt: asset.createdAt,
       campaignCount: 0,
+      description: null,
     }));
     store.listAssets.mockResolvedValue([asset]);
     store.findPlaybackTarget.mockImplementation(async (org, id) =>
