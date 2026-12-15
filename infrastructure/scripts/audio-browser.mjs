@@ -244,16 +244,16 @@ try {
       permissions: ['microphone'],
     });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
+    const initialDom = await page.evaluate(() => ({
+      bodyText: globalThis.document.body.innerText,
+      listItems: [...globalThis.document.querySelectorAll('li')].map((item) => ({
+        text: item.innerText,
+        timeline: [...item.querySelectorAll('span')].map((span) => span.innerText),
+      })),
+    }));
     process.stdout.write(
       `Initial audio DOM: ${JSON.stringify(
-        await page.evaluate(() => ({
-          bodyText: globalThis.document.body.innerText,
-          apiRequests: requestLog,
-          listItems: [...globalThis.document.querySelectorAll('li')].map((item) => ({
-            text: item.innerText,
-            timeline: [...item.querySelectorAll('span')].map((span) => span.innerText),
-          })),
-        })),
+        { ...initialDom, apiRequests: requestLog },
       )}\n`,
     );
     await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
