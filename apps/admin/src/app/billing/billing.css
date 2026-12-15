@@ -35,6 +35,10 @@
   margin-block: 0.75rem;
 }
 @container (min-width: 52.01rem) {
+  .organizations-table td {
+    white-space: nowrap;
+    line-height: 1.2;
+  }
   .organizations-table th:nth-child(1),
   .organizations-table td:nth-child(1) {
     width: 20%;
@@ -53,7 +57,6 @@
   }
   .organizations-table td:nth-child(4) {
     white-space: nowrap;
-    line-height: 1.2;
   }
   .organizations-table td:nth-child(4) > div,
   .organizations-table td:nth-child(5) > div {
