@@ -53,6 +53,11 @@
   }
   .organizations-table td:nth-child(4) {
     white-space: nowrap;
+    line-height: 1.2;
+  }
+  .organizations-table td:nth-child(4) > div,
+  .organizations-table td:nth-child(5) > div {
+    white-space: nowrap;
   }
   .organizations-table th:nth-child(5),
   .organizations-table td:nth-child(5) {
