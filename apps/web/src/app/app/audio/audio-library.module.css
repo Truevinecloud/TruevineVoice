@@ -7,13 +7,13 @@
 
 .library {
   display: grid;
-  gap: 1.25rem;
+  gap: 1rem;
   min-width: 0;
 }
 
 .statsGrid {
   display: grid;
-  gap: 1rem;
+  gap: 0.75rem;
   grid-template-columns: repeat(1, minmax(0, 1fr));
   min-width: 0;
 }
@@ -32,10 +32,11 @@
 
 .statCard :global(.card-section__header) {
   justify-content: center;
+  padding-bottom: 0.5rem;
 }
 
 .statValue {
-  font-size: clamp(2rem, 5vw, 3rem);
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
   font-weight: 700;
   color: var(--app-brand, #0f6757);
   line-height: 1.1;
@@ -47,17 +48,17 @@
 }
 
 .quotaBar {
-  height: 12px;
+  height: 8px;
   background: #eef5f0;
-  border-radius: 6px;
+  border-radius: 4px;
   overflow: hidden;
-  margin-block: 0.75rem;
+  margin-block: 0.5rem;
 }
 
 .quotaFill {
   height: 100%;
   background: linear-gradient(90deg, #176746, #14764f);
-  border-radius: 6px;
+  border-radius: 4px;
   transition: width 300ms ease, background 300ms ease;
 }
 
@@ -72,46 +73,24 @@
 .quotaLabels {
   display: flex;
   justify-content: space-between;
-  font-size: 0.75rem;
+  font-size: 0.7rem;
   color: var(--app-muted, #54645b);
   font-variant-numeric: tabular-nums;
+  margin-top: 0.25rem;
 }
 
-.createGrid {
-  display: grid;
-  gap: 1.25rem;
-  min-width: 0;
-}
-
-.card {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.card :global(.card-section__header) {
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-
-.actions,
-.metadata {
+.headerActions {
   display: flex;
+  gap: 0.75rem;
   flex-wrap: wrap;
+}
+
+.headerActions .button-primary {
+  display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
-}
-
-.actions button,
-.dropZone button,
-.transport button,
-.search input {
+  gap: 0.5rem;
+  padding: 0.65rem 1rem;
   min-height: 44px;
-}
-
-.library :is(button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--app-accent, #14764f);
-  outline-offset: 3px;
 }
 
 .micIcon {
@@ -134,34 +113,36 @@
   content: '';
 }
 
+.uploadIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 0.4rem;
+  background: #e3f1e9;
+  color: #195d41;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
 .dropZone {
   display: grid;
   justify-items: center;
-  gap: 0.6rem;
-  padding: 1.2rem 0.8rem;
+  gap: 0.5rem;
+  padding: 1rem 0.75rem;
   border: 1px dashed #8baa9b;
   border-radius: 0.75rem;
   background: #f5faf7;
   text-align: center;
 }
 
-.uploadIcon {
-  display: grid;
-  width: 2.5rem;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 0.6rem;
-  background: #e3f1e9;
-  color: #195d41;
-  font-size: 1.3rem;
-}
-
 .recording,
 .preview {
   display: grid;
   gap: 0.5rem;
-  margin-block: 0.85rem;
-  padding: 0.8rem;
+  margin-block: 0.75rem;
+  padding: 0.75rem;
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.75rem;
   font-variant-numeric: tabular-nums;
@@ -186,7 +167,7 @@
 
 .assets {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -195,9 +176,9 @@
 .asset {
   display: grid;
   align-items: start;
-  gap: 0.85rem;
+  gap: 0.75rem;
   min-width: 0;
-  padding: clamp(0.7rem, 2vw, 1rem);
+  padding: clamp(0.6rem, 1.5vw, 0.875rem);
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.75rem;
 }
@@ -211,17 +192,36 @@
   min-width: 0;
 }
 
+.assetHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.assetIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.5rem;
+  background: #eef5f0;
+  color: #176746;
+  font-size: 0.875rem;
+  flex-shrink: 0;
+}
+
 .metadata,
 .native,
 .timeline span,
 .search {
   color: var(--app-muted, #54645b);
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .metadata span:first-child {
-  padding: 0.2rem 0.45rem;
-  border-radius: 0.35rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.3rem;
   background: #eef5f0;
   color: #24583f;
 }
@@ -232,9 +232,9 @@
 .sizeBadge,
 .campaignBadge {
   display: inline-block;
-  padding: 0.15rem 0.5rem;
-  border-radius: 0.35rem;
-  font-size: 0.75rem;
+  padding: 0.125rem 0.4rem;
+  border-radius: 0.3rem;
+  font-size: 0.7rem;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -272,7 +272,7 @@
 }
 
 .transport button {
-  padding-inline: 0.55rem;
+  padding-inline: 0.5rem;
 }
 
 .play {
@@ -315,8 +315,8 @@
 }
 
 @media (min-width: 700px) {
-  .createGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .headerActions {
+    flex-wrap: nowrap;
   }
 
   .asset {
@@ -345,7 +345,7 @@
 .search input {
   flex: 1;
   min-width: 120px;
-  padding: 0.5rem 0.75rem;
+  padding: 0.45rem 0.65rem;
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.65rem;
   background: #fff;
@@ -460,12 +460,14 @@
 
 .modal {
   width: 100%;
-  max-width: 420px;
+  max-width: 480px;
   background: #fff;
   border-radius: 1rem;
-  padding: 1.5rem;
   box-shadow: 0 24px 48px rgba(16, 24, 40, 0.2);
   animation: modalIn 150ms ease-out;
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
 }
 
 @keyframes modalIn {
@@ -479,11 +481,42 @@
   }
 }
 
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--app-line, #dce5df);
+  flex-shrink: 0;
+}
+
 .modalTitle {
-  margin: 0 0 0.75rem;
-  font-size: 1.125rem;
+  margin: 0;
+  font-size: 1rem;
   font-weight: 600;
   color: var(--app-text, #1e2d2b);
+}
+
+.modalBody {
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.modalFooter {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border-top: 1px solid var(--app-line, #dce5df);
+  flex-shrink: 0;
+}
+
+.modalActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
 }
 
 .modalText {
@@ -502,35 +535,9 @@
   font-size: 0.875rem;
 }
 
-.modalActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.75rem;
-}
-
-.modalHeader {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 1rem;
-  padding-bottom: 1rem;
-  border-bottom: 1px solid var(--app-line, #dce5df);
-}
-
-.modalBody {
-  margin-bottom: 1.5rem;
-}
-
-.modalFooter {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 1rem;
-  border-top: 1px solid var(--app-line, #dce5df);
-}
-
 .detailsGrid {
   display: grid;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .detailRow {
@@ -558,8 +565,8 @@
 }
 
 .detailsPlayer {
-  margin-top: 1.25rem;
-  padding-top: 1.25rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--app-line, #dce5df);
 }
 

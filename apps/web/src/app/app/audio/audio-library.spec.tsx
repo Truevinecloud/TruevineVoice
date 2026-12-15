@@ -171,6 +171,9 @@ describe('audio library UI', () => {
 
   it('previews microphone audio and uploads it only after Save is chosen', async () => {
     await act(async () => {
+      button('Record audio').click();
+    });
+    await act(async () => {
       button('Start recording').click();
     });
     await act(async () => {
@@ -256,6 +259,9 @@ describe('audio library UI', () => {
       getTracks: () => [{ stop }],
     } as unknown as MediaStream);
     await act(async () => {
+      button('Record audio').click();
+    });
+    await act(async () => {
       button('Start recording').click();
     });
       await act(async () =>
@@ -268,6 +274,9 @@ describe('audio library UI', () => {
   });
 
   it('validates a selected file and uploads only after an explicit save', async () => {
+    await act(async () => {
+      button('Upload audio').click();
+    });
     const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
     async function select(file: File): Promise<void> {
       Object.defineProperty(input, 'files', { configurable: true, value: [file] });
@@ -283,7 +292,7 @@ describe('audio library UI', () => {
     expect(container.textContent).toContain(file.name);
     expect(container.querySelector('audio[aria-label="Upload preview"]')).not.toBeNull();
     expect(api.upload).not.toHaveBeenCalled();
-    await act(async () => button('Save audio file').click());
+    await act(async () => button('Save audio').click());
     expect(api.upload).toHaveBeenCalledWith(
       '/organizations/tenant-a/audio-assets/recordings',
       file,
