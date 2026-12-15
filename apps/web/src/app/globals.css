@@ -2838,6 +2838,11 @@ button:disabled {
 .app-main:has(.contacts-directory-table) > .page-content {
   max-width: min(96rem, 100%);
 }
+/* Keep the audio asset grid inside the page container on narrow viewports. */
+.app-main:has(.assets) > .page-content {
+  max-width: min(96rem, 100%);
+  padding-right: 1rem;
+}
 @media (min-width: 901px) {
   .contacts-directory-table {
     table-layout: fixed;
