@@ -372,7 +372,8 @@ try {
       await button('Save billing details').click();
       await page.getByText('Billing details saved.').waitFor();
       await button('Request top-up').click();
-      await page.getByLabel('Amount (UGX)').fill('5000');
+      const topUpDialog = page.getByRole('dialog');
+      await topUpDialog.getByLabel('Amount (UGX)').fill('5000');
       await button('Review request').click();
       await button('Confirm request').click();
       await page.getByText(/Request pending\. No payment/).waitFor();
