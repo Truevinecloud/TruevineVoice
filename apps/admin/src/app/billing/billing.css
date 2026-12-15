@@ -34,6 +34,30 @@
   table-layout: fixed;
   margin-block: 0.75rem;
 }
+.organizations-table th:nth-child(1),
+.organizations-table td:nth-child(1) {
+  width: 22%;
+}
+.organizations-table th:nth-child(2),
+.organizations-table td:nth-child(2) {
+  width: 11%;
+}
+.organizations-table th:nth-child(3),
+.organizations-table td:nth-child(3) {
+  width: 14%;
+}
+.organizations-table th:nth-child(4),
+.organizations-table td:nth-child(4) {
+  width: 29%;
+}
+.organizations-table th:nth-child(5),
+.organizations-table td:nth-child(5) {
+  width: 14%;
+}
+.organizations-table th:nth-child(6),
+.organizations-table td:nth-child(6) {
+  width: 10%;
+}
 .billing-table td {
   height: 54px;
   padding: 0.4rem;

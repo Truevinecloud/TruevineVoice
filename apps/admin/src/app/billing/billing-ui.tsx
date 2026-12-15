@@ -237,7 +237,7 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
   }
   return (
     <div className="table-wrap">
-      <table className="billing-table">
+      <table className="billing-table organizations-table">
         <thead>
           <tr>
             <th>Organization</th>
