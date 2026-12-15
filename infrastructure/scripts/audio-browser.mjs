@@ -241,7 +241,7 @@ try {
     const durationText = await recent.getByTestId('audio-duration').textContent();
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
-    await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
+    await page.getByRole('status', { name: 'Text-to-speech is currently unavailable. You can still record or upload your own audio.' }).waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
 
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
@@ -284,6 +284,8 @@ try {
     await pause.waitFor();
     await pause.click();
 
+    // Open Record modal and start recording
+    await page.getByRole('button', { name: 'Record audio' }).click();
     await page.getByRole('button', { name: 'Start recording' }).click();
     const recording = page.getByText('Recording', { exact: true });
     const recorderError = page.locator('.notice-error[role="alert"]');
@@ -300,6 +302,8 @@ try {
     assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
     assert.equal(uploadRequests, 0);
 
+    // Open Upload modal and test file validation
+    await page.getByRole('button', { name: 'Upload audio' }).click();
     const fileInput = page.getByLabel('Audio file', { exact: true });
     await fileInput.setInputFiles({
       name: 'invalid.txt',
@@ -310,7 +314,7 @@ try {
     await fileInput.setInputFiles({ name: 'preview.wav', mimeType: 'audio/wav', buffer: wav });
     await page.getByText('preview.wav', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
-    await page.getByRole('button', { name: 'Save audio file' }).click();
+    await page.getByRole('button', { name: 'Save audio' }).click();
     await page.getByText('Audio saved to this organization.').waitFor();
     assert.equal(uploadRequests, 1);
     await page.reload();
