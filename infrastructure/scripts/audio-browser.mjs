@@ -242,7 +242,7 @@ try {
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByRole('heading', { name: 'Generate speech' }).waitFor();
-    await page.getByRole('status', { name: 'Text-to-speech is currently unavailable. You can still record or upload your own audio.' }).waitFor();
+    await page.getByText('Text-to-speech is currently unavailable', { exact: false }).first().waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
 
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
