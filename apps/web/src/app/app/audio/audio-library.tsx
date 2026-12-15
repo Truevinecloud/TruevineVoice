@@ -1244,7 +1244,7 @@ export function AudioLibrary({
               ) : (
                 <ul className={styles.assets}>
                   {visibleAssets.map((asset) => (
-                    <li className={styles.asset} key={asset.id}>
+                    <li className={styles.asset} key={asset.id} role="listitem">
                       <div className={styles.assetDetails}>
                         <strong title={asset.name}>{displayName(asset.name)}</strong>
                         <div className={styles.metadata}>
