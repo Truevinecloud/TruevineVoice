@@ -24,6 +24,7 @@ import { BillingAdminService } from '../src/billing-admin/billing-admin.service.
 import { BILLING_ADMIN_STORE } from '../src/billing-admin/tokens.js';
 import type {
   BillingAdminOrganizationSummary,
+  BillingAdminOverview,
   BillingAdminStore,
   BillingAdminWalletEntry,
 } from '../src/billing-admin/billing-admin.store.js';
@@ -59,7 +60,7 @@ class FakeBillingAdminStore implements BillingAdminStore {
 
   constructor(private readonly audit?: FakeAuditStore) {}
 
-  async overview() {
+  async overview(): Promise<BillingAdminOverview> {
     return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
   }
   async listOrganizations() {

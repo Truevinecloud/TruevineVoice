@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 
 import { BillingAdminService } from '../src/billing-admin/billing-admin.service.js';
 import { BILLING_ADMIN_STORE } from '../src/billing-admin/tokens.js';
-import type { BillingAdminStore, BillingAdminWalletEntry } from '../src/billing-admin/billing-admin.store.js';
+import type {
+  BillingAdminOverview,
+  BillingAdminStore,
+  BillingAdminWalletEntry,
+} from '../src/billing-admin/billing-admin.store.js';
 import { AUDIT_STORE } from '../src/auth/tokens.js';
 import { AUDITOR_STORE } from '../src/audit/tokens.js';
 import { FakeAuditStore } from './fakes/auth.fakes.js';
@@ -27,7 +31,7 @@ class FakeBillingAdminStore implements BillingAdminStore {
   ];
   private entries = new Map<string, BillingAdminWalletEntry>();
 
-  async overview() {
+  async overview(): Promise<BillingAdminOverview> {
     return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
   }
   async listOrganizations() {
