@@ -132,6 +132,7 @@ export class BillingAdminService {
     query: { type?: string; from?: string; to?: string } = {},
   ) {
     const organizationId = this.requireUuid(rawOrganizationId, 'organization');
+    if (cursor !== undefined) this.requireUuid(cursor, 'transaction');
     const organization = await this.store.findOrganization(organizationId);
     if (!organization) throw new NotFoundException();
 
