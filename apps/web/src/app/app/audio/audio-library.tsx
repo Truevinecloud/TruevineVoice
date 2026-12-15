@@ -11,6 +11,7 @@ import styles from './audio-library.module.css';
 interface Asset {
   id: string;
   name: string;
+  description: string | null;
   source: 'RECORDING' | 'TTS';
   mimeType: string;
   durationMs: number | null;
@@ -60,6 +61,18 @@ async function fetchQuota(organizationId: string): Promise<QuotaInfo> {
 
 async function deleteAsset(organizationId: string, assetId: string): Promise<void> {
   await request<void>(`/organizations/${organizationId}/audio-assets/${assetId}`, { method: 'DELETE' });
+}
+
+async function updateAsset(
+  organizationId: string,
+  assetId: string,
+  name?: string,
+  description?: string | null,
+): Promise<Asset> {
+  return request<Asset>(`/organizations/${organizationId}/audio-assets/${assetId}`, {
+    method: 'PATCH',
+    body: { name, description },
+  });
 }
 
 const assetDate = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
@@ -321,10 +334,12 @@ export function AudioLibrary({
   organizationId,
   canCreate,
   canDelete,
+  canUpdate,
 }: {
   organizationId: string;
   canCreate: boolean;
   canDelete: boolean;
+  canUpdate: boolean;
 }): React.JSX.Element {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -336,7 +351,7 @@ export function AudioLibrary({
   const [language, setLanguage] = useState('');
   const [voice, setVoice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [busyAction, setBusyAction] = useState<'recording' | 'upload' | 'tts' | 'delete' | null>(null);
+  const [busyAction, setBusyAction] = useState<'recording' | 'upload' | 'tts' | 'delete' | 'update' | null>(null);
   const [loading, setLoading] = useState(true);
   const [libraryError, setLibraryError] = useState('');
   const [error, setError] = useState('');
@@ -357,6 +372,10 @@ export function AudioLibrary({
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [assetDetailsOpen, setAssetDetailsOpen] = useState<Asset | null>(null);
+  const [assetToEdit, setAssetToEdit] = useState<Asset | null>(null);
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [recordModalOpen, setRecordModalOpen] = useState(false);
 
@@ -786,6 +805,45 @@ export function AudioLibrary({
     setError('');
   }
 
+  function openEditModal(asset: Asset): void {
+    setAssetToEdit(asset);
+    setEditName(asset.name);
+    setEditDescription(asset.description || '');
+    setError('');
+    setEditModalOpen(true);
+  }
+
+  function closeEditModal(): void {
+    setEditModalOpen(false);
+    setAssetToEdit(null);
+    setEditName('');
+    setEditDescription('');
+    setError('');
+  }
+
+  async function handleEdit(): Promise<void> {
+    if (!assetToEdit) return;
+    setBusy(true);
+    setBusyAction('update');
+    setError('');
+    setNotice('');
+    try {
+      await updateAsset(organizationId, assetToEdit.id, editName.trim() || undefined, editDescription.trim() || null);
+      if (!mounted.current) return;
+      setNotice(`"${editName.trim()}" updated.`);
+      setAssetToEdit(null);
+      setEditModalOpen(false);
+      await refresh();
+    } catch (cause) {
+      if (mounted.current) setError(messageFor(cause));
+    } finally {
+      if (mounted.current) {
+        setBusy(false);
+        setBusyAction(null);
+      }
+    }
+  }
+
   const search = query.trim().toLowerCase();
   const visibleAssets = assets.filter(
     (asset) =>
@@ -1000,6 +1058,15 @@ export function AudioLibrary({
                               label: 'View details',
                               onSelect: () => openAssetDetails(asset),
                             },
+                            ...(canUpdate
+                              ? [
+                                  {
+                                    key: 'edit',
+                                    label: 'Edit',
+                                    onSelect: () => openEditModal(asset),
+                                  },
+                                ]
+                              : []),
                             ...(canDelete
                               ? [
                                   {
@@ -1516,6 +1583,110 @@ export function AudioLibrary({
                 onClick={closeAssetDetails}
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editModalOpen && assetToEdit && (
+        <div className={styles.modalOverlay} onClick={closeEditModal}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="edit-modal-title" className={styles.modalTitle}>Edit audio</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close"
+                onClick={closeEditModal}
+                disabled={busy}
+              >
+                ×
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className="field">
+                <label htmlFor="edit-asset-name">Audio name</label>
+                <input
+                  id="edit-asset-name"
+                  value={editName}
+                  maxLength={120}
+                  onChange={(event) => setEditName(event.target.value)}
+                  disabled={busy}
+                  autoFocus
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="edit-asset-description">Description</label>
+                <textarea
+                  id="edit-asset-description"
+                  value={editDescription}
+                  maxLength={500}
+                  onChange={(event) => setEditDescription(event.target.value)}
+                  disabled={busy}
+                  rows={3}
+                />
+                <span className="field-hint" aria-live="polite">
+                  {editDescription.length}/500 characters
+                </span>
+              </div>
+              <div className={styles.detailsPlayer}>
+                <SavedAudioPlayer
+                  organizationId={organizationId}
+                  assetId={assetToEdit.id}
+                  name={displayName(assetToEdit.name)}
+                  durationMs={assetToEdit.durationMs}
+                />
+              </div>
+              <div className={styles.detailRow}>
+                <span className={styles.detailLabel}>Source</span>
+                <span className={styles.detailValue}>
+                  {assetToEdit.source === 'TTS' ? 'Generated speech' : 'Recording or upload'}
+                </span>
+              </div>
+              <div className={styles.detailRow}>
+                <span className={styles.detailLabel}>Format</span>
+                <span className={styles.detailValue}>{getMimeTypeLabel(assetToEdit.mimeType)}</span>
+              </div>
+              <div className={styles.detailRow}>
+                <span className={styles.detailLabel}>File size</span>
+                <span className={styles.detailValue}>{formatBytes(parseInt(assetToEdit.byteSize, 10))}</span>
+              </div>
+              <div className={styles.detailRow}>
+                <span className={styles.detailLabel}>Duration</span>
+                <span className={styles.detailValue}>{formatDurationMs(assetToEdit.durationMs)}</span>
+              </div>
+              <div className={styles.detailRow}>
+                <span className={styles.detailLabel}>Created</span>
+                <span className={styles.detailValue}>
+                  {assetToEdit.createdAt && assetDate.format(new Date(assetToEdit.createdAt))}
+                </span>
+              </div>
+              {assetToEdit.campaignCount > 0 && (
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Campaign usage</span>
+                  <span className={styles.detailValue}>
+                    {assetToEdit.campaignCount} {assetToEdit.campaignCount === 1 ? 'campaign' : 'campaigns'}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={closeEditModal}
+                disabled={busy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button-primary"
+                onClick={handleEdit}
+                disabled={busy || !editName.trim()}
+              >
+                {busyAction === 'update' ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </div>

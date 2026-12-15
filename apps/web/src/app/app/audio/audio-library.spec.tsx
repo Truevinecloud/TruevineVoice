@@ -41,8 +41,8 @@ describe('audio library UI', () => {
   let container: HTMLDivElement;
   let root: Root;
 
-  function button(text: string): HTMLButtonElement {
-    const found = [...container.querySelectorAll('button')].find(
+  function button(text: string, rootElement: Document | HTMLElement = container): HTMLButtonElement {
+    const found = [...rootElement.querySelectorAll('button')].find(
       (item) => item.textContent === text,
     );
     if (!found) throw new Error(`Button not found: ${text}`);
@@ -93,7 +93,7 @@ describe('audio library UI', () => {
     document.body.append(container);
     root = createRoot(container);
     await act(async () => {
-      root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete />);
+      root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete canUpdate />);
     });
   });
 
@@ -241,7 +241,7 @@ describe('audio library UI', () => {
         campaignCount: 0,
       },
     ]);
-    await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete />));
+    await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete canUpdate />));
     const player = container.querySelector<HTMLAudioElement>(
       'audio[aria-label="Playback for Uploaded WAV"]',
     )!;
@@ -265,7 +265,7 @@ describe('audio library UI', () => {
       button('Start recording').click();
     });
       await act(async () =>
-        root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate canDelete />),
+        root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate canDelete canUpdate />),
       );
 
     expect(stop).toHaveBeenCalled();
@@ -307,10 +307,70 @@ describe('audio library UI', () => {
       path.endsWith('/voices') ? { available: false, storageAvailable: true, voices: [] } : [],
     );
     await act(async () =>
-      root.render(<AudioLibrary key="empty" organizationId="tenant-a" canCreate canDelete />),
+      root.render(<AudioLibrary key="empty" organizationId="tenant-a" canCreate canDelete canUpdate />),
     );
     expect(container.textContent).toContain('No audio assets yet');
     expect(container.textContent).toContain('Text-to-speech is currently unavailable');
     expect(container.textContent).not.toContain('AUDIO_TTS_REGION');
+  });
+
+  it('opens edit modal and saves name and description changes', async () => {
+    api.request.mockImplementation(async (path: string) => {
+      if (path.endsWith('/voices'))
+        return {
+          available: true,
+          storageAvailable: true,
+          voices: [{ id: 'Joanna', label: 'Joanna', language: 'en-US' }],
+        };
+      if (path.endsWith('/audio-assets'))
+        return [
+          {
+            id: 'asset-edit',
+            name: 'Original name',
+            description: 'Original description',
+            source: 'RECORDING',
+            mimeType: 'audio/webm',
+            durationMs: 5000,
+            byteSize: '100',
+            campaignCount: 0,
+            createdAt: '2026-01-01T00:00:00Z',
+          },
+        ];
+      if (path.endsWith('/asset-edit')) return { id: 'asset-edit', name: 'Updated name', description: 'Updated description' };
+      return {};
+    });
+    await act(async () =>
+      root.render(<AudioLibrary key="edit" organizationId="tenant-a" canCreate canDelete canUpdate />),
+    );
+    expect(container.textContent).toContain('Original name');
+
+    await act(async () => {
+      button('⋮').click();
+    });
+    await act(async () => {
+      button('Edit', document.body).click();
+    });
+    expect(document.body.querySelector('h2[id="edit-modal-title"]')?.textContent).toBe('Edit audio');
+
+    const nameInput = container.querySelector<HTMLInputElement>('#edit-asset-name')!;
+    const descInput = container.querySelector<HTMLTextAreaElement>('#edit-asset-description')!;
+    setInputValue(nameInput, 'Updated name');
+    setInputValue(descInput, 'Updated description');
+
+    await act(async () => {
+      button('Save changes').click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.request).toHaveBeenCalledWith(
+      '/organizations/tenant-a/audio-assets/asset-edit',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: { name: 'Updated name', description: 'Updated description' },
+      }),
+    );
+    expect(container.textContent).toContain('Updated name');
   });
 });

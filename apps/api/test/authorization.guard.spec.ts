@@ -328,6 +328,7 @@ describe('OrganizationGuard', () => {
       { permission: 'campaign:cancel', allowed: true },
       { permission: 'audio:read', allowed: true },
       { permission: 'audio:create', allowed: true },
+      { permission: 'audio:update', allowed: true },
       { permission: 'audio:delete', allowed: true },
       { permission: 'contact:read', allowed: true },
       { permission: 'contact:create', allowed: true },
