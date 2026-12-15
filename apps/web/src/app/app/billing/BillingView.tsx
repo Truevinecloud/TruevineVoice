@@ -16,6 +16,41 @@ function when(iso: string) {
         ' UTC';
 }
 
+function sumMinor(values: readonly string[]): string | null {
+  let total = 0n;
+  for (const value of values) {
+    if (!/^-?[0-9]+$/.test(value.trim())) return null;
+    try {
+      total += BigInt(value.trim());
+    } catch {
+      return null;
+    }
+  }
+  return total.toString();
+}
+
+function CopyReference({ value, label }: { readonly value: string; readonly label: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // Clipboard access is optional; the reference remains visible.
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="button-secondary button-small"
+      onClick={() => void copy()}
+      title={value}
+    >
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
 interface SectionResult<T> {
   readonly data: T | null;
   readonly error: string | null;
@@ -124,6 +159,7 @@ export function BillingView({
   const entries = Array.isArray(transactionsState.data?.entries)
     ? transactionsState.data.entries
     : null;
+  const pendingTotal = topUps === null ? null : sumMinor(topUps.map((entry) => entry.amountMinor));
 
   const billingError = (
     <>
@@ -144,7 +180,10 @@ export function BillingView({
         </p>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard title="Wallet balance" description="Calculated from confirmed ledger entries.">
+        <SectionCard
+          title="Wallet balance"
+          description="Available funds are confirmed ledger entries less active reservations."
+        >
           {walletState.error !== null && walletState.data === null ? (
             <>
               <p className="notice form-error" role="alert">
@@ -155,46 +194,60 @@ export function BillingView({
               </button>
             </>
           ) : walletState.data !== null ? (
-            <>
-              <p className="billing-balance">{formatUgx(walletState.data.availableMinor)}</p>
-              <dl className="billing-summary">
-                <div>
-                  <dt>Available funds</dt>
-                  <dd>{formatUgx(walletState.data.availableMinor)}</dd>
-                </div>
-                <div>
-                  <dt>Reserved funds</dt>
-                  <dd>{formatUgx(walletState.data.reservedMinor)}</dd>
-                </div>
-                <div>
-                  <dt>Ledger balance</dt>
-                  <dd>{formatUgx(walletState.data.amountMinor)}</dd>
-                </div>
-              </dl>
-            </>
+            <dl className="billing-summary" aria-label="Wallet balance summary">
+              <div className="billing-summary-card billing-summary-card--primary">
+                <dt>Available funds</dt>
+                <dd className="billing-balance">{formatUgx(walletState.data.availableMinor)}</dd>
+                <small>Spendable balance</small>
+              </div>
+              <div className="billing-summary-card">
+                <dt>Reserved funds</dt>
+                <dd>{formatUgx(walletState.data.reservedMinor)}</dd>
+                <small>Held for approved work</small>
+              </div>
+              <div className="billing-summary-card">
+                <dt>Confirmed ledger</dt>
+                <dd>{formatUgx(walletState.data.amountMinor)}</dd>
+                <small>Append-only balance</small>
+              </div>
+            </dl>
           ) : (
             <p role="status">Loading wallet balance…</p>
           )}
         </SectionCard>
         <SectionCard
-          title="Wallet funding"
-          description="Requests are pending only. They do not collect payment or credit your wallet."
+          title="Pending top-ups"
+          description="Pending requests never collect payment or increase available funds."
         >
-          {canUpdate && (
-            <button
-              className="button-primary"
-              onClick={() => {
-                notify('');
-                open('funding');
-              }}
-            >
-              Request top-up
-            </button>
+          {billingState.error !== null && billingState.data === null ? (
+            billingError
+          ) : topUps === null ? (
+            <p role="status">Loading pending top-ups…</p>
+          ) : (
+            <>
+              <div className="billing-pending-summary">
+                <strong>{pendingTotal === null ? 'UGX unavailable' : formatUgx(pendingTotal)}</strong>
+                <span>
+                  {topUps.length} pending {topUps.length === 1 ? 'request' : 'requests'} shown
+                </span>
+              </div>
+              {canUpdate && (
+                <button
+                  className="button-primary"
+                  onClick={() => {
+                    notify('');
+                    open('funding');
+                  }}
+                >
+                  Request top-up
+                </button>
+              )}
+              {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
+              <p className="field-hint" role="note">
+                {collectionMessage}
+              </p>
+            </>
           )}
-          {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
-          <p className="field-hint" role="note">
-            {collectionMessage}
-          </p>
         </SectionCard>
       </div>
       <SectionCard title="Recent payment requests">
@@ -215,10 +268,14 @@ export function BillingView({
             {topUps.map((entry) => (
               <li key={entry.id}>
                 <details>
-                  <summary>{formatUgx(entry.amountMinor)}</summary>Request: {entry.id}
+                  <summary>{formatUgx(entry.amountMinor)}</summary>
+                  <div className="billing-record-details">
+                    <StatusBadge tone="warning">Pending</StatusBadge>
+                    <span>Created {when(entry.createdAt)}</span>
+                    <code>{entry.id}</code>
+                    <CopyReference value={entry.id} label="Copy request ID" />
+                  </div>
                 </details>
-                <StatusBadge tone="warning">Pending</StatusBadge>
-                <span>{when(entry.createdAt)}</span>
               </li>
             ))}
           </ul>
@@ -255,7 +312,17 @@ export function BillingView({
             To
             <input type="date" name="to" defaultValue={transactionFilters?.to ?? ''} />
           </label>
-          <button type="submit">Apply filters</button>
+          <div className="billing-filter-actions">
+            <button type="submit" className="button-primary">
+              Apply filters
+            </button>
+            <a
+              className="button-secondary"
+              href={`/app/billing?organization=${encodeURIComponent(organizationId)}`}
+            >
+              Reset filters
+            </a>
+          </div>
         </form>
         {transactionsState.error !== null && transactionsState.data === null ? (
           <>
@@ -288,6 +355,8 @@ export function BillingView({
                     <tr>
                       <th>Date</th>
                       <th>Description</th>
+                      <th>Type</th>
+                      <th>Status</th>
                       <th>Amount</th>
                     </tr>
                   </thead>
@@ -298,16 +367,24 @@ export function BillingView({
                         <td data-label="Description">
                           <details>
                             <summary>{entry.description}</summary>
-                            Type: {entry.type}
-                            <br />
-                            Status: {entry.status}
-                            <br />
-                            Reference: {entry.reference}
-                            <br />
-                            {entry.description}
-                            <br />
-                            Entry: {entry.id}
+                            <div className="billing-record-details">
+                              <span>{entry.description}</span>
+                              <code>Reference: {entry.reference}</code>
+                              <code>Entry: {entry.id}</code>
+                              <div className="button-row">
+                                <CopyReference value={entry.reference} label="Copy reference" />
+                                <CopyReference value={entry.id} label="Copy entry ID" />
+                              </div>
+                            </div>
                           </details>
+                        </td>
+                        <td data-label="Type">
+                          <StatusBadge tone={entry.type === 'DEBIT' ? 'danger' : 'info'}>
+                            {entry.type}
+                          </StatusBadge>
+                        </td>
+                        <td data-label="Status">
+                          <StatusBadge tone="success">{entry.status}</StatusBadge>
                         </td>
                         <td data-label="Amount">{formatUgx(entry.amountMinor)}</td>
                       </tr>
