@@ -194,8 +194,8 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
       .post('/payments/mtn/callback')
       .type('json')
       .send({ status: 'SUCCESSFUL' });
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('missing_reference');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('callback_authentication_unavailable');
   });
 
   it('returns unknown transaction for unknown reference', async () => {
@@ -203,7 +203,7 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
       .post('/payments/mtn/callback')
       .type('json')
       .send({ externalId: 'unknown-ext', status: 'SUCCESSFUL', amount: '10000', currency: 'UGX' });
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('unknown_transaction');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('callback_authentication_unavailable');
   });
 });

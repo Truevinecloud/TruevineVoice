@@ -23,7 +23,8 @@ type BillingAdminClient = Pick<
    | 'billingProfile'
    | 'walletEntry'
    | 'campaignDispatchReservation'
-  | 'topUpRequest'
+    | 'topUpRequest'
+    | 'paymentIntent'
   | 'securityAuditEvent'
   | 'identityAuditEvent'
   | '$transaction'
@@ -393,6 +394,7 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
       select: {
         id: true,
         organizationId: true,
+        idempotencyKey: true,
         amountMinor: true,
         currency: true,
         createdById: true,
@@ -401,15 +403,87 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
       },
     });
 
-    return requests.map((request) => ({
-      id: request.id,
-      organizationId: request.organizationId,
-      organizationName: request.organization.name,
-      organizationSlug: request.organization.slug,
-      amountMinor: request.amountMinor,
-      currency: request.currency,
-      createdById: request.createdById,
-      createdAt: request.createdAt,
+    const intents = await this.prisma.paymentIntent.findMany({
+      where: {
+        organizationId: {
+          in: [...new Set(requests.map((request) => request.organizationId))],
+        },
+        idempotencyKey: {
+          in: requests.map((request) => request.idempotencyKey),
+        },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        idempotencyKey: true,
+        status: true,
+        provider: true,
+        environment: true,
+        providerReference: true,
+      },
+    });
+    const intentByKey = new Map(
+      intents.map((intent) => [
+        `${intent.organizationId}:${intent.idempotencyKey}`,
+        intent,
+      ]),
+    );
+
+    return requests.map((request) => {
+      const intent = intentByKey.get(`${request.organizationId}:${request.idempotencyKey}`);
+      return {
+        id: request.id,
+        organizationId: request.organizationId,
+        organizationName: request.organization.name,
+        organizationSlug: request.organization.slug,
+        amountMinor: request.amountMinor,
+        currency: request.currency,
+        createdById: request.createdById,
+        createdAt: request.createdAt,
+        paymentIntentId: intent?.id,
+        paymentStatus: intent?.status,
+        provider: intent?.provider,
+        environment: intent?.environment,
+        providerReference: intent?.providerReference,
+      };
+    });
+  }
+
+  async paymentReconciliation() {
+    const rows = await this.prisma.paymentIntent.findMany({
+      where: {
+        status: {
+          in: ['INITIATED', 'VERIFYING', 'RECONCILIATION_REQUIRED'],
+        },
+      },
+      orderBy: { updatedAt: 'asc' },
+      take: 200,
+      select: {
+        id: true,
+        organizationId: true,
+        idempotencyKey: true,
+        amountMinor: true,
+        currency: true,
+        status: true,
+        provider: true,
+        environment: true,
+        providerReference: true,
+        updatedAt: true,
+        organization: { select: { name: true, slug: true } },
+      },
+    });
+    return rows.map((row) => ({
+      paymentIntentId: row.id,
+      organizationId: row.organizationId,
+      organizationName: row.organization.name,
+      organizationSlug: row.organization.slug,
+      amountMinor: row.amountMinor,
+      currency: row.currency,
+      status: row.status,
+      provider: row.provider,
+      environment: row.environment,
+      providerReference: row.providerReference,
+      updatedAt: row.updatedAt,
     }));
   }
 

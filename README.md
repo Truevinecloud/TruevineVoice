@@ -122,10 +122,13 @@ test-only Platform Owner bootstrap claim, and never rotates existing credentials
 Multi-tenant automated customer engagement SaaS. The first channel is **outbound
 Voice in Uganda**.
 
-> **Status: engineering foundation with organization RBAC and campaign records.**
-> This branch adds the RBAC-007 Operations Admin console and campaign emergency
-> stop. RBAC-004/005 remain in separate draft development work, and production
-> payment collection, wallet settlement, voice dispatch, SMS, and customer
+> **Status: engineering foundation with organization RBAC, campaign records and
+> guarded payment lifecycle code.** This branch adds the RBAC-007 Operations
+> Admin console and campaign emergency stop. MTN sandbox lifecycle verification,
+> durable payment attempts/events, exactly-once PostgreSQL settlement and
+> reconciliation views are implemented for disposable testing. Production
+> payment collection remains fail-closed pending the verified MTN production
+> contract and separate owner authorization. Voice dispatch, SMS and customer
 > notifications are not implemented. See
 > [Deliberately deferred](#deliberately-deferred).
 
@@ -213,8 +216,12 @@ BILLING memberships. API routes are organization-scoped and recheck permissions,
 terms and CSRF. Amounts are UGX integer strings; balance is derived from an
 append-only PostgreSQL ledger. A billing role grants no campaign/contact access.
 
-**Payment collection is not integrated.** Requests remain pending and never
-credit a wallet. Invoices and usage charging are not implemented. See
+Customer MTN collection is shown only when the API reports a ready production
+configuration; the current adapter deliberately reports production unavailable,
+so production requests remain blocked. Disposable sandbox tests can exercise
+request initiation, provider-status verification, replay-safe settlement and
+bounded reconciliation. Pending requests never credit a wallet. Invoices and
+usage charging are not implemented. See
 [ADR 0012](./docs/adr/0012-customer-billing-ledger.md). The additive RBAC-004 migration
 is unapproved and must not be applied to production with this change.
 
@@ -235,11 +242,12 @@ Credentials are encrypted with AES-256-GCM using
 `PAYMENT_CREDENTIAL_ENCRYPTION_KEY`; the API returns field presence and
 timestamps only, never a value. Saving never activates an environment, activation
 is a separate confirmed action, and at most one environment per provider can be
-active. No MTN or Airtel client is linked in this build, so **Test connection is
-disabled with an explanation** rather than reporting a simulated success, and no
-payment, callback, wallet credit or reconciliation path is implemented. The
-additive migration is not in the reviewed-migrations manifest and blocks
-deployment until reviewed. See [ADR 0024](./docs/adr/0024-payment-provider-credential-configuration.md).
+active. MTN sandbox transport is available for disposable tests; production
+transport and public callback authentication remain disabled until the
+owner-supplied contract is verified. Airtel remains deferred. The additive
+migration is not approved for production deployment. See
+[BILL-003 payment integration notes](./docs/bill-003-payment-integration.md)
+and [ADR 0024](./docs/adr/0024-payment-provider-credential-configuration.md).
 
 ## W2-02 Increment 1 Contacts UI
 

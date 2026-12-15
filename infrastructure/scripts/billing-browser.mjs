@@ -40,6 +40,10 @@ const payment = {
   amountMinor: '5000',
   status: 'PENDING',
   createdById: 'user',
+  paymentIntentId: 'mtn-intent',
+  provider: 'MTN_MOMO',
+  environment: 'SANDBOX',
+  providerReference: 'mtn-reference',
 };
 const action = 'platform.billing.wallet_adjusted';
 const org = {
@@ -75,6 +79,7 @@ const tariffOrganization = {
   topUpRequests: [],
 };
 const writes = [];
+const mtnWrites = [];
 const api = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname
@@ -91,7 +96,21 @@ const api = createServer(async (req, res) => {
   if (req.method !== 'GET') {
     let text = '';
     for await (const chunk of req) text += chunk;
-    writes.push({ route: `${req.method} ${url.pathname}`, body: JSON.parse(text) });
+    const body = JSON.parse(text);
+    if (path === '/payments/mtn/top-up') {
+      mtnWrites.push({ route: `${req.method} ${url.pathname}`, body });
+      return json({
+        intentId: 'mtn-intent',
+        organizationId: id,
+        amountMinor: body.amountMinor,
+        currency: 'UGX',
+        status: 'PENDING',
+        referenceId: 'mtn-reference',
+        provider: 'MTN_MOMO',
+        environment: 'SANDBOX',
+      });
+    }
+    writes.push({ route: `${req.method} ${url.pathname}`, body });
     if (path === '/wallet/adjustments' && writes.length === 1) {
       res.statusCode = 503;
       return json({ error: { code: 'unavailable', message: 'Fixture unavailable' } });
@@ -106,7 +125,12 @@ const api = createServer(async (req, res) => {
       termsAccepted: true,
       memberships: [membership],
     },
-    '/billing': { profile, topUps: [payment], collectionAvailable: false },
+    '/billing': {
+      profile,
+      topUps: [payment],
+      collectionAvailable: true,
+      collectionMessage: null,
+    },
     '/overview': {
       organizations: { total: 1 },
       topUpRequests: {
@@ -122,7 +146,25 @@ const api = createServer(async (req, res) => {
     '/tariffs': tariffRows,
     '': tariffOrganization,
     '/payments': { payments: [payment], nextCursor: null },
-    '/reconciliation': { alerts: [], notAvailable: ['settlement'] },
+    '/reconciliation': {
+      alerts: [],
+      paymentAlerts: [
+        {
+          paymentIntentId: 'mtn-intent',
+          organizationId: id,
+          organizationName: membership.organizationName,
+          organizationSlug: membership.organizationSlug,
+          amountMinor: '5000',
+          currency: 'UGX',
+          status: 'RECONCILIATION_REQUIRED',
+          provider: 'MTN_MOMO',
+          environment: 'SANDBOX',
+          providerReference: 'mtn-reference',
+          updatedAt: createdAt,
+        },
+      ],
+      notAvailable: ['provider_settlement_source'],
+    },
     '/audit': {
       events: [
         {
@@ -140,6 +182,7 @@ const api = createServer(async (req, res) => {
       nextCursor: null,
     },
   };
+  if (path === '/payments/intents/mtn-intent') return json({ intentId: 'mtn-intent', status: 'SUCCEEDED' });
   if (!fixtures[path]) res.statusCode = 404;
   json(fixtures[path] ?? {});
 });
@@ -241,13 +284,24 @@ try {
           if (name === 'Audit')
             await page.locator('tbody summary').getByText(text, { exact: true }).waitFor();
           else await page.getByText(text, { exact: true }).first().waitFor();
+          if (name === 'Reconciliation') {
+            await page.getByText('Payment intents requiring review', { exact: true }).waitFor();
+            await page.getByText('Acacia Cooperative', { exact: true }).waitFor();
+          }
+          if (name === 'Payments') {
+            await page.locator('td[data-label="Provider"]').filter({ hasText: 'MTN_MOMO · SANDBOX' }).waitFor();
+            await page.getByText('mtn-reference', { exact: true }).waitFor();
+          }
           assert.equal(await section(name).getAttribute('aria-current'), 'page');
           await capture(width, name);
           if (width >= 1280 && name !== 'Reconciliation')
             for (const height of await page
               .locator('tbody tr')
               .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))
-              assert.ok(height >= 48 && height <= 64, `${name} row ${height}`);
+              assert.ok(
+                height >= 48 && height <= (name === 'Payments' ? 88 : 64),
+                `${name} row ${height}`,
+              );
           if (name === 'Wallets') {
             await button('Adjust wallet').click();
             await page.getByRole('radio', { name: /Debit/ }).check();
@@ -351,7 +405,8 @@ try {
       await button('Save billing details').click();
       await page.getByText('Billing details saved.').waitFor();
       await button('Request top-up').click();
-      await page.getByLabel('Amount (UGX)').fill('5000');
+      const topUpDialog = page.getByRole('dialog');
+      await topUpDialog.getByLabel('Amount (UGX)').fill('5000');
       await button('Review request').click();
       await button('Confirm request').click();
       await page.getByText(/Request pending\. No payment/).waitFor();
@@ -361,6 +416,26 @@ try {
         [`PATCH /organizations/${id}/billing`, `POST /organizations/${id}/wallet/top-ups`],
       );
       assert.equal(writes[1].body.amountMinor, '5000');
+      const mtnAmount = page.locator('#mtn-top-up-amount');
+      const mtnPhone = page.locator('#mtn-top-up-phone');
+      await mtnAmount.fill('0');
+      assert.equal(await mtnAmount.evaluate((input) => input.validity.valid), false);
+      await mtnAmount.fill('5000');
+      await mtnPhone.fill('123');
+      assert.equal(await mtnPhone.evaluate((input) => input.validity.valid), false);
+      await mtnPhone.fill('+256700000000');
+      await button('Pay with MTN Mobile Money').click();
+      await page.getByText(/Payment intent mtn-intent is PENDING\./).waitFor();
+      await capture(390, 'mtn-pending');
+      await button('Refresh payment status').click();
+      await page.getByText(/Payment intent mtn-intent is SUCCEEDED\./).waitFor();
+      await capture(390, 'mtn-success');
+      assert.equal(mtnWrites.length, 1);
+      assert.equal(mtnWrites[0].route, `POST /organizations/${id}/payments/mtn/top-up`);
+      assert.equal(mtnWrites[0].body.amountMinor, '5000');
+      assert.equal(mtnWrites[0].body.currency, 'UGX');
+      assert.match(mtnWrites[0].body.idempotencyKey, /^[0-9a-f-]{36}$/);
+      assert.equal(mtnWrites[0].body.phoneNumber, '+256700000000');
     }
     writes.length = 0;
     await page.close();

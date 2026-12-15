@@ -42,7 +42,8 @@ class FakePaymentIntentStore {
     return { ...created };
   }
   async findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
-    return this.intents[idempotencyKey] ?? null;
+    const intent = this.intents[idempotencyKey] as Record<string, unknown> | undefined;
+    return intent?.organizationId === organizationId ? { ...intent } : null;
   }
   async findByIdempotencyKeyGlobal(idempotencyKey: string) {
     return this.intents[idempotencyKey] ?? null;
@@ -146,7 +147,7 @@ describe('MTN MoMo full payment lifecycle', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
     callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-    active: false,
+     active: true,
   };
   }
 
@@ -194,7 +195,7 @@ describe('MTN MoMo full payment lifecycle', () => {
     expect(initiateResult.intent.status).toBe('INITIATED');
     expect(initiateResult.intent.amountMinor).toBe(10000n);
     expect(initiateResult.intent.currency).toBe('UGX');
-    expect(initiateResult.intent.providerReference).toBe('mtxn-1');
+    expect(initiateResult.intent.providerReference).toBe(initiateResult.referenceId);
 
     // Step 3: Mock MTN accepts Request to Pay (already done in step 1)
     // Step 4: Callback is received

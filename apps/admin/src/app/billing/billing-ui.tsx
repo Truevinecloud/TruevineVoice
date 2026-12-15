@@ -100,6 +100,10 @@ export type PaymentRow = {
   createdById: string;
   createdAt: string;
   status: string;
+  paymentIntentId?: string | null;
+  provider?: string | null;
+  environment?: string | null;
+  providerReference?: string | null;
 };
 
 export type ReconciliationAlert = {
@@ -119,6 +123,19 @@ export type WalletEntryRow = {
 };
 export type ReconciliationView = {
   alerts: ReconciliationAlert[];
+  paymentAlerts?: Array<{
+    paymentIntentId: string;
+    organizationId: string;
+    organizationName: string;
+    organizationSlug: string;
+    amountMinor: string;
+    currency: string;
+    status: string;
+    provider: string | null;
+    environment: string | null;
+    providerReference: string | null;
+    updatedAt: string;
+  }>;
   unmatchedTransactions: unknown[];
   notAvailable: string[];
 };
@@ -337,6 +354,7 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
             <th>Organization</th>
             <th>Amount</th>
             <th>Status</th>
+            <th>Provider</th>
             <th>Created</th>
           </tr>
         </thead>
@@ -361,6 +379,17 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
               <td data-label="Status">
                 <Status value={payment.status} />
               </td>
+              <td data-label="Provider">
+                {payment.provider
+                  ? `${payment.provider} · ${payment.environment ?? 'unknown'}`
+                  : 'Not initiated'}
+                {payment.providerReference && (
+                  <>
+                    <br />
+                    <code>{payment.providerReference}</code>
+                  </>
+                )}
+              </td>
               <td data-label="Created">{date(payment.createdAt)}</td>
             </tr>
           ))}
@@ -371,6 +400,7 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
 }
 
 export function ReconciliationPanel({ reconciliation }: { reconciliation: ReconciliationView }) {
+  const paymentAlerts = reconciliation.paymentAlerts ?? [];
   return (
     <div className="card">
       <div className="section-heading">
@@ -405,8 +435,49 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
           </table>
         </div>
       )}
+      <div className="section-heading mt-6">
+        <h2>Payment intents requiring review</h2>
+        <span>{paymentAlerts.length} shown</span>
+      </div>
+      {paymentAlerts.length === 0 ? (
+        <p className="footnote">No payment intents require reconciliation.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="billing-table">
+            <thead>
+              <tr>
+                <th>Organization</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Environment</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {paymentAlerts.map((payment) => (
+                <tr key={payment.paymentIntentId}>
+                  <td data-label="Organization">
+                    <Details label={payment.organizationName}>
+                      {payment.organizationName} · {payment.organizationSlug}
+                      <br />
+                      Intent: {payment.paymentIntentId}
+                    </Details>
+                  </td>
+                  <td data-label="Amount">{money(payment.amountMinor, payment.currency)}</td>
+                  <td data-label="Status"><Status value={payment.status} /></td>
+                  <td data-label="Environment">
+                    {payment.provider ?? 'unknown'} · {payment.environment ?? 'unknown'}
+                  </td>
+                  <td data-label="Updated">{date(payment.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <p className="footnote">
-        Checks all organizations for negative ledger balances. Provider settlement is unavailable.
+        Checks all organizations for negative ledger balances and unresolved provider payment
+        intents. Provider settlement-source matching remains unavailable.
       </p>
     </div>
   );

@@ -5,7 +5,7 @@ import { formatUgx } from '../../../lib/billing';
 import { messageFor, request } from '../../../lib/api';
 import type { BillingProfile } from '../../../lib/billing';
 import { submitTopUpRequest } from '../../../lib/top-up-request';
-import { submitMtnTopUp } from '../../../lib/mtn-top-up';
+import { fetchMtnTopUpStatus, submitMtnTopUp } from '../../../lib/mtn-top-up';
 
 type Workflow = { organizationId: string; onClose: () => void; onSaved: (notice: string) => void };
 
@@ -168,6 +168,7 @@ export function BillingProfileForm({
 
 export function MtnTopUpForm({ organizationId }: { readonly organizationId: string }) {
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState('');
   const [result, setResult] = useState<{
     readonly intentId: string;
@@ -200,6 +201,20 @@ export function MtnTopUpForm({ organizationId }: { readonly organizationId: stri
       setMessage(messageFor(error));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function refreshStatus(): Promise<void> {
+    if (!result || refreshing) return;
+    setRefreshing(true);
+    setMessage('');
+    try {
+      const status = await fetchMtnTopUpStatus(organizationId, result.intentId);
+      setResult((current) => (current ? { ...current, status: status.status } : current));
+    } catch (error) {
+      setMessage(messageFor(error));
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -256,6 +271,9 @@ export function MtnTopUpForm({ organizationId }: { readonly organizationId: stri
             Complete the MTN Mobile Money prompt on your phone. Wallet credit happens only after
             independent provider confirmation.
           </p>
+          <button type="button" className="button-secondary button-small" onClick={() => void refreshStatus()}>
+            {refreshing ? 'Checking status…' : 'Refresh payment status'}
+          </button>
         </div>
       )}
     </form>

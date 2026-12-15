@@ -1,42 +1,68 @@
-import { Body, Controller, HttpCode, HttpStatus, Inject, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  HttpStatus,
+  Inject,
+  Optional,
+  Post,
+  Put,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { MtnCallbackProcessor } from './mtn-callback-processor.js';
-import type { PaymentIntentStore } from './payment-intents.store.js';
-import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
+import {
+  DisabledMtnCallbackAuthenticator,
+  MTN_CALLBACK_AUTHENTICATOR,
+  type MtnCallbackAuthenticator,
+} from './mtn-callback-auth.js';
 
 /**
- * MTN MoMo payment callback endpoint.
+ * MTN callback ingress.
  *
- * MTN calls this URL after a payment transaction completes.
- * The callback is verified against the MTN API before any wallet credit.
- * Never credits a wallet solely because an incoming callback reports SUCCESSFUL.
+ * The callback body is only a verification prompt. Before the processor can
+ * look up an intent or contact MTN, this route requires an authenticator
+ * supplied by the verified provider deployment contract. The default is
+ * disabled because this repository does not have that contract yet.
  */
 @Controller('payments/mtn')
 export class MtnCallbackController {
+  private readonly authenticator: MtnCallbackAuthenticator;
+
   constructor(
-    @Inject(PAYMENT_INTENT_STORE) private readonly paymentIntents: PaymentIntentStore,
     @Inject(MtnCallbackProcessor) private readonly processor: MtnCallbackProcessor,
-  ) {}
+    @Optional()
+    @Inject(MTN_CALLBACK_AUTHENTICATOR)
+    authenticator?: MtnCallbackAuthenticator,
+  ) {
+    this.authenticator = authenticator ?? new DisabledMtnCallbackAuthenticator();
+  }
 
   @Post('callback')
+  @Put('callback')
   @HttpCode(HttpStatus.OK)
-  async handleCallback(@Body() body: unknown) {
+  async handleCallback(
+    @Body() body: unknown,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-      return { status: 'invalid_payload' };
+      throw new UnauthorizedException({
+        error: { code: 'callback_untrusted', message: 'Callback authentication failed.' },
+      });
     }
-    const payload = body as Record<string, unknown>;
-    const externalId = typeof payload['externalId'] === 'string' ? payload['externalId'] : null;
-    if (!externalId) {
-      return { status: 'missing_reference' };
+    const organizationId = await this.authenticator.authenticate(headers, body);
+    if (!organizationId) {
+      throw new UnauthorizedException({
+        error: {
+          code: 'callback_authentication_unavailable',
+          message: 'MTN callback authentication is not configured.',
+        },
+      });
     }
 
-    // Look up the intent by idempotency key (we sent this as externalId to MTN).
-    // Resolves organization context for tenant isolation.
-    const intent = await this.paymentIntents.findByIdempotencyKeyGlobal(externalId);
-    if (!intent) {
-      return { status: 'unknown_transaction', referenceId: externalId };
-    }
-
-    const result = await this.processor.processCallback(intent.organizationId, body);
-    return { status: result.status, referenceId: result.referenceId, intentId: result.intentId };
+    return this.processor.processCallback(
+      organizationId,
+      body,
+    );
   }
 }

@@ -56,6 +56,20 @@ describe('MtnMomoClient', () => {
     await expect(client.getAccessToken(CREDENTIALS)).rejects.toThrow(/token request failed/);
   });
 
+  it('fails closed for the unverified production transport without making a request', async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const client = new MtnMomoClient();
+
+    await expect(client.getAccessToken(CREDENTIALS, 'PRODUCTION')).rejects.toThrow(
+      /production transport is not available/,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(client.testConnection(CREDENTIALS, 'PRODUCTION')).resolves.toMatchObject({
+      success: false,
+    });
+  });
+
   it('submits Request to Pay and returns reference ID', async () => {
     const response = new Response(null, { status: 202 });
     const fetch = vi.fn(() => Promise.resolve(response));

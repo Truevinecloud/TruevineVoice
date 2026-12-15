@@ -202,7 +202,7 @@ describe('billing-only customer screen', () => {
     expect(markup).not.toContain('No transactions yet');
     expect(markup).not.toContain('UGX 0');
   });
-  it('does not offer collection through an unsupported proxy even with provider readiness', () => {
+  it('shows collection only when the API explicitly reports provider readiness', () => {
     const unavailable = renderToStaticMarkup(
       <BillingView
         organizationId="a"
@@ -241,8 +241,7 @@ describe('billing-only customer screen', () => {
         transactions={data.transactions}
       />,
     );
-    expect(available).not.toContain('Pay with MTN Mobile Money');
-    expect(available).toContain('collection is unavailable in this portal');
+    expect(available).toContain('Pay with MTN Mobile Money');
     expect(available).toContain('Request top-up');
   });
 });

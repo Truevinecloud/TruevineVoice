@@ -113,7 +113,7 @@ describe('MtnReconciliationWorker', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+       active: true,
     };
 
     const intentId = randomUUID();
@@ -156,7 +156,7 @@ describe('MtnReconciliationWorker', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+       active: true,
     };
 
     const intentId = randomUUID();
