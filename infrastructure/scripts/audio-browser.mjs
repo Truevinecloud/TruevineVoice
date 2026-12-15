@@ -7,7 +7,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
-const { expect } = await import('playwright/test');
 const portal = 'http://127.0.0.1:3000';
 const audioPath = '/organizations/audio-demo/audio-assets';
 const contentPath = `${audioPath}/sample/content`;
@@ -239,7 +238,8 @@ try {
     });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
     await recent.getByTestId('audio-duration').waitFor();
-    await expect(recent.getByTestId('audio-duration')).toHaveText('0:00 / 0:09');
+    const durationText = await recent.getByTestId('audio-duration').textContent();
+    assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
