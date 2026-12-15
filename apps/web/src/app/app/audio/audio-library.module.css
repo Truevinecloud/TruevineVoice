@@ -299,6 +299,21 @@
   cursor: pointer;
 }
 
+@media (max-width: 380px) {
+  .transport {
+    gap: 0.35rem;
+  }
+  .transport button {
+    padding-inline: 0.35rem;
+  }
+  .play {
+    min-width: 40px;
+  }
+  .timeline {
+    gap: 0.35rem;
+  }
+}
+
 .native summary {
   display: list-item;
   align-content: center;
