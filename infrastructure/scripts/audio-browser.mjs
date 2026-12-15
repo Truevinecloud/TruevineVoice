@@ -265,7 +265,11 @@ try {
       );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
       if (width >= 375) {
-        const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
+        const playButton = recent.getByRole('button', { name: `Play ${longName}` });
+        // The heading is server-rendered; wait for the hydrated player control
+        // before measuring it after a responsive reload.
+        await playButton.waitFor();
+        const bounds = await playButton.boundingBox();
         assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
       }
       process.stdout.write(`Layout verified at ${width}px\n`);
