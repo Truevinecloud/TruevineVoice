@@ -16,6 +16,7 @@ import {
   WalletAdjustmentConfirmation,
   WalletEntriesTable,
   actions,
+  money,
   type BillingOperator,
   type OrganizationBilling,
   type AuditEventRow,

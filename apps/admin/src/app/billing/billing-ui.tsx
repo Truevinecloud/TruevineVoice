@@ -16,7 +16,7 @@ export const actions = {
   'platform.billing.audit_viewed': 'Audit viewed',
 };
 
-function money(amount: string, currency: string) {
+export function money(amount: string, currency: string) {
   return /^-?\d+$/.test(amount)
     ? `${currency} ${BigInt(amount).toLocaleString('en-UG')}`
     : `${currency} unavailable`;
@@ -344,7 +344,7 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
           {payments.map((payment) => (
             <tr key={payment.id}>
               <td data-label="Organization">
-                <Details label={entry.description}>
+                <Details label={payment.organizationName}>
                   {payment.organizationName} · {payment.organizationSlug}
                   <br />
                   Request: {payment.id}
@@ -433,7 +433,7 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
               <td data-label="When">{date(entry.createdAt)}</td>
               <td data-label="Amount">{money(entry.amountMinor, entry.currency)}</td>
               <td data-label="Description">
-                <Details label="View details">
+                <Details label={entry.description}>
                   {entry.description}
                   <br />
                   Reference: {entry.reference}
