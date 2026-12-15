@@ -242,6 +242,17 @@ try {
       permissions: ['microphone'],
     });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
+    process.stdout.write(
+      `Initial audio DOM: ${JSON.stringify(
+        await page.evaluate(() => ({
+          bodyText: globalThis.document.body.innerText,
+          listItems: [...globalThis.document.querySelectorAll('li')].map((item) => ({
+            text: item.innerText,
+            timeline: [...item.querySelectorAll('span')].map((span) => span.innerText),
+          })),
+        })),
+      )}\n`,
+    );
     await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
