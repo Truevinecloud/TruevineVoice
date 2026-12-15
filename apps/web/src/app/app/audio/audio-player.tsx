@@ -81,7 +81,7 @@ export function SavedAudioPlayer({
               setPosition(media.current.currentTime);
             }}
           />
-          <span>
+          <span data-testid="audio-duration" style={{ minWidth: '7ch', whiteSpace: 'nowrap' }}>
             {formatDuration(position * 1000)} /{' '}
             {total === null ? '—' : formatDuration(total * 1000)}
           </span>
