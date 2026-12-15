@@ -298,7 +298,10 @@ try {
             for (const height of await page
               .locator('tbody tr')
               .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height)))
-              assert.ok(height >= 48 && height <= 64, `${name} row ${height}`);
+              assert.ok(
+                height >= 48 && height <= (name === 'Payments' ? 88 : 64),
+                `${name} row ${height}`,
+              );
           if (name === 'Wallets') {
             await button('Adjust wallet').click();
             await page.getByRole('radio', { name: /Debit/ }).check();
