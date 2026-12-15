@@ -142,7 +142,25 @@ const api = createServer(async (req, res) => {
     '/tariffs': tariffRows,
     '': tariffOrganization,
     '/payments': { payments: [payment], nextCursor: null },
-    '/reconciliation': { alerts: [], notAvailable: ['settlement'] },
+    '/reconciliation': {
+      alerts: [],
+      paymentAlerts: [
+        {
+          paymentIntentId: 'mtn-intent',
+          organizationId: id,
+          organizationName: membership.organizationName,
+          organizationSlug: membership.organizationSlug,
+          amountMinor: '5000',
+          currency: 'UGX',
+          status: 'RECONCILIATION_REQUIRED',
+          provider: 'MTN_MOMO',
+          environment: 'SANDBOX',
+          providerReference: 'mtn-reference',
+          updatedAt: createdAt,
+        },
+      ],
+      notAvailable: ['provider_settlement_source'],
+    },
     '/audit': {
       events: [
         {
@@ -262,6 +280,10 @@ try {
           if (name === 'Audit')
             await page.locator('tbody summary').getByText(text, { exact: true }).waitFor();
           else await page.getByText(text, { exact: true }).first().waitFor();
+          if (name === 'Reconciliation') {
+            await page.getByText('Payment intents requiring review', { exact: true }).waitFor();
+            await page.getByText('Acacia Cooperative', { exact: true }).waitFor();
+          }
           assert.equal(await section(name).getAttribute('aria-current'), 'page');
           await capture(width, name);
           if (width >= 1280 && name !== 'Reconciliation')
