@@ -89,6 +89,14 @@ const api = createServer((request, response) => {
       memberships,
     });
   if (request.url === audioPath) return json(200, assets);
+  if (request.url === `${audioPath}/quota`)
+    return json(200, {
+      currentTotalBytes: assets.reduce((total, asset) => total + Number(asset.byteSize), 0),
+      currentFileCount: assets.length,
+      maxTotalBytes: 50 * 1024 * 1024,
+      maxSingleFileBytes: 10 * 1024 * 1024,
+      maxFiles: 100,
+    });
   if (request.url === '/organizations/audio-demo/contact-groups')
     return json(200, [{ id: 'members', name: 'Pilot members', memberCount: 3 }]);
   if (request.url === campaignPath && request.method === 'GET') return json(200, campaigns);
