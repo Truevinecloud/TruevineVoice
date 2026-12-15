@@ -55,7 +55,6 @@ wav.writeUInt32LE(wav.length - 44, 40);
 
 let mediaRequests = 0;
 let uploadRequests = 0;
-const requestLog = [];
 const campaigns = [];
 const campaignPath = '/organizations/audio-demo/campaigns';
 const memberships = [
@@ -74,10 +73,7 @@ const memberships = [
   },
 ];
 const api = createServer((request, response) => {
-  const requestEntry = { method: request.method, url: request.url, status: null };
-  requestLog.push(requestEntry);
   const json = (status, value) => {
-    requestEntry.status = status;
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
   };
@@ -93,6 +89,14 @@ const api = createServer((request, response) => {
       memberships,
     });
   if (request.url === audioPath) return json(200, assets);
+  if (request.url === `${audioPath}/quota`)
+    return json(200, {
+      currentTotalBytes: assets.reduce((total, asset) => total + Number(asset.byteSize), 0),
+      currentFileCount: assets.length,
+      maxTotalBytes: 50 * 1024 * 1024,
+      maxSingleFileBytes: 10 * 1024 * 1024,
+      maxFiles: 100,
+    });
   if (request.url === '/organizations/audio-demo/contact-groups')
     return json(200, [{ id: 'members', name: 'Pilot members', memberCount: 3 }]);
   if (request.url === campaignPath && request.method === 'GET') return json(200, campaigns);
@@ -142,7 +146,6 @@ const api = createServer((request, response) => {
       'content-length': body.length,
     };
     if (match) headers['content-range'] = `bytes ${start}-${end}/${wav.length}`;
-    requestEntry.status = match ? 206 : 200;
     response.writeHead(match ? 206 : 200, headers);
     response.end(body);
     return;
@@ -247,18 +250,6 @@ try {
       permissions: ['microphone'],
     });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
-    const initialDom = await page.evaluate(() => ({
-      bodyText: globalThis.document.body.innerText,
-      listItems: [...globalThis.document.querySelectorAll('li')].map((item) => ({
-        text: item.innerText,
-        timeline: [...item.querySelectorAll('span')].map((span) => span.innerText),
-      })),
-    }));
-    process.stdout.write(
-      `Initial audio DOM: ${JSON.stringify(
-        { ...initialDom, apiRequests: requestLog },
-      )}\n`,
-    );
     await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
