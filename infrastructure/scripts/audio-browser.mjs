@@ -55,6 +55,7 @@ wav.writeUInt32LE(wav.length - 44, 40);
 
 let mediaRequests = 0;
 let uploadRequests = 0;
+const requestLog = [];
 const campaigns = [];
 const campaignPath = '/organizations/audio-demo/campaigns';
 const memberships = [
@@ -73,6 +74,7 @@ const memberships = [
   },
 ];
 const api = createServer((request, response) => {
+  requestLog.push(`${request.method} ${request.url}`);
   const json = (status, value) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
@@ -246,6 +248,7 @@ try {
       `Initial audio DOM: ${JSON.stringify(
         await page.evaluate(() => ({
           bodyText: globalThis.document.body.innerText,
+          apiRequests: requestLog,
           listItems: [...globalThis.document.querySelectorAll('li')].map((item) => ({
             text: item.innerText,
             timeline: [...item.querySelectorAll('span')].map((span) => span.innerText),
