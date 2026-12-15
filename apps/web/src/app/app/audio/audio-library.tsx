@@ -319,9 +319,11 @@ function ActionsMenu({
 export function AudioLibrary({
   organizationId,
   canCreate,
+  canDelete,
 }: {
   organizationId: string;
   canCreate: boolean;
+  canDelete: boolean;
 }): React.JSX.Element {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -1242,7 +1244,7 @@ export function AudioLibrary({
               ) : (
                 <ul className={styles.assets}>
                   {visibleAssets.map((asset) => (
-                    <li className={styles.asset} key={asset.id}>
+                    <li className={styles.asset} key={asset.id} role="listitem">
                       <div className={styles.assetDetails}>
                         <strong title={asset.name}>{displayName(asset.name)}</strong>
                         <div className={styles.metadata}>
@@ -1277,28 +1279,30 @@ export function AudioLibrary({
                           name={displayName(asset.name)}
                           durationMs={asset.durationMs}
                         />
-                        {canCreate && (
-                          <ActionsMenu
-                            label={`Actions for ${displayName(asset.name)}`}
-                            items={[
-                              {
-                                key: 'details',
-                                label: 'View details',
-                                onSelect: () => openAssetDetails(asset),
-                              },
-                              {
-                                key: 'delete',
-                                label: 'Delete',
-                                onSelect: () => openDeleteConfirm(asset),
-                                disabled: asset.campaignCount > 0,
-                                disabledReason: asset.campaignCount > 0
-                                  ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.`
-                                  : undefined,
-                                danger: true,
-                              },
-                            ]}
-                          />
-                        )}
+                        <ActionsMenu
+                          label={`Actions for ${displayName(asset.name)}`}
+                          items={[
+                            {
+                              key: 'details',
+                              label: 'View details',
+                              onSelect: () => openAssetDetails(asset),
+                            },
+                            ...(canDelete
+                              ? [
+                                  {
+                                    key: 'delete',
+                                    label: 'Delete',
+                                    onSelect: () => openDeleteConfirm(asset),
+                                    disabled: asset.campaignCount > 0,
+                                    disabledReason: asset.campaignCount > 0
+                                      ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.`
+                                      : undefined,
+                                    danger: true,
+                                  },
+                                ]
+                              : []),
+                          ]}
+                        />
                       </div>
                     </li>
                   ))}

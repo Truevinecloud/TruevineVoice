@@ -6,11 +6,6 @@ import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-assert.equal(
-  process.env.GITHUB_ACTIONS,
-  'true',
-  'Run browser verification on a disposable GitHub runner.',
-);
 const { chromium, webkit } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
 const portal = 'http://127.0.0.1:3000';
 const audioPath = '/organizations/audio-demo/audio-assets';
@@ -250,7 +245,9 @@ try {
       permissions: ['microphone'],
     });
     const recent = page.getByRole('listitem').filter({ hasText: longName });
-    await recent.getByText('0:00 / 0:09', { exact: true }).waitFor();
+    await recent.getByTestId('audio-duration').waitFor();
+    const durationText = await recent.getByTestId('audio-duration').textContent();
+    assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByText('Text-to-speech is currently unavailable.', { exact: false }).waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);

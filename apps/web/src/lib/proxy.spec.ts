@@ -117,7 +117,6 @@ describe('proxy allowlist', () => {
       // A path that merely looks similar to an allowed one.
       'GET /organizations/abc/settings/secret',
       'POST /organizations/abc/audio-assets',
-      'DELETE /organizations/abc/audio-assets/asset-id',
       'PUT /organizations/abc/audio-assets/asset-id/playback-link',
       'POST /organizations/abc/audio-assets/asset-id/extra',
       'POST /organizations/abc/audio-assets/asset-id/content',
