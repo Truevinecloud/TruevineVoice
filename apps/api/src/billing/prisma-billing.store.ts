@@ -74,16 +74,30 @@ export class PrismaBillingStore implements BillingStore {
           : undefined;
     const amountFilter =
       typeFilter === 'CREDIT'
-        ? { gt: 0n }
+        ? {
+            gt: 0n,
+          }
         : typeFilter === 'DEBIT'
-          ? { lt: 0n }
+          ? {
+              lt: 0n,
+            }
           : undefined;
+    const ordinaryTypeFilter =
+      typeFilter === 'CREDIT' || typeFilter === 'DEBIT'
+        ? {
+            NOT: [
+              { reference: { startsWith: 'billing-adjustment:' } },
+              { reference: { startsWith: 'voice-usage-reversal:' } },
+            ],
+          }
+        : {};
     const rows = await this.prisma.walletEntry.findMany({
       where: {
         organizationId,
         currency: 'UGX',
         ...(referenceFilter ? { reference: referenceFilter } : {}),
         ...(amountFilter ? { amountMinor: amountFilter } : {}),
+        ...ordinaryTypeFilter,
         ...(filters?.from || filters?.to
           ? {
               createdAt: {

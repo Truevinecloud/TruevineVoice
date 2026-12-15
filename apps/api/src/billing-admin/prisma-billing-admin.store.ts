@@ -188,9 +188,21 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
           : filters?.type === 'REFUND'
             ? { reference: { startsWith: 'voice-usage-reversal:' } }
             : filters?.type === 'CREDIT'
-              ? { amountMinor: { gt: 0n } }
+              ? {
+                  amountMinor: { gt: 0n },
+                  NOT: [
+                    { reference: { startsWith: 'billing-adjustment:' } },
+                    { reference: { startsWith: 'voice-usage-reversal:' } },
+                  ],
+                }
               : filters?.type === 'DEBIT'
-                ? { amountMinor: { lt: 0n } }
+                ? {
+                    amountMinor: { lt: 0n },
+                    NOT: [
+                      { reference: { startsWith: 'billing-adjustment:' } },
+                      { reference: { startsWith: 'voice-usage-reversal:' } },
+                    ],
+                  }
                 : {}),
         ...(filters?.from || filters?.to
           ? {
