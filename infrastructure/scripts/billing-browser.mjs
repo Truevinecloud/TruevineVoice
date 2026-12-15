@@ -29,6 +29,8 @@ const entry = {
   createdAt,
   description: 'Opening credit',
   reference: 'test-credit',
+  type: 'CREDIT',
+  status: 'COMPLETED',
 };
 const payment = {
   ...membership,
