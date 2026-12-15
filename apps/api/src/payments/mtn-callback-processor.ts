@@ -179,6 +179,13 @@ export class MtnCallbackProcessor {
       const currentStatus = intent.status;
       if (currentStatus === 'SUCCEEDED' || currentStatus === 'FAILED' || currentStatus === 'EXPIRED') {
         // Already resolved - idempotent, no duplicate credit
+        await this.recordCallbackEvent(
+          externalId,
+          intent.organizationId,
+          intent.id,
+          mtmStatus,
+          true,
+        );
         return {
           status: 'already_resolved',
           referenceId: externalId,
