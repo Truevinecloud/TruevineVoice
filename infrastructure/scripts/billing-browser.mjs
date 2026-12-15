@@ -289,7 +289,7 @@ try {
             await page.getByText('Acacia Cooperative', { exact: true }).waitFor();
           }
           if (name === 'Payments') {
-            await page.getByText('MTN_MOMO · SANDBOX', { exact: true }).waitFor();
+            await page.locator('td[data-label="Provider"]').filter({ hasText: 'MTN_MOMO · SANDBOX' }).waitFor();
             await page.getByText('mtn-reference', { exact: true }).waitFor();
           }
           assert.equal(await section(name).getAttribute('aria-current'), 'page');
