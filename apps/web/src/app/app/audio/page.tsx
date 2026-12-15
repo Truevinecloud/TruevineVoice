@@ -26,6 +26,7 @@ export default async function AudioPage({
       </div>
     );
   const canCreate = hasPermission(membership, 'audio:create');
+  const canDelete = hasPermission(membership, 'audio:delete');
   return (
     <div className={styles.page}>
       <PageHeader
@@ -33,7 +34,12 @@ export default async function AudioPage({
         eyebrow={membership.organizationName}
         description="Record, upload and preview audio for your campaigns."
       />
-      <AudioLibrary key={membership.organizationId} organizationId={membership.organizationId} canCreate={canCreate} />
+      <AudioLibrary
+        key={membership.organizationId}
+        organizationId={membership.organizationId}
+        canCreate={canCreate}
+        canDelete={canDelete}
+      />
     </div>
   );
 }

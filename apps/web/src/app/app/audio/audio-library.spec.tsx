@@ -93,7 +93,7 @@ describe('audio library UI', () => {
     document.body.append(container);
     root = createRoot(container);
     await act(async () => {
-      root.render(<AudioLibrary organizationId="tenant-a" canCreate />);
+      root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete />);
     });
   });
 
@@ -238,7 +238,7 @@ describe('audio library UI', () => {
         campaignCount: 0,
       },
     ]);
-    await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate />));
+    await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete />));
     const player = container.querySelector<HTMLAudioElement>(
       'audio[aria-label="Playback for Uploaded WAV"]',
     )!;
@@ -258,9 +258,9 @@ describe('audio library UI', () => {
     await act(async () => {
       button('Start recording').click();
     });
-    await act(async () =>
-      root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate />),
-    );
+      await act(async () =>
+        root.render(<AudioLibrary key="tenant-b" organizationId="tenant-b" canCreate canDelete />),
+      );
 
     expect(stop).toHaveBeenCalled();
     expect(api.upload).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe('audio library UI', () => {
       path.endsWith('/voices') ? { available: false, storageAvailable: true, voices: [] } : [],
     );
     await act(async () =>
-      root.render(<AudioLibrary key="empty" organizationId="tenant-a" canCreate />),
+      root.render(<AudioLibrary key="empty" organizationId="tenant-a" canCreate canDelete />),
     );
     expect(container.textContent).toContain('No audio assets yet');
     expect(container.textContent).toContain('Text-to-speech is currently unavailable');
