@@ -262,31 +262,9 @@ try {
       await page.evaluate(async () => {
         await globalThis.document.fonts.ready;
       });
-      const layout = await page.evaluate(() => {
-        const width = globalThis.innerWidth;
-        const offenders = [...globalThis.document.querySelectorAll('*')]
-          .map((element) => {
-            const rect = element.getBoundingClientRect();
-            return {
-              tag: element.tagName,
-              className: typeof element.className === 'string' ? element.className : '',
-              left: Math.round(rect.left),
-              right: Math.round(rect.right),
-              width: Math.round(rect.width),
-              text: (element.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 100),
-            };
-          })
-          .filter((element) => element.left < -1 || element.right > width + 1)
-          .sort((left, right) => right.right - left.right)
-          .slice(0, 12);
-        return {
-          overflow: globalThis.document.documentElement.scrollWidth - width,
-          offenders,
-        };
-      });
-      if (layout.overflow > 1)
-        process.stdout.write(`Audio overflow at ${width}px: ${JSON.stringify(layout)}\n`);
-      const overflow = layout.overflow;
+      const overflow = await page.evaluate(
+        () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
+      );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
       const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
       assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
