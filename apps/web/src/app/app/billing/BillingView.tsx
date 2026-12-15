@@ -16,6 +16,41 @@ function when(iso: string) {
         ' UTC';
 }
 
+function sumMinor(values: readonly string[]): string | null {
+  let total = 0n;
+  for (const value of values) {
+    if (!/^-?[0-9]+$/.test(value.trim())) return null;
+    try {
+      total += BigInt(value.trim());
+    } catch {
+      return null;
+    }
+  }
+  return total.toString();
+}
+
+function CopyReference({ value, label }: { readonly value: string; readonly label: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // Clipboard access is optional; the reference remains visible.
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="button-secondary button-small"
+      onClick={() => void copy()}
+      title={value}
+    >
+      {copied ? 'Copied' : label}
+    </button>
+  );
+}
+
 interface SectionResult<T> {
   readonly data: T | null;
   readonly error: string | null;
@@ -29,6 +64,12 @@ interface BillingViewProps {
   readonly transactions: SectionResult<Transactions>;
   /** Cursor the server-rendered page was loaded with, so a retry stays on the same page. */
   readonly transactionsCursor?: string | null;
+  readonly transactionFilters?: {
+    readonly type?: string;
+    readonly status?: string;
+    readonly from?: string;
+    readonly to?: string;
+  };
 }
 
 export function BillingView({
@@ -38,6 +79,7 @@ export function BillingView({
   billing,
   transactions,
   transactionsCursor,
+  transactionFilters,
 }: BillingViewProps) {
   const [walletState, setWalletState] = useState<SectionResult<Wallet>>({
     data: wallet.data ?? null,
@@ -82,9 +124,15 @@ export function BillingView({
   }
 
   function retryTransactions(): void {
-    const cursor = transactionsCursor ? `?cursor=${encodeURIComponent(transactionsCursor)}` : '';
+    const params = new URLSearchParams();
+    if (transactionsCursor) params.set('cursor', transactionsCursor);
+    for (const key of ['type', 'status', 'from', 'to'] as const) {
+      const value = transactionFilters?.[key];
+      if (value) params.set(key, value);
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
     void retrySection<Transactions>(
-      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${cursor}`,
+      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${suffix}`,
       setTransactionsState,
     );
   }
@@ -111,6 +159,7 @@ export function BillingView({
   const entries = Array.isArray(transactionsState.data?.entries)
     ? transactionsState.data.entries
     : null;
+  const pendingTotal = topUps === null ? null : sumMinor(topUps.map((entry) => entry.amountMinor));
 
   const billingError = (
     <>
@@ -131,7 +180,10 @@ export function BillingView({
         </p>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
-        <SectionCard title="Wallet balance" description="Calculated from confirmed ledger entries.">
+        <SectionCard
+          title="Wallet balance"
+          description="Available funds are confirmed ledger entries less active reservations."
+        >
           {walletState.error !== null && walletState.data === null ? (
             <>
               <p className="notice form-error" role="alert">
@@ -142,32 +194,60 @@ export function BillingView({
               </button>
             </>
           ) : walletState.data !== null ? (
-            <>
-              <p className="billing-balance">{formatUgx(walletState.data.amountMinor)}</p>
-            </>
+            <dl className="billing-summary" aria-label="Wallet balance summary">
+              <div className="billing-summary-card billing-summary-card--primary">
+                <dt>Available funds</dt>
+                <dd className="billing-balance">{formatUgx(walletState.data.availableMinor)}</dd>
+                <small>Spendable balance</small>
+              </div>
+              <div className="billing-summary-card">
+                <dt>Reserved funds</dt>
+                <dd>{formatUgx(walletState.data.reservedMinor)}</dd>
+                <small>Held for approved work</small>
+              </div>
+              <div className="billing-summary-card">
+                <dt>Confirmed ledger</dt>
+                <dd>{formatUgx(walletState.data.amountMinor)}</dd>
+                <small>Append-only balance</small>
+              </div>
+            </dl>
           ) : (
             <p role="status">Loading wallet balance…</p>
           )}
         </SectionCard>
         <SectionCard
-          title="Wallet funding"
-          description="Requests are pending only. They do not collect payment or credit your wallet."
+          title="Pending top-ups"
+          description="Pending requests never collect payment or increase available funds."
         >
-          {canUpdate && (
-            <button
-              className="button-primary"
-              onClick={() => {
-                notify('');
-                open('funding');
-              }}
-            >
-              Request top-up
-            </button>
+          {billingState.error !== null && billingState.data === null ? (
+            billingError
+          ) : topUps === null ? (
+            <p role="status">Loading pending top-ups…</p>
+          ) : (
+            <>
+              <div className="billing-pending-summary">
+                <strong>{pendingTotal === null ? 'UGX unavailable' : formatUgx(pendingTotal)}</strong>
+                <span>
+                  {topUps.length} pending {topUps.length === 1 ? 'request' : 'requests'} shown
+                </span>
+              </div>
+              {canUpdate && (
+                <button
+                  className="button-primary"
+                  onClick={() => {
+                    notify('');
+                    open('funding');
+                  }}
+                >
+                  Request top-up
+                </button>
+              )}
+              {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
+              <p className="field-hint" role="note">
+                {collectionMessage}
+              </p>
+            </>
           )}
-          {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
-          <p className="field-hint" role="note">
-            {collectionMessage}
-          </p>
         </SectionCard>
       </div>
       <SectionCard title="Recent payment requests">
@@ -188,10 +268,14 @@ export function BillingView({
             {topUps.map((entry) => (
               <li key={entry.id}>
                 <details>
-                  <summary>{formatUgx(entry.amountMinor)}</summary>Request: {entry.id}
+                  <summary>{formatUgx(entry.amountMinor)}</summary>
+                  <div className="billing-record-details">
+                    <StatusBadge tone="warning">Pending</StatusBadge>
+                    <span>Created {when(entry.createdAt)}</span>
+                    <code>{entry.id}</code>
+                    <CopyReference value={entry.id} label="Copy request ID" />
+                  </div>
                 </details>
-                <StatusBadge tone="warning">Pending</StatusBadge>
-                <span>{when(entry.createdAt)}</span>
               </li>
             ))}
           </ul>
@@ -201,6 +285,45 @@ export function BillingView({
         title="Transaction history"
         description="Confirmed wallet entries for this organization."
       >
+        <form className="billing-filters" method="get">
+          <input type="hidden" name="organization" value={organizationId} />
+          <label>
+            Type
+            <select name="type" defaultValue={transactionFilters?.type ?? ''}>
+              <option value="">All types</option>
+              <option value="CREDIT">Credits</option>
+              <option value="DEBIT">Debits</option>
+              <option value="REFUND">Refunds</option>
+              <option value="ADJUSTMENT">Adjustments</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select name="status" defaultValue={transactionFilters?.status ?? ''}>
+              <option value="">All statuses</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
+          </label>
+          <label>
+            From
+            <input type="date" name="from" defaultValue={transactionFilters?.from ?? ''} />
+          </label>
+          <label>
+            To
+            <input type="date" name="to" defaultValue={transactionFilters?.to ?? ''} />
+          </label>
+          <div className="billing-filter-actions">
+            <button type="submit" className="button-primary">
+              Apply filters
+            </button>
+            <a
+              className="button-secondary"
+              href={`/app/billing?organization=${encodeURIComponent(organizationId)}`}
+            >
+              Reset filters
+            </a>
+          </div>
+        </form>
         {transactionsState.error !== null && transactionsState.data === null ? (
           <>
             <p className="notice form-error" role="alert">
@@ -232,6 +355,8 @@ export function BillingView({
                     <tr>
                       <th>Date</th>
                       <th>Description</th>
+                      <th>Type</th>
+                      <th>Status</th>
                       <th>Amount</th>
                     </tr>
                   </thead>
@@ -242,10 +367,24 @@ export function BillingView({
                         <td data-label="Description">
                           <details>
                             <summary>{entry.description}</summary>
-                            {entry.description}
-                            <br />
-                            Entry: {entry.id}
+                            <div className="billing-record-details">
+                              <span>{entry.description}</span>
+                              <code>Reference: {entry.reference}</code>
+                              <code>Entry: {entry.id}</code>
+                              <div className="button-row">
+                                <CopyReference value={entry.reference} label="Copy reference" />
+                                <CopyReference value={entry.id} label="Copy entry ID" />
+                              </div>
+                            </div>
                           </details>
+                        </td>
+                        <td data-label="Type">
+                          <StatusBadge tone={entry.type === 'DEBIT' ? 'danger' : 'info'}>
+                            {entry.type}
+                          </StatusBadge>
+                        </td>
+                        <td data-label="Status">
+                          <StatusBadge tone="success">{entry.status}</StatusBadge>
                         </td>
                         <td data-label="Amount">{formatUgx(entry.amountMinor)}</td>
                       </tr>
@@ -256,7 +395,7 @@ export function BillingView({
             )}
             {transactionsState.data?.nextCursor && (
               <a
-                href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}`}
+                href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}${transactionFilters?.type ? `&type=${encodeURIComponent(transactionFilters.type)}` : ''}${transactionFilters?.status ? `&status=${encodeURIComponent(transactionFilters.status)}` : ''}${transactionFilters?.from ? `&from=${encodeURIComponent(transactionFilters.from)}` : ''}${transactionFilters?.to ? `&to=${encodeURIComponent(transactionFilters.to)}` : ''}`}
               >
                 Older transactions
               </a>

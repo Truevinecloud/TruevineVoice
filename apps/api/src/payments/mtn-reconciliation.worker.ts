@@ -187,52 +187,24 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
     const mtmStatus = mtnStatus.status as 'SUCCESSFUL' | 'FAILED' | 'PENDING';
 
     if (mtmStatus === 'SUCCESSFUL') {
-      // Credit wallet (idempotent via unique constraint on payment_intent_id)
-      const existingCredit = await this.prisma.walletEntry.findUnique({
+      // The store commits the append-only credit and SUCCEEDED state in one
+      // transaction. Replays return the existing credit without a second entry.
+      await this.paymentIntents.creditWallet(
+        intent.amountMinor,
+        intent.currency,
+        `payment-topup:${intent.id}`,
+        intent.id,
+        intent.organizationId,
+      );
+      await this.prisma.paymentProviderEvent.updateMany({
         where: {
-          organizationId_paymentIntentId: {
-            organizationId: intent.organizationId,
-            paymentIntentId: intent.id,
-          },
+          provider: MTN_PROVIDER,
+          environment: SANDBOX_ENVIRONMENT,
+          providerEventId: intent.providerReference!,
+          paymentIntentId: intent.id,
         },
+        data: { verified: true },
       });
-
-      if (!existingCredit) {
-        await this.prisma.$transaction(async (tx) => {
-          const creditCheck = await tx.walletEntry.findUnique({
-            where: {
-              organizationId_paymentIntentId: {
-                organizationId: intent.organizationId,
-                paymentIntentId: intent.id,
-              },
-            },
-          });
-          if (creditCheck) return;
-
-          await tx.walletEntry.create({
-            data: {
-              organizationId: intent.organizationId,
-              amountMinor: intent.amountMinor,
-              currency: intent.currency,
-              reference: `payment-topup:${intent.id}`,
-              description: 'MTN Mobile Money wallet top-up (reconciliation)',
-              paymentIntentId: intent.id,
-            },
-          });
-
-          await tx.paymentProviderEvent.updateMany({
-            where: {
-              provider: MTN_PROVIDER,
-              environment: SANDBOX_ENVIRONMENT,
-              providerEventId: intent.providerReference!,
-              paymentIntentId: intent.id,
-            },
-            data: { verified: true },
-          });
-        });
-      }
-
-      await this.paymentIntents.updateStatus(intent.organizationId, intent.id, 'SUCCEEDED');
       await this.recordAttempt(intent, 'SUCCEEDED');
     } else if (mtmStatus === 'FAILED') {
       await this.paymentIntents.updateStatus(intent.organizationId, intent.id, 'FAILED');

@@ -2,10 +2,17 @@
 export interface Wallet {
   readonly currency: 'UGX';
   readonly amountMinor: string;
+  readonly reservedMinor: string;
+  readonly availableMinor: string;
 }
-export interface Transaction extends Wallet {
+export interface Transaction {
   readonly id: string;
+  readonly currency: 'UGX';
+  readonly amountMinor: string;
+  readonly reference: string;
   readonly description: string;
+  readonly type: 'CREDIT' | 'DEBIT' | 'REFUND' | 'ADJUSTMENT';
+  readonly status: 'COMPLETED';
   readonly createdAt: string;
 }
 export interface Transactions {
@@ -17,8 +24,10 @@ export interface BillingProfile {
   readonly email: string;
   readonly address: string;
 }
-export interface TopUp extends Wallet {
+export interface TopUp {
   readonly id: string;
+  readonly currency: 'UGX';
+  readonly amountMinor: string;
   readonly status: 'PENDING';
   readonly createdAt: string;
 }

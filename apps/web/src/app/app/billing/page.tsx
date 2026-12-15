@@ -8,7 +8,14 @@ import { PageHeader } from '../AppUI';
 export default async function BillingPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ organization?: string | string[]; cursor?: string | string[] }>;
+    readonly searchParams: Promise<{
+      organization?: string | string[];
+      cursor?: string | string[];
+      type?: string | string[];
+      status?: string | string[];
+      from?: string | string[];
+      to?: string | string[];
+    }>;
 }) {
   const session = await currentSession();
   if (!session.ok) redirect('/sign-in');
@@ -27,9 +34,15 @@ export default async function BillingPage({
       </>
     );
   const cursor = Array.isArray(params.cursor) ? params.cursor[0] : params.cursor;
+  const filters = {
+    type: Array.isArray(params.type) ? params.type[0] : params.type,
+    status: Array.isArray(params.status) ? params.status[0] : params.status,
+    from: Array.isArray(params.from) ? params.from[0] : params.from,
+    to: Array.isArray(params.to) ? params.to[0] : params.to,
+  };
   let data;
   try {
-    data = await fetchBilling(membership.organizationId, cursor);
+    data = await fetchBilling(membership.organizationId, cursor, filters);
   } catch {
     return (
       <>
@@ -67,6 +80,7 @@ export default async function BillingPage({
         canUpdate={hasPermission(membership, 'billing:update')}
         {...data}
         transactionsCursor={cursor ?? null}
+        transactionFilters={filters}
       />
     </>
   );

@@ -17,13 +17,34 @@ export interface LedgerRecord {
   readonly id: string;
   readonly amountMinor: bigint;
   readonly currency: string;
+  readonly reference: string;
   readonly description: string;
+  readonly type: 'CREDIT' | 'DEBIT' | 'REFUND' | 'ADJUSTMENT';
+  readonly status: 'COMPLETED';
   readonly createdAt: Date;
+}
+export interface WalletSummary {
+  readonly currency: 'UGX';
+  readonly balanceMinor: bigint;
+  readonly reservedMinor: bigint;
+  readonly availableMinor: bigint;
+}
+export interface LedgerFilters {
+  readonly type?: LedgerRecord['type'];
+  readonly status?: LedgerRecord['status'];
+  readonly from?: Date;
+  readonly to?: Date;
 }
 /** Every persistence operation explicitly names the tenant. No customer credit mutation exists. */
 export interface BillingStore {
   balance(organizationId: string): Promise<bigint>;
-  transactions(organizationId: string, cursor?: string): Promise<readonly LedgerRecord[]>;
+  walletSummary(organizationId: string): Promise<WalletSummary>;
+  transactions(
+    organizationId: string,
+    cursor?: string,
+    filters?: LedgerFilters,
+  ): Promise<readonly LedgerRecord[]>;
+  transaction(organizationId: string, transactionId: string): Promise<LedgerRecord | null>;
   profile(organizationId: string): Promise<BillingProfile | null>;
   saveProfile(organizationId: string, profile: BillingProfile, actorUserId: string): Promise<BillingProfile>;
   topUps(organizationId: string): Promise<readonly TopUpRecord[]>;

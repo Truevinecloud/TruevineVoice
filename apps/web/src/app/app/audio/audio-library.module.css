@@ -381,6 +381,22 @@
   color: var(--app-muted, #54645b);
 }
 
+@media (max-width: 699px) {
+  .card :global(.card-section__actions) {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .search {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .search input {
+    min-width: 0;
+  }
+}
+
 .loading {
   text-align: center;
   padding: 2rem;

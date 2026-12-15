@@ -26,6 +26,20 @@ class FakePaymentIntentStore {
     intent.status = status;
     return { ...intent };
   }
+  async creditWallet(
+    _amountMinor: bigint,
+    _currency: string,
+    _reference: string,
+    paymentIntentId: string,
+    organizationId: string,
+  ): Promise<ReconcilableIntent | null> {
+    const intent = Object.values(this.intents).find(
+      (candidate) => candidate.id === paymentIntentId && candidate.organizationId === organizationId,
+    );
+    if (!intent) return null;
+    intent.status = 'SUCCEEDED';
+    return { ...intent };
+  }
 }
 
 class FakeProviderStore {
@@ -56,7 +70,7 @@ function makePrismaMock(walletFind?: ReturnType<typeof vi.fn>, walletCreate?: Re
     paymentAttempt: { create: vi.fn() },
     walletEntry: { findUnique: wf, create: wc },
     paymentProviderEvent: { updateMany: vi.fn() },
-    $queryRaw: vi.fn(),
+    $queryRaw: vi.fn(async () => []),
     $queryRawUnsafe: vi.fn(async () => []),
     $executeRaw: vi.fn(),
     $transaction: async <T>(work: (tx: TxClient) => Promise<T>): Promise<T> => {

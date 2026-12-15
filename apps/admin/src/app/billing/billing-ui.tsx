@@ -1,5 +1,5 @@
 ﻿import Link from 'next/link';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { PlatformRole } from '@truevine/auth/client';
 
 export type BillingOperator = { platformRole: PlatformRole };
@@ -16,7 +16,7 @@ export const actions = {
   'platform.billing.audit_viewed': 'Audit viewed',
 };
 
-function money(amount: string, currency: string) {
+export function money(amount: string, currency: string) {
   return /^-?\d+$/.test(amount)
     ? `${currency} ${BigInt(amount).toLocaleString('en-UG')}`
     : `${currency} unavailable`;
@@ -44,6 +44,8 @@ function Details({ label, children }: { label: string; children: ReactNode }) {
 export type WalletBalance = {
   currency: string;
   amountMinor: string;
+  availableMinor?: string;
+  reservedMinor?: string;
   entryCount: number;
   lastEntryAt: string | null;
 };
@@ -70,8 +72,21 @@ export type OrganizationBilling = {
 
 export type OverviewView = {
   organizations: { total: number };
-  walletTotals: Array<{ currency: string; amountMinor: string; entryCount: number }>;
-  topUpRequests: { total: number };
+  walletTotals: Array<{
+    currency: string;
+    amountMinor: string;
+    availableMinor?: string;
+    reservedMinor?: string;
+    entryCount: number;
+  }>;
+  topUpRequests: {
+    total: number;
+    totals?: Array<{
+      currency: string;
+      requestCount: number;
+      totalRequestedMinor: string;
+    }>;
+  };
   notAvailable: string[];
 };
 
@@ -193,6 +208,7 @@ export function AccessNotice({ status }: { status: number | null }) {
 }
 
 export function OverviewPanels({ overview }: { overview: OverviewView }) {
+  const pendingTotals = overview.topUpRequests.totals ?? [];
   return (
     <>
       <section className="health-grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" aria-label="Billing overview">
@@ -203,17 +219,33 @@ export function OverviewPanels({ overview }: { overview: OverviewView }) {
         <div className="health-card min-w-0">
           <span>Top-up requests</span>
           <strong>{overview.topUpRequests.total}</strong>
+          {pendingTotals.length === 0 ? (
+            <small>No pending amount recorded</small>
+          ) : (
+            pendingTotals.map((total) => (
+              <small key={total.currency}>
+                {money(total.totalRequestedMinor, total.currency)} requested · {total.requestCount}{' '}
+                {total.requestCount === 1 ? 'request' : 'requests'}
+              </small>
+            ))
+          )}
         </div>
         {overview.walletTotals.map((total) => (
           <div className="health-card min-w-0" key={total.currency}>
-            <span>Ledger balance</span>
-            <strong>{money(total.amountMinor, total.currency)}</strong>
+            <span>{total.currency} available funds</span>
+            <strong>{money(total.availableMinor ?? total.amountMinor, total.currency)}</strong>
+            <small>
+              {money(total.amountMinor, total.currency)} confirmed ledger ·{' '}
+              {money(total.reservedMinor ?? '0', total.currency)} reserved
+            </small>
             <small>{total.entryCount} entries</small>
           </div>
         ))}
       </section>
       <p className="footnote">
-        Summary covers up to 500 organizations. Pending requests are excluded from ledger balances.
+        Available funds are confirmed ledger totals less active campaign reservations. Pending
+        top-ups are shown separately and never increase wallet balances. Organization directory
+        results are paginated independently from these platform-wide totals.
       </p>
     </>
   );
@@ -225,7 +257,7 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
   }
   return (
     <div className="table-wrap">
-      <table className="billing-table">
+      <table className="billing-table organizations-table">
         <thead>
           <tr>
             <th>Organization</th>
@@ -256,8 +288,11 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
                 {organization.walletBalances.length === 0
                   ? 'No wallet entries'
                   : organization.walletBalances.map((balance) => (
-                      <div key={balance.currency}>
-                        {money(balance.amountMinor, balance.currency)} ({balance.entryCount})
+                       <div key={balance.currency}>
+                         <strong>{money(balance.availableMinor ?? balance.amountMinor, balance.currency)}</strong>{' '}
+                         available · {money(balance.reservedMinor ?? '0', balance.currency)} reserved
+                         <br />
+                         {money(balance.amountMinor, balance.currency)} ledger ({balance.entryCount})
                       </div>
                     ))}
               </td>
@@ -317,6 +352,9 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
                   Organization: {payment.organizationId}
                   <br />
                   Requested by: {payment.createdById}
+                  <div className="button-row">
+                    <CopyButton value={payment.id} label="Copy request ID" />
+                  </div>
                 </Details>
               </td>
               <td data-label="Amount">{money(payment.amountMinor, payment.currency)}</td>
@@ -368,8 +406,7 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
         </div>
       )}
       <p className="footnote">
-        Checks for negative balances across up to 500 organizations. Provider settlement is
-        unavailable.
+        Checks all organizations for negative ledger balances. Provider settlement is unavailable.
       </p>
     </div>
   );
@@ -401,6 +438,10 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
                   Reference: {entry.reference}
                   <br />
                   Entry: {entry.id}
+                  <div className="button-row">
+                    <CopyButton value={entry.reference} label="Copy reference" />
+                    <CopyButton value={entry.id} label="Copy entry ID" />
+                  </div>
                 </Details>
               </td>
             </tr>
@@ -408,6 +449,29 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // Clipboard access is optional; the full value remains visible in
+      // the disclosure for keyboard and touch users.
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="quiet-button"
+      onClick={() => void copy()}
+      title={value}
+    >
+      {copied ? 'Copied' : label}
+    </button>
   );
 }
 export function BillingAuditTable({ events }: { events: AuditEventRow[] }) {
@@ -462,6 +526,8 @@ export type WalletAdjustmentPreview = {
   amountMinor: string;
   currency: string;
   reason: string;
+  currentBalanceMinor?: string;
+  resultingBalanceMinor?: string;
 };
 
 /**
@@ -501,8 +567,16 @@ export function WalletAdjustmentConfirmation({
       <dl>
         <dt>Organization</dt>
         <dd>{preview.organizationName}</dd>
+        <dt>Adjustment type</dt>
+        <dd>{preview.amountMinor.startsWith('-') ? 'Debit' : 'Credit'}</dd>
+        <dt>Currency</dt>
+        <dd>{preview.currency}</dd>
+        <dt>Current ledger balance</dt>
+        <dd>{money(preview.currentBalanceMinor ?? '', preview.currency)}</dd>
         <dt>Amount</dt>
         <dd>{money(preview.amountMinor, preview.currency)}</dd>
+        <dt>Resulting ledger balance</dt>
+        <dd>{money(preview.resultingBalanceMinor ?? '', preview.currency)}</dd>
         <dt>Reason</dt>
         <dd>{preview.reason}</dd>
       </dl>

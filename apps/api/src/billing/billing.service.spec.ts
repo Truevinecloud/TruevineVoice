@@ -55,8 +55,18 @@ describe('billing money and requests', () => {
       },
     ]);
     const service = new BillingService(store, fakePaymentProviders());
-    expect(await service.wallet('a')).toEqual({ currency: 'UGX', amountMinor: '9007199254740991' });
-    expect(await service.wallet('b')).toEqual({ currency: 'UGX', amountMinor: '0' });
+    expect(await service.wallet('a')).toEqual({
+      currency: 'UGX',
+      amountMinor: '9007199254740991',
+      reservedMinor: '0',
+      availableMinor: '9007199254740991',
+    });
+    expect(await service.wallet('b')).toEqual({
+      currency: 'UGX',
+      amountMinor: '0',
+      reservedMinor: '0',
+      availableMinor: '0',
+    });
     expect(JSON.stringify(await service.transactions('a'))).toContain('9007199254740993');
   });
   it('deduplicates concurrent requests without adding wallet credit', async () => {
@@ -70,7 +80,12 @@ describe('billing money and requests', () => {
     expect(first).toEqual(replay);
     expect(first.status).toBe('PENDING');
     expect(store.requests).toHaveLength(1);
-    expect(await service.wallet('a')).toEqual({ amountMinor: '0', currency: 'UGX' });
+    expect(await service.wallet('a')).toEqual({
+      amountMinor: '0',
+      currency: 'UGX',
+      reservedMinor: '0',
+      availableMinor: '0',
+    });
     await expect(
       service.requestTopUp('a', 'u', { ...body, amountMinor: '20000' }),
     ).rejects.toMatchObject({ status: 409 });

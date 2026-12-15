@@ -4,11 +4,21 @@ import type { PrismaClient } from '@truevine/database';
 import { authorizeTenantWrite, type TenantWriteSql } from '../auth/tenant-write.js';
 import { billingAuditState, writeMutationAudit, mutationRefused } from '../auth/sensitive-audit.js';
 import { DATABASE_CLIENT } from '../tokens.js';
-import type { BillingProfile, BillingStore } from './billing.store.js';
+import type {
+  BillingProfile,
+  BillingStore,
+  LedgerFilters,
+  LedgerRecord,
+  WalletSummary,
+} from './billing.store.js';
 
 type BillingClient = Pick<
   PrismaClient,
-  'walletEntry' | 'topUpRequest' | 'billingProfile' | 'securityAuditEvent'
+  | 'walletEntry'
+  | 'campaignDispatchReservation'
+  | 'topUpRequest'
+  | 'billingProfile'
+  | 'securityAuditEvent'
 > &
   TenantWriteSql;
 type BillingDatabase = BillingClient & {
@@ -24,7 +34,27 @@ export class PrismaBillingStore implements BillingStore {
     });
     return sum._sum.amountMinor ?? 0n;
   }
-  async transactions(organizationId: string, cursor?: string) {
+  async walletSummary(organizationId: string): Promise<WalletSummary> {
+    const [ledger, reservations] = await Promise.all([
+      this.prisma.walletEntry.aggregate({
+        where: { organizationId, currency: 'UGX' },
+        _sum: { amountMinor: true },
+      }),
+      this.prisma.campaignDispatchReservation.aggregate({
+        where: { organizationId, currency: 'UGX', state: 'HELD' },
+        _sum: { amountMinor: true },
+      }),
+    ]);
+    const balanceMinor = ledger._sum.amountMinor ?? 0n;
+    const reservedMinor = reservations._sum.amountMinor ?? 0n;
+    return {
+      currency: 'UGX',
+      balanceMinor,
+      reservedMinor,
+      availableMinor: balanceMinor - reservedMinor,
+    };
+  }
+  async transactions(organizationId: string, cursor?: string, filters?: LedgerFilters) {
     const anchor =
       cursor === undefined
         ? null
@@ -35,9 +65,47 @@ export class PrismaBillingStore implements BillingStore {
       throw new NotFoundException({
         error: { code: 'transaction_not_found', message: 'Transaction not found.' },
       });
-    return this.prisma.walletEntry.findMany({
+    const typeFilter = filters?.type;
+    const referenceFilter =
+      typeFilter === 'ADJUSTMENT'
+        ? { startsWith: 'billing-adjustment:' }
+        : typeFilter === 'REFUND'
+          ? { startsWith: 'voice-usage-reversal:' }
+          : undefined;
+    const amountFilter =
+      typeFilter === 'CREDIT'
+        ? {
+            gt: 0n,
+          }
+        : typeFilter === 'DEBIT'
+          ? {
+              lt: 0n,
+            }
+          : undefined;
+    const ordinaryTypeFilter =
+      typeFilter === 'CREDIT' || typeFilter === 'DEBIT'
+        ? {
+            NOT: [
+              { reference: { startsWith: 'billing-adjustment:' } },
+              { reference: { startsWith: 'voice-usage-reversal:' } },
+            ],
+          }
+        : {};
+    const rows = await this.prisma.walletEntry.findMany({
       where: {
         organizationId,
+        currency: 'UGX',
+        ...(referenceFilter ? { reference: referenceFilter } : {}),
+        ...(amountFilter ? { amountMinor: amountFilter } : {}),
+        ...ordinaryTypeFilter,
+        ...(filters?.from || filters?.to
+          ? {
+              createdAt: {
+                ...(filters.from ? { gte: filters.from } : {}),
+                ...(filters.to ? { lt: filters.to } : {}),
+              },
+            }
+          : {}),
         ...(anchor
           ? {
               OR: [
@@ -49,8 +117,48 @@ export class PrismaBillingStore implements BillingStore {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 51,
-      select: { id: true, amountMinor: true, currency: true, description: true, createdAt: true },
+      select: {
+        id: true,
+        amountMinor: true,
+        currency: true,
+        reference: true,
+        description: true,
+        createdAt: true,
+      },
     });
+    return rows.map((row) => this.toLedgerRecord(row));
+  }
+  async transaction(organizationId: string, transactionId: string): Promise<LedgerRecord | null> {
+    const row = await this.prisma.walletEntry.findUnique({
+      where: { organizationId_id: { organizationId, id: transactionId } },
+      select: {
+        id: true,
+        amountMinor: true,
+        currency: true,
+        reference: true,
+        description: true,
+        createdAt: true,
+      },
+    });
+    return row ? this.toLedgerRecord(row) : null;
+  }
+  private toLedgerRecord(row: {
+    id: string;
+    amountMinor: bigint;
+    currency: string;
+    reference: string;
+    description: string;
+    createdAt: Date;
+  }): LedgerRecord {
+    const type =
+      row.reference.startsWith('voice-usage-reversal:')
+        ? 'REFUND'
+        : row.reference.startsWith('billing-adjustment:')
+          ? 'ADJUSTMENT'
+          : row.amountMinor > 0n
+            ? 'CREDIT'
+            : 'DEBIT';
+    return { ...row, type, status: 'COMPLETED' };
   }
   profile(organizationId: string) {
     return this.prisma.billingProfile.findUnique({

@@ -8,6 +8,8 @@ const preview: WalletAdjustmentPreview = {
   amountMinor: '5000',
   currency: 'UGX',
   reason: 'Correction for overcharge',
+  currentBalanceMinor: '10000',
+  resultingBalanceMinor: '15000',
 };
 
 describe('WalletAdjustmentConfirmation interactions', () => {
@@ -98,6 +100,8 @@ describe('WalletAdjustmentConfirmation interactions', () => {
 
     expect(screen.getByText('Test Org')).toBeInTheDocument();
     expect(screen.getByText('UGX 5,000')).toBeInTheDocument();
+    expect(screen.getByText('UGX 10,000')).toBeInTheDocument();
+    expect(screen.getByText('UGX 15,000')).toBeInTheDocument();
     expect(screen.getByText('Correction for overcharge')).toBeInTheDocument();
   });
 });
