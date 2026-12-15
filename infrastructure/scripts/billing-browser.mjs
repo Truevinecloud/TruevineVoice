@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
 const before = process.argv.includes('--baseline');
 const id = '11111111-1111-4111-8111-111111111111';
+const tariffOrgId = '22222222-2222-4222-8222-222222222222';
 const membership = {
   organizationId: id,
   organizationName: 'Acacia Cooperative',
@@ -28,6 +29,8 @@ const entry = {
   createdAt,
   description: 'Opening credit',
   reference: 'test-credit',
+  type: 'CREDIT',
+  status: 'COMPLETED',
 };
 const payment = {
   ...membership,
@@ -49,10 +52,38 @@ const org = {
   topUpRequests: [{ currency: 'UGX', totalRequestedMinor: '5000', requestCount: 1 }],
 };
 const profile = { name: 'Acacia Cooperative', email: 'finance@example.test', address: 'Kampala' };
+const tariffRows = [
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'Standard voice',
+    status: 'DRAFT',
+    provider: 'synthetic-provider',
+    currency: 'UGX',
+    ratePerSecondMinor: '10',
+    customerChargeMinor: '1000',
+    effectiveFrom: '2026-12-01T09:00:00.000Z',
+    effectiveUntil: '2027-01-01T09:00:00.000Z',
+  },
+];
+const tariffOrganization = {
+  id: tariffOrgId,
+  name: 'Kampala Enterprise',
+  slug: 'kampala-enterprise',
+  status: 'ACTIVE',
+  billingProfilePresent: true,
+  walletBalances: [],
+  topUpRequests: [],
+};
 const writes = [];
 const api = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
-  const path = url.pathname.replace(`/organizations/${id}`, '').replace('/platform/billing', '');
+  const path = url.pathname
+    .replace(`/platform/billing/organizations/${id}`, '')
+    .replace(`/platform/billing/organizations/${tariffOrgId}`, '')
+    .replace(`/admin/organizations/${id}`, '')
+    .replace(`/admin/organizations/${tariffOrgId}`, '')
+    .replace(`/organizations/${id}`, '')
+    .replace('/platform/billing', '');
   const json = (data) => {
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify(data));
@@ -71,7 +102,7 @@ const api = createServer(async (req, res) => {
     '/me': {
       userId: 'user',
       email: 'operator@example.test',
-      platformRole: 'BILLING_ADMIN',
+       platformRole: 'PLATFORM_OWNER',
       termsAccepted: true,
       memberships: [membership],
     },
@@ -88,6 +119,8 @@ const api = createServer(async (req, res) => {
     '/wallet': wallet,
     '/wallet/transactions': { entries: [entry], nextCursor: null },
     '/organizations': { organizations: [org], nextCursor: null },
+    '/tariffs': tariffRows,
+    '': tariffOrganization,
     '/payments': { payments: [payment], nextCursor: null },
     '/reconciliation': { alerts: [], notAvailable: ['settlement'] },
     '/audit': {
@@ -175,7 +208,7 @@ try {
         );
       if ([320, 390, 1440].includes(width))
         await page.screenshot({
-          fullPage: !['confirmation', 'Edit', 'Request'].includes(label),
+          fullPage: !['adjustment-form', 'confirmation', 'Edit', 'Request', 'tariff-modal'].includes(label),
           animations: 'disabled',
           path: `billing-browser-artifacts/${before ? 'before' : 'after'}-${app}-${label}-${width}.png`,
         });
@@ -217,8 +250,11 @@ try {
               assert.ok(height >= 48 && height <= 64, `${name} row ${height}`);
           if (name === 'Wallets') {
             await button('Adjust wallet').click();
-            await page.getByLabel('Amount (UGX)').fill('-5000');
-            await page.getByLabel('Reason', { exact: true }).fill('Correction');
+            await page.getByRole('radio', { name: /Debit/ }).check();
+            await page.getByLabel('Amount (UGX)').fill('5000');
+            await page.getByLabel('Reason', { exact: false }).fill('Correction');
+            await page.getByText('Current ledger balance:', { exact: false }).waitFor();
+            await capture(width, 'adjustment-form');
             await button('Review adjustment').click();
             await page.getByRole('alertdialog').waitFor();
             await capture(width, 'confirmation');
@@ -255,15 +291,48 @@ try {
           await dialog.waitFor({ state: 'hidden' });
           assert.ok(await button(name).evaluate((el) => el === el.ownerDocument.activeElement));
         }
+     }
+     process.stdout.write(`${app} ${width}px passed\n`);
+    }
+    if (!before && admin) {
+      await page.goto(origin + `/admin/organizations/${tariffOrgId}/tariffs`);
+      await page.getByText('Kampala Enterprise', { exact: true }).waitFor();
+      for (const width of [320, 390, 768, 1024, 1440, 1920]) {
+        await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
+        await page.evaluate(() => globalThis.scrollTo(0, 0));
+        assert.equal(
+          await page.evaluate(
+            () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth,
+          ),
+          true,
+          `admin tariffs overflow at ${width}`,
+        );
+        await page.locator('td[data-label="Provider cost / sec"]').waitFor();
+        await capture(width, 'tariffs');
+        await page.getByRole('button', { name: 'Create draft tariff', exact: true }).click();
+        const tariffDialog = page.getByRole('dialog');
+        await tariffDialog.waitFor();
+        await page.getByText('Provider cost is the per-second rate paid to the voice provider.', { exact: false }).waitFor();
+        await capture(width, 'tariff-modal');
+        assert.ok(
+          await tariffDialog.evaluate(
+            (el) =>
+              el.contains(el.ownerDocument.activeElement) && el.scrollWidth <= el.clientWidth,
+          ),
+        );
+        await page.keyboard.press('Escape');
+        await tariffDialog.waitFor({ state: 'hidden' });
       }
-      process.stdout.write(`${app} ${width}px passed\n`);
     }
     assert.deepEqual(writes, [], 'No writes on review or cancellation');
     if (!before && admin) {
+      await page.goto(origin + '/admin/billing');
+      await page.getByText('Top-up requests', { exact: true }).waitFor();
       await section('Wallets').click();
       await button('Adjust wallet').click();
-      await page.getByLabel('Amount (UGX)').fill('-5000');
-      await page.getByLabel('Reason', { exact: true }).fill('Fixture correction');
+      await page.getByRole('radio', { name: /Debit/ }).check();
+      await page.getByLabel('Amount (UGX)').fill('5000');
+      await page.getByLabel('Reason', { exact: false }).fill('Fixture correction');
       await button('Review adjustment').click();
       await button('Confirm adjustment').click();
       await page.getByText('Fixture unavailable').waitFor();

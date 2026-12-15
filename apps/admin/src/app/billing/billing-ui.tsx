@@ -523,12 +523,22 @@ export function BillingAuditTable({ events }: { events: AuditEventRow[] }) {
 export type WalletAdjustmentPreview = {
   organizationId: string;
   organizationName: string;
+  adjustmentType: 'CREDIT' | 'DEBIT';
   amountMinor: string;
   currency: string;
   reason: string;
   currentBalanceMinor?: string;
   resultingBalanceMinor?: string;
 };
+
+export function signedWalletAdjustmentAmount(
+  adjustmentType: 'CREDIT' | 'DEBIT',
+  rawAmount: string,
+): string | null {
+  const amount = rawAmount.trim();
+  if (!/^[1-9][0-9]{0,18}$/.test(amount)) return null;
+  return adjustmentType === 'DEBIT' ? `-${amount}` : amount;
+}
 
 /**
  * Accessible confirmation for a paid, append-only wallet mutation.
@@ -568,7 +578,7 @@ export function WalletAdjustmentConfirmation({
         <dt>Organization</dt>
         <dd>{preview.organizationName}</dd>
         <dt>Adjustment type</dt>
-        <dd>{preview.amountMinor.startsWith('-') ? 'Debit' : 'Credit'}</dd>
+        <dd>{preview.adjustmentType === 'DEBIT' ? 'Debit' : 'Credit'}</dd>
         <dt>Currency</dt>
         <dd>{preview.currency}</dd>
         <dt>Current ledger balance</dt>

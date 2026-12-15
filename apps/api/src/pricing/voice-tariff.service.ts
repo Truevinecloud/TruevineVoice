@@ -342,8 +342,8 @@ export class VoiceTariffService {
         });
       }
 
-      // Approval is a one-way gate from DRAFT; revocation retires an approved
-      // tariff without deleting it. Historical pricing references stay valid.
+       // Approval is a one-way gate from DRAFT; revocation retires an approved
+       // tariff without deleting it. Historical pricing references stay valid.
       const allowed =
         (status === 'APPROVED' && tariff.status === 'DRAFT') ||
         (status === 'REVOKED' && tariff.status === 'APPROVED');
@@ -356,6 +356,19 @@ export class VoiceTariffService {
             }.`,
           },
         });
+      }
+
+      // A draft may have been created before another tariff was approved.
+      // Re-check at the final approval boundary so concurrent or long-lived
+      // drafts cannot create overlapping live pricing windows.
+      if (status === 'APPROVED') {
+        await assertNoApprovedOverlap(
+          tx,
+          organizationId,
+          tariff.effectiveFrom,
+          tariff.effectiveUntil,
+          tariffId,
+        );
       }
 
       await tx.voiceTariff.update({

@@ -483,13 +483,55 @@ describe('VoiceTariffService', () => {
 
     it('updates the status when the tariff exists', async () => {
       const { service, prisma } = buildService();
-      prisma.voiceTariff.findUnique.mockResolvedValue({ id: 'tariff-1', organizationId: ORG, name: 'Standard', status: 'DRAFT' });
+      prisma.voiceTariff.findUnique.mockResolvedValue({
+        id: 'tariff-1',
+        organizationId: ORG,
+        name: 'Standard',
+        status: 'DRAFT',
+        effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+        effectiveUntil: null,
+      });
 
       await service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'user-1');
 
       expect(prisma.voiceTariff.update).toHaveBeenCalledWith({
         where: { organizationId_id: { organizationId: ORG, id: 'tariff-1' } },
         data: { status: 'APPROVED' },
+      });
+    });
+
+    it('rechecks the effective window before approving a draft', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findUnique.mockResolvedValue({
+        id: 'tariff-1',
+        organizationId: ORG,
+        name: 'Standard',
+        status: 'DRAFT',
+        effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+        effectiveUntil: null,
+      });
+      prisma.voiceTariff.findFirst.mockResolvedValue({ id: 'approved-1' });
+
+      await expect(
+        service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'user-1'),
+      ).rejects.toThrow(ConflictException);
+
+      expect(prisma.voiceTariff.update).not.toHaveBeenCalled();
+      expect(prisma.voiceTariff.findFirst).toHaveBeenCalledWith({
+        where: {
+          organizationId: ORG,
+          status: 'APPROVED',
+          id: { not: 'tariff-1' },
+          AND: [
+            {
+              OR: [
+                { effectiveUntil: null },
+                { effectiveUntil: { gte: new Date('2026-01-01T00:00:00Z') } },
+              ],
+            },
+          ],
+        },
+        select: { id: true },
       });
     });
 
@@ -500,6 +542,8 @@ describe('VoiceTariffService', () => {
         organizationId: ORG,
         name: 'Standard',
         status: 'DRAFT',
+        effectiveFrom: new Date('2026-01-01T00:00:00Z'),
+        effectiveUntil: null,
       });
 
       await service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'platform-user', 'PLATFORM');

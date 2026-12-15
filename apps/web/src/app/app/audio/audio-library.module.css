@@ -171,6 +171,9 @@
   margin: 0;
   padding: 0;
   list-style: none;
+  max-width: 100%;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .asset {
@@ -277,6 +280,7 @@
 
 .play {
   min-width: 44px;
+  min-height: 44px;
   border-radius: 0.65rem;
 }
 
@@ -336,6 +340,7 @@
   align-items: flex-end;
   gap: 0.5rem;
   min-width: 0;
+  padding-right: 1rem;
 }
 
 @media (min-width: 700px) {

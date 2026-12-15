@@ -89,6 +89,9 @@ describe('billing-only customer screen', () => {
     expect(markup).toContain('Confirmed ledger');
     expect(markup).toContain('Pending top-ups');
     expect(markup).toContain('Copy reference');
+    expect(markup).toContain('Transaction details');
+    expect(markup).toContain('payment-topup:entry');
+    expect(markup).toContain('append-only wallet ledger');
     for (const label of [
       'Transaction history',
       'Confirmed payment',

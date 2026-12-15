@@ -6,6 +6,7 @@ import {
   OverviewPanels,
   WalletEntriesTable,
   WalletAdjustmentConfirmation,
+  signedWalletAdjustmentAmount,
   type OrganizationBilling,
   type WalletAdjustmentPreview,
 } from './billing-ui';
@@ -13,12 +14,19 @@ import {
 const preview: WalletAdjustmentPreview = {
   organizationId: 'org-123',
   organizationName: 'Test Org',
+  adjustmentType: 'CREDIT',
   amountMinor: '5000',
   currency: 'UGX',
   reason: 'Correction for overcharge',
 };
 
 describe('WalletAdjustmentConfirmation', () => {
+  it('normalizes an explicit credit or debit amount without floating point', () => {
+    expect(signedWalletAdjustmentAmount('CREDIT', '5000')).toBe('5000');
+    expect(signedWalletAdjustmentAmount('DEBIT', '5000')).toBe('-5000');
+    expect(signedWalletAdjustmentAmount('DEBIT', '0')).toBeNull();
+    expect(signedWalletAdjustmentAmount('CREDIT', '1.5')).toBeNull();
+  });
   it('labels platform-wide available, reserved and pending totals without a page cap', () => {
     const markup = renderToStaticMarkup(
       <OverviewPanels
@@ -86,6 +94,27 @@ describe('WalletAdjustmentConfirmation', () => {
     expect(markup).toContain('role="alertdialog"');
     expect(markup).toContain('aria-labelledby');
     expect(markup).toContain('aria-describedby');
+  });
+  it('shows the explicit adjustment direction and balance labels', () => {
+    const markup = renderToStaticMarkup(
+      <WalletAdjustmentConfirmation
+        preview={{
+          ...preview,
+          adjustmentType: 'DEBIT',
+          amountMinor: '-5000',
+          currentBalanceMinor: '10000',
+          resultingBalanceMinor: '5000',
+        }}
+        busy={false}
+        error=""
+        onConfirm={() => {}}
+        onCancel={() => {}}
+      />,
+    );
+    expect(markup).toContain('Debit');
+    expect(markup).toContain('UGX 10,000');
+    expect(markup).toContain('UGX -5,000');
+    expect(markup).toContain('UGX 5,000');
   });
 
   it('shows loading state when busy', () => {

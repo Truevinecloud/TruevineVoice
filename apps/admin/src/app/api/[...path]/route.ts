@@ -38,6 +38,7 @@ const ALLOWED = [
   /^platform\/billing\/organizations\/[0-9a-f-]+$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/transactions$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/adjustments$/i,
+  /^platform\/billing\/organizations\/[0-9a-f-]+\/tariffs(?:\/[0-9a-f-]+(?:\/status)?)?$/i,
   /^platform\/payments\/(me|providers)$/,
   /^platform\/payments\/providers\/(MTN_MOMO|AIRTEL_MONEY)\/environments\/(SANDBOX|PRODUCTION)(\/(activation|test-connection))?$/i,
   /^platform\/voice-providers$/,
@@ -50,8 +51,7 @@ const ALLOWED = [
   // Organization-scoped voice tariff management (the Admin console's per-org
   // tariffs screen). These routes enforce their own OrganizationGuard +
   // billing:* permissions server-side; the proxy only forwards them.
-  /^admin\/organizations\/[0-9a-f-]+\/tariffs$/i,
-  /^admin\/organizations\/[0-9a-f-]+\/tariffs\/[0-9a-f-]+\/status$/i,
+  /^admin\/organizations\/[0-9a-f-]+\/tariffs(?:\/[0-9a-f-]+(?:\/status)?)?$/i,
 ];
 
 function noStoreJson(body: unknown, status: number) {

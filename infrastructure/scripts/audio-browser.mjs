@@ -265,7 +265,11 @@ try {
       );
       assert.ok(overflow <= 1, `Audio Library overflows at ${width}px by ${overflow}px`);
       if (width >= 375) {
-        const bounds = await recent.getByRole('button', { name: `Play ${longName}` }).boundingBox();
+        const playButton = recent.getByRole('button', { name: `Play ${longName}` });
+        // The heading is server-rendered; wait for the hydrated player control
+        // before measuring it after a responsive reload.
+        await playButton.waitFor();
+        const bounds = await playButton.boundingBox();
         assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
       }
       process.stdout.write(`Layout verified at ${width}px\n`);
@@ -312,6 +316,7 @@ try {
     await page.getByRole('button', { name: 'Discard recording' }).click();
     assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
     assert.equal(uploadRequests, 0);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
     // Open Upload modal and test file validation
     await page.getByRole('button', { name: 'Upload audio' }).click();

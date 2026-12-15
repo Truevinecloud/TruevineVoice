@@ -3,7 +3,14 @@
 import { useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
-import { formatUgx, type Billing, type Transactions, type Wallet } from '../../../lib/billing';
+import {
+  formatMoneyMinor,
+  formatUgx,
+  type Billing,
+  type Transaction,
+  type Transactions,
+  type Wallet,
+} from '../../../lib/billing';
 import { BillingProfileForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 import './billing.css';
@@ -14,6 +21,10 @@ function when(iso: string) {
     ? 'Unavailable'
     : date.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) +
         ' UTC';
+}
+
+function transactionTypeLabel(type: Transaction['type']): string {
+  return type.charAt(0) + type.slice(1).toLowerCase();
 }
 
 function sumMinor(values: readonly string[]): string | null {
@@ -271,7 +282,10 @@ export function BillingView({
                   <summary>{formatUgx(entry.amountMinor)}</summary>
                   <div className="billing-record-details">
                     <StatusBadge tone="warning">Pending</StatusBadge>
-                    <span>Created {when(entry.createdAt)}</span>
+                    <span>
+                      Created{' '}
+                      <time dateTime={entry.createdAt}>{when(entry.createdAt)}</time>
+                    </span>
                     <code>{entry.id}</code>
                     <CopyReference value={entry.id} label="Copy request ID" />
                   </div>
@@ -283,7 +297,8 @@ export function BillingView({
       </SectionCard>
       <SectionCard
         title="Transaction history"
-        description="Confirmed wallet entries for this organization."
+        description="Confirmed wallet entries for this organization. Expand a row to review its
+          immutable ledger identifiers."
       >
         <form className="billing-filters" method="get">
           <input type="hidden" name="organization" value={organizationId} />
@@ -363,14 +378,46 @@ export function BillingView({
                   <tbody>
                     {entries.map((entry) => (
                       <tr key={entry.id}>
-                        <td data-label="Date">{when(entry.createdAt)}</td>
+                        <td data-label="Date">
+                          <time dateTime={entry.createdAt}>{when(entry.createdAt)}</time>
+                        </td>
                         <td data-label="Description">
                           <details>
-                            <summary>{entry.description}</summary>
-                            <div className="billing-record-details">
-                              <span>{entry.description}</span>
-                              <code>Reference: {entry.reference}</code>
-                              <code>Entry: {entry.id}</code>
+                            <summary className="transaction-summary">{entry.description}</summary>
+                            <div className="billing-record-details transaction-details">
+                              <h3>Transaction details</h3>
+                              <dl>
+                                <div>
+                                  <dt>Posted</dt>
+                                  <dd>
+                                    <time dateTime={entry.createdAt}>{when(entry.createdAt)}</time>
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt>Amount</dt>
+                                  <dd>{formatMoneyMinor(entry.amountMinor, entry.currency)}</dd>
+                                </div>
+                                <div>
+                                  <dt>Type</dt>
+                                  <dd>{transactionTypeLabel(entry.type)}</dd>
+                                </div>
+                                <div>
+                                  <dt>Status</dt>
+                                  <dd>{entry.status}</dd>
+                                </div>
+                                <div>
+                                  <dt>Reference</dt>
+                                  <dd><code>{entry.reference}</code></dd>
+                                </div>
+                                <div>
+                                  <dt>Ledger entry</dt>
+                                  <dd><code>{entry.id}</code></dd>
+                                </div>
+                              </dl>
+                              <p className="field-hint">
+                                This entry is part of the append-only wallet ledger. Corrections
+                                appear as separate compensating entries.
+                              </p>
                               <div className="button-row">
                                 <CopyReference value={entry.reference} label="Copy reference" />
                                 <CopyReference value={entry.id} label="Copy entry ID" />
@@ -380,13 +427,15 @@ export function BillingView({
                         </td>
                         <td data-label="Type">
                           <StatusBadge tone={entry.type === 'DEBIT' ? 'danger' : 'info'}>
-                            {entry.type}
+                            {transactionTypeLabel(entry.type)}
                           </StatusBadge>
                         </td>
                         <td data-label="Status">
                           <StatusBadge tone="success">{entry.status}</StatusBadge>
                         </td>
-                        <td data-label="Amount">{formatUgx(entry.amountMinor)}</td>
+                        <td data-label="Amount">
+                          {formatMoneyMinor(entry.amountMinor, entry.currency)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
