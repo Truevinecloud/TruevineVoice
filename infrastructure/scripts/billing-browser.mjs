@@ -40,6 +40,10 @@ const payment = {
   amountMinor: '5000',
   status: 'PENDING',
   createdById: 'user',
+  paymentIntentId: 'mtn-intent',
+  provider: 'MTN_MOMO',
+  environment: 'SANDBOX',
+  providerReference: 'mtn-reference',
 };
 const action = 'platform.billing.wallet_adjusted';
 const org = {
@@ -283,6 +287,10 @@ try {
           if (name === 'Reconciliation') {
             await page.getByText('Payment intents requiring review', { exact: true }).waitFor();
             await page.getByText('Acacia Cooperative', { exact: true }).waitFor();
+          }
+          if (name === 'Payments') {
+            await page.getByText('MTN_MOMO · SANDBOX', { exact: true }).waitFor();
+            await page.getByText('mtn-reference', { exact: true }).waitFor();
           }
           assert.equal(await section(name).getAttribute('aria-current'), 'page');
           await capture(width, name);
