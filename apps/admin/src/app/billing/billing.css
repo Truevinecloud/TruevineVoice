@@ -27,6 +27,45 @@
   display: grid;
   gap: 0.3rem;
 }
+.billing-workspace .adjustment-type {
+  border: 0;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+.billing-workspace .adjustment-type legend {
+  color: var(--muted-fg);
+  font-size: 0.85rem;
+}
+.billing-workspace .adjustment-type-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.billing-workspace .adjustment-type-option {
+  display: flex;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 0.55rem;
+  border: 1px solid var(--card-border);
+  border-radius: 0.55rem;
+  padding: 0.7rem;
+  cursor: pointer;
+}
+.billing-workspace .adjustment-type-option:has(input:checked) {
+  border-color: var(--accent);
+}
+.billing-workspace .adjustment-type-option input {
+  margin-top: 0.2rem;
+}
+.billing-workspace .adjustment-type-option span {
+  display: grid;
+  gap: 0.2rem;
+}
+.billing-workspace .adjustment-type-option small {
+  color: var(--muted-fg);
+  font-size: 0.75rem;
+}
 .billing-workspace .health-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 }
@@ -141,6 +180,9 @@
     padding: 0.75rem;
   }
   .billing-workspace .modal-panel dl {
+    grid-template-columns: 1fr;
+  }
+  .billing-workspace .adjustment-type-options {
     grid-template-columns: 1fr;
   }
 }

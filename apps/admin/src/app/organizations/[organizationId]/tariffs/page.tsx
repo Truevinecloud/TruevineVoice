@@ -39,15 +39,35 @@ function tariffStatusLabel(status: string): string {
 }
 
 function tariffRate(minor: string): string {
-  return minor;
+  if (!/^[0-9]+$/.test(minor.trim())) return 'Unavailable';
+  try {
+    return BigInt(minor).toLocaleString('en-UG');
+  } catch {
+    return 'Unavailable';
+  }
+}
+
+function tariffMoney(minor: string, currency: string): string {
+  return `${currency} ${tariffRate(minor)}`;
+}
+
+function tariffPerMinute(ratePerSecondMinor: string, currency: string): string {
+  if (!/^[0-9]+$/.test(ratePerSecondMinor.trim())) return `${currency} unavailable`;
+  try {
+    return `${currency} ${(BigInt(ratePerSecondMinor) * 60n).toLocaleString('en-UG')}`;
+  } catch {
+    return `${currency} unavailable`;
+  }
 }
 
 function tariffEffective(date: string): string {
-  return new Date(date).toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
+  const value = new Date(date);
+  if (Number.isNaN(value.getTime())) return 'Unavailable';
+  return `${value.toLocaleString('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  })} UTC`;
 }
 
 type MembershipSummary = {
@@ -59,6 +79,12 @@ type MembershipSummary = {
 type MeView = {
   readonly platformRole: string | null;
   readonly memberships: readonly MembershipSummary[];
+};
+
+type OrganizationView = {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
 };
 
 type PageState = 'loading' | 'denied' | 'error' | 'empty' | 'populated';
@@ -84,6 +110,7 @@ export default function OrganizationTariffsPage({
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [error, setError] = useState('');
   const [access, setAccess] = useState<TariffAccess | null>(null);
+  const [platformOrganization, setPlatformOrganization] = useState<OrganizationView | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
@@ -132,13 +159,36 @@ export default function OrganizationTariffsPage({
       try {
         const me = await api<MeView>('/me');
         if (!active) return;
+        const platformRole = typeof me.platformRole === 'string' ? me.platformRole : null;
+        const memberships = Array.isArray(me.memberships) ? me.memberships : [];
         setAccess(
           resolveTariffAccess({
             organizationId,
-            platformRole: typeof me.platformRole === 'string' ? me.platformRole : null,
-            memberships: Array.isArray(me.memberships) ? me.memberships : [],
+            platformRole,
+            memberships,
           }),
         );
+        // Platform operators may administer an organization without holding a
+        // customer membership. Load the authoritative name through the same
+        // platform-billing read boundary instead of displaying a generic
+        // placeholder or trusting the URL as a label.
+        if (
+          platformRole &&
+          !memberships.some((membership) => membership.organizationId === organizationId)
+        ) {
+          try {
+            const organization = await api<OrganizationView>(
+              `/platform/billing/organizations/${organizationId}`,
+            );
+            if (active) setPlatformOrganization(organization);
+          } catch {
+            // The tariff page still has its normal API error/permission state;
+            // a failed optional label lookup must not grant access or block
+            // tariff reads.
+          }
+        } else {
+          setPlatformOrganization(null);
+        }
       } catch {
         if (active) {
           setAccess(
@@ -321,7 +371,7 @@ export default function OrganizationTariffsPage({
             <div className="mb-4 flex flex-col gap-3 border-b border-[var(--card-border)] pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div className="min-w-0">
                 <h2 className="text-xl font-semibold">
-                  {access?.organizationName || 'Organization'}
+                  {access?.organizationName || platformOrganization?.name || 'Organization'}
                 </h2>
                 <details className="mt-1 text-sm text-[var(--muted-fg)]">
                   <summary className="cursor-pointer">Show organization identifier</summary>
@@ -331,8 +381,9 @@ export default function OrganizationTariffsPage({
               <span className="text-sm text-[var(--muted-fg)]">Voice tariff management</span>
             </div>
             <p className="footnote max-w-3xl">
-              Tariffs control per-second voice pricing for this organization. Only approved tariffs
-              can be used to activate campaigns.
+              Tariffs define the provider cost per billable second and the customer charge per call
+              attempt. Only approved tariffs can be used to activate campaigns. All effective times
+              below are shown in UTC.
             </p>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -356,16 +407,17 @@ export default function OrganizationTariffsPage({
               </p>
             ) : (
               <div className="table-wrap">
-                <table className="platform-admin-table">
+                <table className="platform-admin-table tariff-table">
                   <thead>
                     <tr>
                       <th>Name</th>
                       <th>Provider</th>
                       <th>Currency</th>
-                      <th>Rate / sec</th>
-                      <th>Customer charge</th>
-                      <th>Effective from</th>
-                      <th>Effective until</th>
+                      <th>Provider cost / sec</th>
+                      <th>Provider cost / min</th>
+                      <th>Customer charge / attempt</th>
+                      <th>Effective from (UTC)</th>
+                      <th>Effective until (UTC)</th>
                       <th>Status</th>
                       <th>Actions</th>
                     </tr>
@@ -373,28 +425,40 @@ export default function OrganizationTariffsPage({
                   <tbody>
                     {tariffs.map((tariff) => (
                       <tr key={tariff.id}>
-                        <td>{tariff.name}</td>
-                        <td>{tariff.provider}</td>
-                        <td>{tariff.currency}</td>
-                        <td>
-                          {tariffRate(tariff.ratePerSecondMinor)}
-                          {` ${tariff.currency}`}
+                        <td data-label="Name">{tariff.name}</td>
+                        <td data-label="Provider">{tariff.provider}</td>
+                        <td data-label="Currency">{tariff.currency}</td>
+                        <td data-label="Provider cost / sec">
+                          {tariffMoney(tariff.ratePerSecondMinor, tariff.currency)}
                         </td>
-                        <td>{tariffRate(tariff.customerChargeMinor)}</td>
-                        <td>{tariffEffective(tariff.effectiveFrom)}</td>
-                        <td>
-                          {tariff.effectiveUntil
-                            ? tariffEffective(tariff.effectiveUntil)
-                            : '—'}
+                        <td data-label="Provider cost / min">
+                          {tariffPerMinute(tariff.ratePerSecondMinor, tariff.currency)}
                         </td>
-                        <td>
+                        <td data-label="Customer charge / attempt">
+                          {tariffMoney(tariff.customerChargeMinor, tariff.currency)}
+                        </td>
+                        <td data-label="Effective from (UTC)">
+                          <time dateTime={tariff.effectiveFrom}>
+                            {tariffEffective(tariff.effectiveFrom)}
+                          </time>
+                        </td>
+                        <td data-label="Effective until (UTC)">
+                          {tariff.effectiveUntil ? (
+                            <time dateTime={tariff.effectiveUntil}>
+                              {tariffEffective(tariff.effectiveUntil)}
+                            </time>
+                          ) : (
+                            'Open-ended'
+                          )}
+                        </td>
+                        <td data-label="Status">
                           <span
                             className={`status status-${typeof tariff.status === 'string' ? tariff.status.toLowerCase() : ''}`}
                           >
                             {tariffStatusLabel(typeof tariff.status === 'string' ? tariff.status : '')}
                           </span>
                         </td>
-                        <td>
+                        <td data-label="Actions">
                           {canWrite && tariff.status === 'DRAFT' && (
                             <>
                               <button
@@ -441,7 +505,17 @@ export default function OrganizationTariffsPage({
                 <p className="mb-4 text-sm text-[var(--muted-fg)]">
                   {editingId
                     ? 'Only a draft can be edited. Approved tariffs are immutable.'
-                    : 'Draft tariffs require billing approval before campaigns can use them. Rates use minor units per second.'}
+                    : 'Draft tariffs require billing approval before campaigns can use them.'}
+                </p>
+                <p className="field-hint">
+                  Provider cost is the per-second rate paid to the voice provider. Customer charge
+                  is a fixed amount per call attempt. Enter integer minor units; no decimal or
+                  floating-point conversion is applied.
+                </p>
+                <p className="field-hint">
+                  Effective times use your browser&apos;s local time when entered and are stored and
+                  displayed in UTC. Approved tariff windows cannot overlap; touching boundaries also
+                  count as overlap.
                 </p>
                 {createError && (
                   <p className="notice form-error" role="alert">
@@ -468,8 +542,9 @@ export default function OrganizationTariffsPage({
                   />
                 </label>
                 <label>
-                  Rate per second (minor units)
+                  Provider cost per second (minor units)
                   <input
+                    aria-describedby="tariff-rate-help"
                     value={createRate}
                     onChange={(event) => setCreateRate(event.target.value)}
                     placeholder="e.g. 100"
@@ -479,10 +554,14 @@ export default function OrganizationTariffsPage({
                     maxLength={19}
                     autoComplete="off"
                   />
+                  <small id="tariff-rate-help" className="field-hint">
+                    The amount paid per billable second, in {createCurrency.trim().toUpperCase() || 'the selected currency'}.
+                  </small>
                 </label>
                 <label>
-                  Customer charge (minor units)
+                  Customer charge per call attempt (minor units)
                   <input
+                    aria-describedby="tariff-charge-help"
                     value={createCustomerCharge}
                     onChange={(event) => setCreateCustomerCharge(event.target.value)}
                     placeholder="e.g. 0"
@@ -492,23 +571,31 @@ export default function OrganizationTariffsPage({
                     maxLength={19}
                     autoComplete="off"
                   />
+                  <small id="tariff-charge-help" className="field-hint">
+                    Fixed customer-facing charge per call attempt, in {createCurrency.trim().toUpperCase() || 'the selected currency'}.
+                  </small>
                 </label>
                 <label>
-                  Effective from
+                  Effective from (browser local time)
                   <input
+                    aria-describedby="tariff-window-help"
                     value={createEffectiveFrom}
                     onChange={(event) => setCreateEffectiveFrom(event.target.value)}
                     type="datetime-local"
                   />
                 </label>
                 <label>
-                  Effective until (optional)
+                  Effective until (browser local time, optional)
                   <input
+                    aria-describedby="tariff-window-help"
                     value={createEffectiveUntil}
                     onChange={(event) => setCreateEffectiveUntil(event.target.value)}
                     type="datetime-local"
                   />
                 </label>
+                <small id="tariff-window-help" className="field-hint">
+                  Stored and reviewed as UTC. The end must be after the start.
+                </small>
                 <label>
                   Provider
                   <input

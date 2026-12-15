@@ -103,6 +103,47 @@ describe('platform session proxy', () => {
     expect(await response.json()).toEqual([{ id: 't1', name: 'Plan', status: 'APPROVED' }]);
   });
 
+  it('forwards platform tariff creation through the proxy', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ id: 't1' }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const orgId = '00000000-0000-0000-0000-0000000000aa';
+    const body = JSON.stringify({ name: 'Plan', currency: 'UGX' });
+    const request = new NextRequest(
+      `https://admin.example.test/admin/api/platform/billing/organizations/${orgId}/tariffs`,
+      {
+        method: 'POST',
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-token',
+          'content-type': 'application/json',
+        },
+        body,
+      },
+    );
+
+    const response = await POST(request, {
+      params: Promise.resolve({
+        path: ['platform', 'billing', 'organizations', orgId, 'tariffs'],
+      }),
+    });
+
+    expect(response.status).toBe(201);
+    const [target, init] = fetchMock.mock.calls[0]!;
+    expect(target).toEqual(
+      new URL(`/platform/billing/organizations/${orgId}/tariffs`, 'https://api.example.test'),
+    );
+    expect(init?.method).toBe('POST');
+    expect((init?.headers as Headers).get('x-truevine-csrf')).toBe('csrf-token');
+    expect(Buffer.from(init?.body as ArrayBuffer).toString()).toBe(body);
+  });
+
   it('forwards a payment-configuration PUT with its body and CSRF header', async () => {
     vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
     const fetchMock = vi.fn(

@@ -118,6 +118,32 @@
   margin-top: 0.5rem;
   overflow-wrap: anywhere;
 }
+.transaction-summary {
+  max-width: 18rem;
+}
+.transaction-details h3 {
+  margin: 0;
+  color: var(--app-ink);
+  font-size: 0.9rem;
+}
+.transaction-details dl {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+.transaction-details dl > div {
+  display: grid;
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.transaction-details dt {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+}
+.transaction-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .billing-record-details code {
   color: var(--app-muted);
   font-size: 0.78rem;

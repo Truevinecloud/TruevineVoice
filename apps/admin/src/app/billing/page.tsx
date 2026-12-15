@@ -17,6 +17,7 @@ import {
   WalletEntriesTable,
   actions,
   money,
+  signedWalletAdjustmentAmount,
   type BillingOperator,
   type OrganizationBilling,
   type AuditEventRow,
@@ -182,6 +183,7 @@ function resultingBalance(current: string, change: string): string | null {
 function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () => void }) {
   const [open, show] = useState(false);
   const [preview, review] = useState<WalletAdjustmentPreview>();
+  const [adjustmentType, setAdjustmentType] = useState<'CREDIT' | 'DEBIT'>('CREDIT');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [key, newKey] = useState(() => crypto.randomUUID());
@@ -193,6 +195,7 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
     setError('');
     setAmount('');
     setReason('');
+    setAdjustmentType('CREDIT');
   }
   async function confirm() {
     if (!preview || busy) return;
@@ -222,7 +225,14 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
   }
   return (
     <>
-      <button onClick={() => show(true)}>Adjust wallet</button>
+      <button
+        onClick={() => {
+          newKey(crypto.randomUUID());
+          show(true);
+        }}
+      >
+        Adjust wallet
+      </button>
       {open && (
         <ModalDialog
           key={preview ? 'review' : 'edit'}
@@ -244,7 +254,17 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                 e.preventDefault();
                 const currentBalance =
                   org.walletBalances.find((balance) => balance.currency === 'UGX')?.amountMinor ?? '0';
-                const nextBalance = resultingBalance(currentBalance, amount.trim());
+                const signedAmount = signedWalletAdjustmentAmount(adjustmentType, amount);
+                if (signedAmount === null) {
+                  setError('Enter a positive whole-number adjustment amount.');
+                  return;
+                }
+                const normalizedReason = reason.trim();
+                if (normalizedReason.replace(/\s/g, '').length < 3) {
+                  setError('Enter a meaningful reason with at least three non-space characters.');
+                  return;
+                }
+                const nextBalance = resultingBalance(currentBalance, signedAmount);
                 if (nextBalance === null) {
                   setError('Enter a valid whole-number adjustment amount.');
                   return;
@@ -252,9 +272,10 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                 review({
                   organizationId: org.id,
                   organizationName: org.name,
-                  amountMinor: amount,
+                  adjustmentType,
+                  amountMinor: signedAmount,
                   currency: 'UGX',
-                  reason: reason.trim(),
+                  reason: normalizedReason,
                   currentBalanceMinor: currentBalance,
                   resultingBalanceMinor: nextBalance,
                 });
@@ -264,8 +285,8 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                 {org.name} · {org.slug}
               </p>
               <p className="footnote">
-                Enter a positive whole amount to credit or a negative amount to debit. Review before
-                recording.
+                Choose whether to add or remove funds, then review the exact append-only ledger change
+                before recording it.
               </p>
               <p className="footnote">
                 Current ledger balance:{' '}
@@ -276,12 +297,38 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                   )}
                 </strong>
               </p>
+              <fieldset className="adjustment-type">
+                <legend>Adjustment type</legend>
+                <div className="adjustment-type-options">
+                  {(['CREDIT', 'DEBIT'] as const).map((type) => (
+                    <label key={type} className="adjustment-type-option">
+                      <input
+                        type="radio"
+                        name="adjustmentType"
+                        value={type}
+                        checked={adjustmentType === type}
+                        onChange={() => {
+                          setAdjustmentType(type);
+                          newKey(crypto.randomUUID());
+                        }}
+                      />
+                      <span>
+                        <strong>{type === 'CREDIT' ? 'Credit' : 'Debit'}</strong>
+                        <small>
+                          {type === 'CREDIT' ? 'Increase available funds' : 'Reduce available funds'}
+                        </small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
               <label>
                 Amount (UGX)
                 <input
                   required
-                  pattern="-?[1-9][0-9]{0,18}"
-                  title="Enter a non-zero whole amount, e.g. -5000 or 5000"
+                  pattern="[1-9][0-9]{0,18}"
+                  title="Enter a positive whole amount, for example 5000"
+                  inputMode="numeric"
                   value={amount}
                   onChange={(e) => {
                     setAmount(e.target.value);
@@ -291,11 +338,10 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
               </label>
               <label>
                 Reason
-                <input
+                <textarea
                   required
                   minLength={3}
                   maxLength={500}
-                  pattern=".*\S.*\S.*\S.*"
                   title="Enter a reason with at least three non-space characters"
                   value={reason}
                   onChange={(e) => {
@@ -303,6 +349,7 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                     newKey(crypto.randomUUID());
                   }}
                 />
+                <small className="field-hint">Use at least three non-space characters.</small>
               </label>
               <div className="button-row">
                 <button>Review adjustment</button>

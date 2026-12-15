@@ -5,6 +5,7 @@ import { WalletAdjustmentConfirmation, type WalletAdjustmentPreview } from './bi
 const preview: WalletAdjustmentPreview = {
   organizationId: 'org-123',
   organizationName: 'Test Org',
+  adjustmentType: 'CREDIT',
   amountMinor: '5000',
   currency: 'UGX',
   reason: 'Correction for overcharge',
