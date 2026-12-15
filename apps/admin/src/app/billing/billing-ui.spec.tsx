@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   OrganizationsTable,
   OverviewPanels,
+  ReconciliationPanel,
   WalletEntriesTable,
   WalletAdjustmentConfirmation,
   signedWalletAdjustmentAmount,
@@ -204,5 +205,39 @@ describe('OrganizationsTable tariffs Manage link', () => {
     );
     expect(markup).not.toContain('/admin/admin');
     expect(markup).not.toContain('href="/admin/organizations');
+  });
+});
+
+describe('ReconciliationPanel payment alerts', () => {
+  it('renders unresolved payment intents with tenant and provider context', () => {
+    const markup = renderToStaticMarkup(
+      <ReconciliationPanel
+        reconciliation={{
+          alerts: [],
+          paymentAlerts: [
+            {
+              paymentIntentId: 'intent-1',
+              organizationId: 'org-1',
+              organizationName: 'Acacia Cooperative',
+              organizationSlug: 'acacia',
+              amountMinor: '7000',
+              currency: 'UGX',
+              status: 'RECONCILIATION_REQUIRED',
+              provider: 'MTN_MOMO',
+              environment: 'SANDBOX',
+              providerReference: 'reference-1',
+              updatedAt: '2026-12-15T10:00:00.000Z',
+            },
+          ],
+          unmatchedTransactions: [],
+          notAvailable: [],
+        }}
+      />,
+    );
+    expect(markup).toContain('Payment intents requiring review');
+    expect(markup).toContain('Acacia Cooperative');
+    expect(markup).toContain('UGX 7,000');
+    expect(markup).toContain('RECONCILIATION_REQUIRED');
+    expect(markup).toContain('MTN_MOMO · SANDBOX');
   });
 });

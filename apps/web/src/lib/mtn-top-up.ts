@@ -12,6 +12,11 @@ export interface MtnTopUpResult {
   readonly environment: string | null;
 }
 
+export interface MtnTopUpStatus {
+  readonly intentId: string;
+  readonly status: string;
+}
+
 interface PendingMtnTopUp {
   readonly amount: string;
   readonly phoneNumber: string;
@@ -60,6 +65,15 @@ export async function submitMtnTopUp(
   });
   storage.removeItem(storageKey);
   return result;
+}
+
+export function fetchMtnTopUpStatus(
+  organizationId: string,
+  intentId: string,
+): Promise<MtnTopUpStatus> {
+  return request<MtnTopUpStatus>(
+    `/organizations/${encodeURIComponent(organizationId)}/payments/intents/${encodeURIComponent(intentId)}`,
+  );
 }
 
 /** A corrupted persisted entry cannot be tied to a definite server operation; discard it. */

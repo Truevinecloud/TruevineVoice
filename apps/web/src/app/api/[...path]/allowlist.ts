@@ -40,6 +40,8 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/billing$/ },
   { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/spending-cap$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/wallet\/top-ups$/ },
+  { method: 'POST', pattern: /^\/organizations\/[^/]+\/payments\/mtn\/top-up$/ },
+  { method: 'GET', pattern: /^\/organizations\/[^/]+\/payments\/intents\/[^/]+$/ },
   // Tenant-scoped custom roles and assignments.
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/roles$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/roles$/ },

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import type { PaymentProviderEnvironment } from './payment-provider.contracts.js';
 
 export interface MtnMomoCredentials {
   readonly subscriptionKey: string;
@@ -13,11 +14,12 @@ export interface MtnAccessToken {
   readonly expiresIn: number;
 }
 
-
 export interface MtnRequestToPayParams {
   readonly amount: string;
   readonly currency: string;
   readonly externalId: string;
+  /** Persisted before the outbound call and reused on every retry. */
+  readonly referenceId?: string;
   readonly payer: { readonly partyIdType: string; readonly partyId: string };
   readonly payerMessage: string;
   readonly payeeNote: string;
@@ -42,28 +44,46 @@ export interface MtnConnectionTestResult {
   readonly accessTokenExpiresIn?: number;
 }
 
+export class MtnProviderUnavailableError extends Error {
+  constructor(environment: PaymentProviderEnvironment) {
+    super(`MTN ${environment.toLowerCase()} transport is not available.`);
+    this.name = 'MtnProviderUnavailableError';
+  }
+}
+
 /**
- * MTN Mobile Money Collections API client for sandbox authentication.
+ * MTN Mobile Money Collections API client.
  *
  * Implements the OAuth2 token exchange flow:
  * POST /collection/token/ with Basic auth (apiUser:apiKey) and
  * Ocp-Apim-Subscription-Key header.
  *
- * This is a minimal, reviewed client that only performs authentication.
- * It does not initiate payments or modify wallet state.
+ * The sandbox endpoint is documented and is available to disposable tests.
+ * The production Collection base/token contract is intentionally not guessed:
+ * calls for that environment fail closed until the payment owner supplies and
+ * reviews the endpoint.
  */
 @Injectable()
 export class MtnMomoClient {
   private static readonly SANDBOX_BASE_URL = 'https://sandbox.momodeveloper.mtn.com';
   private static readonly TOKEN_PATH = '/collection/token/';
+  private static readonly REQUEST_TIMEOUT_MS = 10_000;
 
-  async getAccessToken(credentials: MtnMomoCredentials): Promise<MtnAccessToken> {
-    const url = `${MtnMomoClient.SANDBOX_BASE_URL}${MtnMomoClient.TOKEN_PATH}`;
+  supportsEnvironment(environment: PaymentProviderEnvironment): boolean {
+    return environment === 'SANDBOX';
+  }
+
+  async getAccessToken(
+    credentials: MtnMomoCredentials,
+    environment: PaymentProviderEnvironment = 'SANDBOX',
+  ): Promise<MtnAccessToken> {
+    const baseUrl = this.baseUrl(environment);
+    const url = `${baseUrl}${MtnMomoClient.TOKEN_PATH}`;
     const basicAuth = Buffer.from(
       `${credentials.apiUser}:${credentials.apiKey}`,
     ).toString('base64');
 
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
@@ -72,10 +92,7 @@ export class MtnMomoClient {
     });
 
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(
-        `MTN MoMo token request failed: ${response.status} ${response.statusText} ${body}`,
-      );
+      throw new Error(`MTN MoMo token request failed: ${response.status}`);
     }
 
     const data = (await response.json()) as {
@@ -95,18 +112,27 @@ export class MtnMomoClient {
     };
   }
 
-  async testConnection(credentials: MtnMomoCredentials): Promise<MtnConnectionTestResult> {
+  async testConnection(
+    credentials: MtnMomoCredentials,
+    environment: PaymentProviderEnvironment = 'SANDBOX',
+  ): Promise<MtnConnectionTestResult> {
+    if (!this.supportsEnvironment(environment)) {
+      return {
+        success: false,
+        message: 'MTN production transport is unavailable until its verified API contract is configured.',
+      };
+    }
     try {
-      const token = await this.getAccessToken(credentials);
+      const token = await this.getAccessToken(credentials, environment);
       return {
         success: true,
-        message: 'MTN MoMo sandbox connection verified successfully.',
+        message: `MTN MoMo ${environment.toLowerCase()} connection verified successfully.`,
         accessTokenExpiresIn: token.expiresIn,
       };
     } catch (error) {
       return {
         success: false,
-        message: `MTN MoMo connection failed: ${error instanceof Error ? error.message : String(error)}`,
+        message: `MTN MoMo connection failed: ${error instanceof Error ? error.message : 'transport unavailable'}`,
       };
     }
   }
@@ -117,17 +143,18 @@ export class MtnMomoClient {
     credentials: MtnMomoCredentials,
     accessToken: string,
     params: MtnRequestToPayParams,
+    environment: PaymentProviderEnvironment = 'SANDBOX',
   ): Promise<MtnRequestToPayResult> {
-    const referenceId = randomUUID();
-    const url = `${MtnMomoClient.SANDBOX_BASE_URL}${MtnMomoClient.REQUEST_TO_PAY_PATH}`;
+    const referenceId = params.referenceId ?? randomUUID();
+    const url = `${this.baseUrl(environment)}${MtnMomoClient.REQUEST_TO_PAY_PATH}`;
 
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'POST',
       headers: {
         'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
         Authorization: `Bearer ${accessToken}`,
         'X-Reference-Id': referenceId,
-        'X-Target-Environment': 'sandbox',
+        'X-Target-Environment': this.targetEnvironment(environment),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -141,10 +168,7 @@ export class MtnMomoClient {
     });
 
     if (response.status !== 202) {
-      const body = await response.text().catch(() => '');
-      throw new Error(
-        `MTN MoMo Request to Pay failed: ${response.status} ${response.statusText} ${body}`,
-      );
+      throw new Error(`MTN MoMo Request to Pay failed: ${response.status}`);
     }
 
     return { referenceId, status: 'PENDING' };
@@ -154,23 +178,21 @@ export class MtnMomoClient {
     credentials: MtnMomoCredentials,
     accessToken: string,
     referenceId: string,
+    environment: PaymentProviderEnvironment = 'SANDBOX',
   ): Promise<MtnTransactionStatus> {
-    const url = `${MtnMomoClient.SANDBOX_BASE_URL}${MtnMomoClient.TRANSACTION_STATUS_PATH}${referenceId}`;
+    const url = `${this.baseUrl(environment)}${MtnMomoClient.TRANSACTION_STATUS_PATH}${encodeURIComponent(referenceId)}`;
 
-    const response = await fetch(url, {
+    const response = await this.fetchWithTimeout(url, {
       method: 'GET',
       headers: {
         'Ocp-Apim-Subscription-Key': credentials.subscriptionKey,
         Authorization: `Bearer ${accessToken}`,
-        'X-Target-Environment': 'sandbox',
+        'X-Target-Environment': this.targetEnvironment(environment),
       },
     });
 
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new Error(
-        `MTN MoMo transaction status lookup failed: ${response.status} ${response.statusText} ${body}`,
-      );
+      throw new Error(`MTN MoMo transaction status lookup failed: ${response.status}`);
     }
 
     const data = (await response.json()) as {
@@ -193,6 +215,40 @@ export class MtnMomoClient {
       status: data.status === 'SUCCESSFUL' ? 'SUCCESSFUL' : data.status === 'FAILED' ? 'FAILED' : 'PENDING',
       reason: data.reason,
     };
-  }}
+  }
+
+  private baseUrl(environment: PaymentProviderEnvironment): string {
+    if (environment !== 'SANDBOX') throw new MtnProviderUnavailableError(environment);
+    return MtnMomoClient.SANDBOX_BASE_URL;
+  }
+
+  private targetEnvironment(environment: PaymentProviderEnvironment): string {
+    if (environment === 'SANDBOX') return 'sandbox';
+    // This branch is intentionally unreachable while the production contract
+    // is unverified. Keep the value explicit so it cannot silently fall back
+    // to the sandbox target if production support is later enabled.
+    throw new MtnProviderUnavailableError(environment);
+  }
+
+  private async fetchWithTimeout(
+    url: string,
+    init: RequestInit,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), MtnMomoClient.REQUEST_TIMEOUT_MS);
+    try {
+      return await fetch(url, { ...init, signal: controller.signal });
+    } catch (error) {
+      throw new Error(
+        error instanceof Error && error.name === 'AbortError'
+          ? 'MTN MoMo request timed out.'
+          : 'MTN MoMo request failed.',
+        { cause: error },
+      );
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+}
 
 

@@ -11,7 +11,7 @@ import {
   type Transactions,
   type Wallet,
 } from '../../../lib/billing';
-import { BillingProfileForm, TopUpForm } from './BillingForms';
+import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
 import { EmptyState, SectionCard, StatusBadge } from '../AppUI';
 import './billing.css';
 
@@ -160,12 +160,9 @@ export function BillingView({
     },
   };
   const profile = billingState.data?.profile;
-  // BILL-G-06: provider readiness cannot make collection available through the portal proxy.
   const collectionMessage =
-    billingState.data?.collectionAvailable === true
-      ? 'MTN Mobile Money collection is unavailable in this portal.'
-      : (billingState.data?.collectionMessage ??
-        'MTN Mobile Money collection is not available right now. No payment can be submitted.');
+    billingState.data?.collectionMessage ??
+    'MTN Mobile Money collection is not available right now. No payment can be submitted.';
   const topUps = Array.isArray(billingState.data?.topUps) ? billingState.data.topUps : null;
   const entries = Array.isArray(transactionsState.data?.entries)
     ? transactionsState.data.entries
@@ -254,6 +251,12 @@ export function BillingView({
                 </button>
               )}
               {canUpdate && popup === 'funding' && <TopUpForm {...workflow} />}
+              {canUpdate && billingState.data?.collectionAvailable === true && (
+                <div className="billing-provider-form">
+                  <h3>Pay with MTN Mobile Money</h3>
+                  <MtnTopUpForm organizationId={organizationId} />
+                </div>
+              )}
               <p className="field-hint" role="note">
                 {collectionMessage}
               </p>

@@ -11,6 +11,10 @@ import { MtnPaymentInitiationService } from './mtn-payment-initiation.service.js
 import { MtnCallbackProcessor } from './mtn-callback-processor.js';
 import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
 import { MtnCallbackController } from './mtn-callback.controller.js';
+import {
+  DisabledMtnCallbackAuthenticator,
+  MTN_CALLBACK_AUTHENTICATOR,
+} from './mtn-callback-auth.js';
 
 @Module({
   imports: [AuthModule, InfrastructureModule, BillingModule, PaymentProvidersModule],
@@ -21,6 +25,10 @@ import { MtnCallbackController } from './mtn-callback.controller.js';
     MtnPaymentInitiationService,
     MtnCallbackProcessor,
     MtnReconciliationWorker,
+    {
+      provide: MTN_CALLBACK_AUTHENTICATOR,
+      useClass: DisabledMtnCallbackAuthenticator,
+    },
   ],
   exports: [MtnCallbackProcessor, MtnReconciliationWorker],
 })

@@ -50,6 +50,25 @@ export interface BillingAdminTopUpRequest {
   readonly currency: string;
   readonly createdById: string;
   readonly createdAt: Date;
+  readonly paymentIntentId?: string;
+  readonly paymentStatus?: string;
+  readonly provider?: string | null;
+  readonly environment?: string | null;
+  readonly providerReference?: string | null;
+}
+
+export interface BillingAdminPaymentReconciliation {
+  readonly paymentIntentId: string;
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly organizationSlug: string;
+  readonly amountMinor: bigint;
+  readonly currency: string;
+  readonly status: string;
+  readonly provider: string | null;
+  readonly environment: string | null;
+  readonly providerReference: string | null;
+  readonly updatedAt: Date;
 }
 
 export interface BillingAdminOverview {
@@ -103,5 +122,6 @@ export interface BillingAdminStore {
     cursor?: string;
     limit: number;
   }): Promise<readonly BillingAdminTopUpRequest[]>;
+  readonly paymentReconciliation?: () => Promise<readonly BillingAdminPaymentReconciliation[]>;
   adjustWallet(input: BillingAdminWalletAdjustmentInput): Promise<BillingAdminWalletAdjustmentResult>;
 }

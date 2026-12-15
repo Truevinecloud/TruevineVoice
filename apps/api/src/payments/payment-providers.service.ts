@@ -4,6 +4,7 @@
   Inject,
   Injectable,
   InternalServerErrorException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { assertKnownAuditAction, isSafeAuditMetadata, type AuditAction } from '@truevine/auth';
@@ -298,12 +299,24 @@ export class PaymentProvidersService {
     @Inject(PAYMENT_PROVIDER_STORE) private readonly store: PaymentProviderStore,
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
+    @Optional() @Inject(MtnMomoClient) mtnClient?: MtnMomoClient,
   ) {
-    this.mtnClient = new MtnMomoClient();
+    this.mtnClient = mtnClient ?? new MtnMomoClient();
   }
   async getCollectionReadiness(): Promise<PaymentEnvironmentView | null> {
     const row = await this.store.find('MTN_MOMO', 'PRODUCTION');
-    return viewFor('MTN_MOMO', 'PRODUCTION', row);
+    const view = viewFor('MTN_MOMO', 'PRODUCTION', row);
+    // The public MTN material reviewed for this release does not establish
+    // the Uganda production Collection base/token URL. Never advertise
+    // production collection until the adapter contract is explicitly enabled.
+    if (!this.mtnClient.supportsEnvironment('PRODUCTION')) {
+      return {
+        ...view,
+        transactionVerificationOperational: false,
+        productionReady: false,
+      };
+    }
+    return view;
   }
 
   async list(actorUserId: string): Promise<PaymentProvidersView> {
@@ -663,7 +676,7 @@ export class PaymentProvidersService {
         apiUser: credentials['apiUser'] ?? '',
         apiKey: credentials['apiKey'] ?? '',
       };
-      const result = await this.mtnClient.testConnection(mtnCredentials);
+      const result = await this.mtnClient.testConnection(mtnCredentials, environment);
       await this.recordRead(actorUserId, READ_ACTIONS.detail, {
         provider,
         environment,

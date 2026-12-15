@@ -204,7 +204,11 @@ export class BillingAdminService {
         currency: request.currency,
         createdById: request.createdById,
         createdAt: request.createdAt.toISOString(),
-        status: 'PENDING',
+        paymentIntentId: request.paymentIntentId ?? null,
+        status: request.paymentStatus ?? 'PENDING',
+        provider: request.provider ?? null,
+        environment: request.environment ?? null,
+        providerReference: request.providerReference ?? null,
       })),
       nextCursor: requests.length > limit ? page.at(-1)?.id ?? null : null,
     };
@@ -219,14 +223,32 @@ export class BillingAdminService {
       reason: 'negative_wallet_balance',
     }));
 
+    const paymentAlerts = this.store.paymentReconciliation
+      ? await this.store.paymentReconciliation()
+      : [];
+
     await this.recordIdentity(actorUserId, 'platform.billing.reconciliation_viewed', {
       alertCount: alerts.length,
+      paymentAlertCount: paymentAlerts.length,
     });
 
     return {
       alerts,
+      paymentAlerts: paymentAlerts.map((payment) => ({
+        paymentIntentId: payment.paymentIntentId,
+        organizationId: payment.organizationId,
+        organizationName: payment.organizationName,
+        organizationSlug: payment.organizationSlug,
+        amountMinor: payment.amountMinor.toString(),
+        currency: payment.currency,
+        status: payment.status,
+        provider: payment.provider,
+        environment: payment.environment,
+        providerReference: payment.providerReference,
+        updatedAt: payment.updatedAt.toISOString(),
+      })),
       unmatchedTransactions: [] as const,
-      notAvailable: ['payment_provider_settlement', 'subscriptions', 'invoices'] as const,
+      notAvailable: ['provider_settlement_source', 'subscriptions', 'invoices'] as const,
     };
   }
 

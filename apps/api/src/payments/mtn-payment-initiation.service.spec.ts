@@ -123,7 +123,7 @@ describe('MtnPaymentInitiationService', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+      active: true,
     };
 
     const result = await service.initiateTopUp({
@@ -136,12 +136,18 @@ describe('MtnPaymentInitiationService', () => {
     });
 
     expect(result.status).toBe('INITIATED');
-    expect(result.referenceId).toBe('ref-1');
+    expect(result.referenceId).toMatch(/^[0-9a-f-]{36}$/);
     expect(tokenSpy).toHaveBeenCalled();
     expect(rtpSpy).toHaveBeenCalledWith(
       expect.objectContaining({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       'tok',
-      expect.objectContaining({ amount: '10000', currency: 'UGX', externalId: expect.any(String) }),
+      expect.objectContaining({
+        amount: '10000',
+        currency: 'UGX',
+        externalId: expect.any(String),
+        referenceId: result.referenceId,
+      }),
+      'SANDBOX',
     );
   });
 
@@ -154,7 +160,7 @@ describe('MtnPaymentInitiationService', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+      active: true,
     };
 
     const first = await service.initiateTopUp({
@@ -211,6 +217,28 @@ describe('MtnPaymentInitiationService', () => {
     })).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  it('fails closed when only production is active but its transport is unverified', async () => {
+    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken');
+    providerStore.configs['MTN_MOMO:PRODUCTION'] = {
+      credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
+      credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
+      callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
+      active: true,
+    };
+
+    await expect(
+      service.initiateTopUp({
+        organizationId: 'org-1',
+        actorUserId: 'user-1',
+        amountMinor: 10000n,
+        currency: 'UGX',
+        idempotencyKey: randomUUID(),
+        phoneNumber: '+256700000000',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(tokenSpy).not.toHaveBeenCalled();
+  });
+
   it('marks intent as RECONCILIATION_REQUIRED when MTN Request to Pay fails', async () => {
     vi.spyOn(mtnClient, 'getAccessToken').mockResolvedValue({ accessToken: 'tok', tokenType: 'Bearer', expiresIn: 3600 });
     vi.spyOn(mtnClient, 'requestToPay').mockRejectedValue(new Error('network error'));
@@ -219,7 +247,7 @@ describe('MtnPaymentInitiationService', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
-      active: false,
+      active: true,
     };
 
     await expect(service.initiateTopUp({

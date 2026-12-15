@@ -1,4 +1,14 @@
-import { BadRequestException, Body, Controller, Inject, Post, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Param,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { SessionGuard } from '../auth/session.guard.js';
 import { OrganizationGuard } from '../auth/organization.guard.js';
 import { CsrfGuard } from '../auth/csrf.guard.js';
@@ -57,7 +67,7 @@ export class PaymentIntentsController {
     if (typeof input.phoneNumber !== 'string' || !PHONE.test(input.phoneNumber))
       invalid('Enter a valid Ugandan MTN phone number (e.g. +256700000000).');
 
-    return this.mtnInitiation.initiateTopUp({
+    const result = await this.mtnInitiation.initiateTopUp({
       organizationId: context.organizationId,
       actorUserId: principal.userId,
       amountMinor: BigInt(input.amountMinor as string),
@@ -65,5 +75,37 @@ export class PaymentIntentsController {
       idempotencyKey: input.idempotencyKey as string,
       phoneNumber: input.phoneNumber as string,
     });
+    return {
+      intentId: result.intent.id,
+      organizationId: result.intent.organizationId,
+      amountMinor: result.intent.amountMinor.toString(),
+      currency: result.intent.currency,
+      status: result.status,
+      referenceId: result.referenceId,
+      provider: result.intent.provider,
+      environment: result.intent.environment,
+    };
+  }
+
+  @Get('payments/intents/:intentId')
+  @UseGuards(SessionGuard, OrganizationGuard, CsrfGuard)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('billing:read')
+  async status(
+    @CurrentOrganization() context: { organizationId: string },
+    @Param('intentId') intentId: string,
+  ) {
+    if (!UUID.test(intentId)) {
+      throw new NotFoundException({
+        error: { code: 'payment_intent_not_found', message: 'Payment intent not found.' },
+      });
+    }
+    const status = await this.mtnInitiation.getIntentStatus(context.organizationId, intentId);
+    if (!status) {
+      throw new NotFoundException({
+        error: { code: 'payment_intent_not_found', message: 'Payment intent not found.' },
+      });
+    }
+    return { intentId, status };
   }
 }
