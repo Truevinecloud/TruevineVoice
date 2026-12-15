@@ -74,8 +74,10 @@ const memberships = [
   },
 ];
 const api = createServer((request, response) => {
-  requestLog.push(`${request.method} ${request.url}`);
+  const requestEntry = { method: request.method, url: request.url, status: null };
+  requestLog.push(requestEntry);
   const json = (status, value) => {
+    requestEntry.status = status;
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
   };
@@ -140,6 +142,7 @@ const api = createServer((request, response) => {
       'content-length': body.length,
     };
     if (match) headers['content-range'] = `bytes ${start}-${end}/${wav.length}`;
+    requestEntry.status = match ? 206 : 200;
     response.writeHead(match ? 206 : 200, headers);
     response.end(body);
     return;
