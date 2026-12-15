@@ -277,6 +277,7 @@
 
 .play {
   min-width: 44px;
+  min-height: 44px;
   border-radius: 0.65rem;
 }
 
