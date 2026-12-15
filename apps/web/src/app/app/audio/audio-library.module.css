@@ -299,7 +299,7 @@
   cursor: pointer;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 768px) {
   .transport {
     gap: 0.25rem;
   }
