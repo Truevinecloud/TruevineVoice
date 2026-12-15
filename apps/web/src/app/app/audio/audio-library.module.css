@@ -171,7 +171,7 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  max-width: 100%;
+  max-width: calc(100% - 1.5rem);
   width: 100%;
   box-sizing: border-box;
 }
@@ -340,7 +340,6 @@
   align-items: flex-end;
   gap: 0.5rem;
   min-width: 0;
-  padding-right: 1rem;
 }
 
 @media (min-width: 700px) {
