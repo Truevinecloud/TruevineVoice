@@ -51,6 +51,9 @@
   .organizations-table td:nth-child(4) {
     width: 35%;
   }
+  .organizations-table td:nth-child(4) {
+    white-space: nowrap;
+  }
   .organizations-table th:nth-child(5),
   .organizations-table td:nth-child(5) {
     width: 13%;
