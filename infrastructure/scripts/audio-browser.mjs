@@ -313,12 +313,13 @@ try {
     await page.getByRole('button', { name: 'Stop recording' }).click();
     await page.getByLabel('Recording preview', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
-    await page.getByRole('button', { name: 'Discard recording' }).click();
-    assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
-    assert.equal(uploadRequests, 0);
+      await page.getByRole('button', { name: 'Discard recording' }).click();
+      assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
+      assert.equal(uploadRequests, 0);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-    // Open Upload modal and test file validation
-    await page.getByRole('button', { name: 'Upload audio' }).click();
+      // Open Upload modal and test file validation
+      await page.getByRole('button', { name: 'Upload audio' }).click();
     const fileInput = page.getByLabel('Audio file', { exact: true });
     await fileInput.setInputFiles({
       name: 'invalid.txt',
