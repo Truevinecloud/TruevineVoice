@@ -54,6 +54,7 @@ describe('proxy allowlist', () => {
       'POST /organizations/abc/wallet/top-ups',
       'GET /organizations/abc/contacts',
       'GET /organizations/abc/audio-assets',
+      'GET /organizations/abc/audio-assets/quota',
       'GET /organizations/abc/audio-assets/voices',
       'POST /organizations/abc/audio-assets/recordings',
       'POST /organizations/abc/audio-assets/tts',
