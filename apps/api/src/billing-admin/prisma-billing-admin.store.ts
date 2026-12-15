@@ -118,6 +118,20 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
             lastEntryAt: group._max.createdAt ?? null,
           };
         });
+      for (const reservation of reservationGroups.filter(
+        (group) => group.organizationId === organization.id,
+      )) {
+        if (walletBalances.some((balance) => balance.currency === reservation.currency)) continue;
+        const reservedMinor = reservation._sum.amountMinor ?? 0n;
+        walletBalances.push({
+          currency: reservation.currency,
+          amountMinor: 0n,
+          availableMinor: -reservedMinor,
+          reservedMinor,
+          entryCount: 0,
+          lastEntryAt: null,
+        });
+      }
       const topUpRequests = topUpGroups
         .filter((group) => group.organizationId === organization.id)
         .map((group) => ({
