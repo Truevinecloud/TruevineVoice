@@ -45,14 +45,25 @@ async function readSection<T>(path: string): Promise<SectionResult<T>> {
 export async function fetchBilling(
   organizationId: string,
   cursor?: string,
+  filters?: {
+    type?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  },
 ): Promise<BillingResult> {
   const root = `/organizations/${encodeURIComponent(organizationId)}`;
+  const params = new URLSearchParams();
+  if (cursor) params.set('cursor', cursor);
+  for (const key of ['type', 'status', 'from', 'to'] as const) {
+    const value = filters?.[key];
+    if (value) params.set(key, value);
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : '';
   const [wallet, billing, transactions] = await Promise.all([
     readSection<Wallet>(`${root}/wallet`),
     readSection<Billing>(`${root}/billing`),
-    readSection<Transactions>(
-      `${root}/wallet/transactions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
-    ),
+    readSection<Transactions>(`${root}/wallet/transactions${suffix}`),
   ]);
   return { wallet, billing, transactions };
 }

@@ -36,6 +36,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
   async walletEntries() {
     return [];
   }
+  async walletEntry(_organizationId: string, entryId: string) {
+    return this.entries.get(entryId);
+  }
   async topUpRequests() {
     return [];
   }

@@ -165,7 +165,13 @@ export class MtnCallbackProcessor {
     const mtmStatus = mtnStatus.status as 'SUCCESSFUL' | 'FAILED' | 'PENDING';
 
     // Record callback evidence durably
-    await this.recordCallbackEvent(externalId, intent.organizationId, intent.id, mtmStatus, true);
+    await this.recordCallbackEvent(
+      externalId,
+      intent.organizationId,
+      intent.id,
+      mtmStatus,
+      false,
+    );
 
     // Only credit wallet on authoritative SUCCESSFUL status
     if (mtmStatus === 'SUCCESSFUL') {
@@ -173,6 +179,13 @@ export class MtnCallbackProcessor {
       const currentStatus = intent.status;
       if (currentStatus === 'SUCCEEDED' || currentStatus === 'FAILED' || currentStatus === 'EXPIRED') {
         // Already resolved - idempotent, no duplicate credit
+        await this.recordCallbackEvent(
+          externalId,
+          intent.organizationId,
+          intent.id,
+          mtmStatus,
+          true,
+        );
         return {
           status: 'already_resolved',
           referenceId: externalId,
@@ -181,9 +194,22 @@ export class MtnCallbackProcessor {
       }
 
       await this.creditWallet(intent);
-      await this.paymentIntents.updateStatus(organizationId, intent.id, 'SUCCEEDED');
+      await this.recordCallbackEvent(
+        externalId,
+        intent.organizationId,
+        intent.id,
+        mtmStatus,
+        true,
+      );
     } else if (mtmStatus === 'FAILED') {
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'FAILED');
+      await this.recordCallbackEvent(
+        externalId,
+        intent.organizationId,
+        intent.id,
+        mtmStatus,
+        true,
+      );
     } else {
       // PENDING - leave for reconciliation
       await this.paymentIntents.updateStatus(organizationId, intent.id, 'VERIFYING');

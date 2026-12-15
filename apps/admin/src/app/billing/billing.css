@@ -34,6 +34,43 @@
   table-layout: fixed;
   margin-block: 0.75rem;
 }
+@container (min-width: 52.01rem) {
+  .organizations-table td {
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .organizations-table th:nth-child(1),
+  .organizations-table td:nth-child(1) {
+    width: 20%;
+  }
+  .organizations-table th:nth-child(2),
+  .organizations-table td:nth-child(2) {
+    width: 10%;
+  }
+  .organizations-table th:nth-child(3),
+  .organizations-table td:nth-child(3) {
+    width: 12%;
+  }
+  .organizations-table th:nth-child(4),
+  .organizations-table td:nth-child(4) {
+    width: 35%;
+  }
+  .organizations-table td:nth-child(4) {
+    white-space: nowrap;
+  }
+  .organizations-table td:nth-child(4) > div,
+  .organizations-table td:nth-child(5) > div {
+    white-space: nowrap;
+  }
+  .organizations-table th:nth-child(5),
+  .organizations-table td:nth-child(5) {
+    width: 13%;
+  }
+  .organizations-table th:nth-child(6),
+  .organizations-table td:nth-child(6) {
+    width: 10%;
+  }
+}
 .billing-table td {
   height: 54px;
   padding: 0.4rem;

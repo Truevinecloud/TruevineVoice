@@ -47,6 +47,7 @@ describe('proxy allowlist', () => {
       'DELETE /organizations/abc/roles/role-1/assignments/user-1',
       'GET /organizations/abc/wallet',
       'GET /organizations/abc/wallet/transactions',
+      'GET /organizations/abc/wallet/transactions/entry-1',
       'GET /organizations/abc/billing',
       'PATCH /organizations/abc/billing',
       'PATCH /organizations/abc/spending-cap',

@@ -29,6 +29,12 @@ interface BillingViewProps {
   readonly transactions: SectionResult<Transactions>;
   /** Cursor the server-rendered page was loaded with, so a retry stays on the same page. */
   readonly transactionsCursor?: string | null;
+  readonly transactionFilters?: {
+    readonly type?: string;
+    readonly status?: string;
+    readonly from?: string;
+    readonly to?: string;
+  };
 }
 
 export function BillingView({
@@ -38,6 +44,7 @@ export function BillingView({
   billing,
   transactions,
   transactionsCursor,
+  transactionFilters,
 }: BillingViewProps) {
   const [walletState, setWalletState] = useState<SectionResult<Wallet>>({
     data: wallet.data ?? null,
@@ -82,9 +89,15 @@ export function BillingView({
   }
 
   function retryTransactions(): void {
-    const cursor = transactionsCursor ? `?cursor=${encodeURIComponent(transactionsCursor)}` : '';
+    const params = new URLSearchParams();
+    if (transactionsCursor) params.set('cursor', transactionsCursor);
+    for (const key of ['type', 'status', 'from', 'to'] as const) {
+      const value = transactionFilters?.[key];
+      if (value) params.set(key, value);
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
     void retrySection<Transactions>(
-      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${cursor}`,
+      `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${suffix}`,
       setTransactionsState,
     );
   }
@@ -143,7 +156,21 @@ export function BillingView({
             </>
           ) : walletState.data !== null ? (
             <>
-              <p className="billing-balance">{formatUgx(walletState.data.amountMinor)}</p>
+              <p className="billing-balance">{formatUgx(walletState.data.availableMinor)}</p>
+              <dl className="billing-summary">
+                <div>
+                  <dt>Available funds</dt>
+                  <dd>{formatUgx(walletState.data.availableMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Reserved funds</dt>
+                  <dd>{formatUgx(walletState.data.reservedMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Ledger balance</dt>
+                  <dd>{formatUgx(walletState.data.amountMinor)}</dd>
+                </div>
+              </dl>
             </>
           ) : (
             <p role="status">Loading wallet balance…</p>
@@ -201,6 +228,35 @@ export function BillingView({
         title="Transaction history"
         description="Confirmed wallet entries for this organization."
       >
+        <form className="billing-filters" method="get">
+          <input type="hidden" name="organization" value={organizationId} />
+          <label>
+            Type
+            <select name="type" defaultValue={transactionFilters?.type ?? ''}>
+              <option value="">All types</option>
+              <option value="CREDIT">Credits</option>
+              <option value="DEBIT">Debits</option>
+              <option value="REFUND">Refunds</option>
+              <option value="ADJUSTMENT">Adjustments</option>
+            </select>
+          </label>
+          <label>
+            Status
+            <select name="status" defaultValue={transactionFilters?.status ?? ''}>
+              <option value="">All statuses</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
+          </label>
+          <label>
+            From
+            <input type="date" name="from" defaultValue={transactionFilters?.from ?? ''} />
+          </label>
+          <label>
+            To
+            <input type="date" name="to" defaultValue={transactionFilters?.to ?? ''} />
+          </label>
+          <button type="submit">Apply filters</button>
+        </form>
         {transactionsState.error !== null && transactionsState.data === null ? (
           <>
             <p className="notice form-error" role="alert">
@@ -242,6 +298,12 @@ export function BillingView({
                         <td data-label="Description">
                           <details>
                             <summary>{entry.description}</summary>
+                            Type: {entry.type}
+                            <br />
+                            Status: {entry.status}
+                            <br />
+                            Reference: {entry.reference}
+                            <br />
                             {entry.description}
                             <br />
                             Entry: {entry.id}
@@ -256,7 +318,7 @@ export function BillingView({
             )}
             {transactionsState.data?.nextCursor && (
               <a
-                href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}`}
+                href={`/app/billing?organization=${encodeURIComponent(organizationId)}&cursor=${encodeURIComponent(transactionsState.data.nextCursor)}${transactionFilters?.type ? `&type=${encodeURIComponent(transactionFilters.type)}` : ''}${transactionFilters?.status ? `&status=${encodeURIComponent(transactionFilters.status)}` : ''}${transactionFilters?.from ? `&from=${encodeURIComponent(transactionFilters.from)}` : ''}${transactionFilters?.to ? `&to=${encodeURIComponent(transactionFilters.to)}` : ''}`}
               >
                 Older transactions
               </a>

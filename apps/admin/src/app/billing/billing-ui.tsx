@@ -44,6 +44,8 @@ function Details({ label, children }: { label: string; children: ReactNode }) {
 export type WalletBalance = {
   currency: string;
   amountMinor: string;
+  availableMinor?: string;
+  reservedMinor?: string;
   entryCount: number;
   lastEntryAt: string | null;
 };
@@ -70,7 +72,13 @@ export type OrganizationBilling = {
 
 export type OverviewView = {
   organizations: { total: number };
-  walletTotals: Array<{ currency: string; amountMinor: string; entryCount: number }>;
+  walletTotals: Array<{
+    currency: string;
+    amountMinor: string;
+    availableMinor?: string;
+    reservedMinor?: string;
+    entryCount: number;
+  }>;
   topUpRequests: { total: number };
   notAvailable: string[];
 };
@@ -207,7 +215,11 @@ export function OverviewPanels({ overview }: { overview: OverviewView }) {
         {overview.walletTotals.map((total) => (
           <div className="health-card min-w-0" key={total.currency}>
             <span>Ledger balance</span>
-            <strong>{money(total.amountMinor, total.currency)}</strong>
+            <strong>{money(total.availableMinor ?? total.amountMinor, total.currency)}</strong>
+            <small>
+              {money(total.reservedMinor ?? '0', total.currency)} reserved ·{' '}
+              {money(total.amountMinor, total.currency)} ledger
+            </small>
             <small>{total.entryCount} entries</small>
           </div>
         ))}
@@ -225,7 +237,7 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
   }
   return (
     <div className="table-wrap">
-      <table className="billing-table">
+      <table className="billing-table organizations-table">
         <thead>
           <tr>
             <th>Organization</th>
@@ -256,8 +268,11 @@ export function OrganizationsTable({ organizations }: { organizations: Organizat
                 {organization.walletBalances.length === 0
                   ? 'No wallet entries'
                   : organization.walletBalances.map((balance) => (
-                      <div key={balance.currency}>
-                        {money(balance.amountMinor, balance.currency)} ({balance.entryCount})
+                       <div key={balance.currency}>
+                         <strong>{money(balance.availableMinor ?? balance.amountMinor, balance.currency)}</strong>{' '}
+                         available · {money(balance.reservedMinor ?? '0', balance.currency)} reserved
+                         <br />
+                         {money(balance.amountMinor, balance.currency)} ledger ({balance.entryCount})
                       </div>
                     ))}
               </td>

@@ -18,7 +18,15 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: mocks.refresh }),
 }));
 const data = {
-  wallet: { data: { currency: 'UGX' as const, amountMinor: '9007199254740993' }, error: null },
+  wallet: {
+    data: {
+      currency: 'UGX' as const,
+      amountMinor: '9007199254740993',
+      reservedMinor: '1000',
+      availableMinor: '9007199254740993',
+    },
+    error: null,
+  },
   billing: {
     data: {
       profile: null,
@@ -42,8 +50,11 @@ const data = {
           id: 'entry',
           currency: 'UGX' as const,
           amountMinor: '10000',
+          reference: 'payment-topup:entry',
           createdAt: '2026-10-19',
           description: 'Confirmed payment',
+          type: 'CREDIT' as const,
+          status: 'COMPLETED' as const,
         },
       ],
       nextCursor: null,
@@ -73,7 +84,7 @@ describe('billing-only customer screen', () => {
     expect(markup).toContain('UGX 9,007,199,254,740,993');
     expect(markup).toContain('19 Oct 2026, 00:00 UTC');
     expect(markup).toContain('Edit billing details');
-    expect(markup).not.toContain('<form');
+    expect(markup).toContain('Apply filters');
     for (const label of [
       'Transaction history',
       'Confirmed payment',
@@ -83,7 +94,12 @@ describe('billing-only customer screen', () => {
     ])
       expect(markup).toContain(label);
     expect(markup).not.toMatch(/Launch campaign|Edit contacts|href="[^"]*campaign/);
-    expect(mocks.billing).toHaveBeenCalledWith('a', undefined);
+    expect(mocks.billing).toHaveBeenCalledWith('a', undefined, {
+      type: undefined,
+      status: undefined,
+      from: undefined,
+      to: undefined,
+    });
   });
   it('refuses unauthorized or foreign tenant selection before reading billing data', async () => {
     mocks.session.mockResolvedValue(session());
@@ -128,7 +144,7 @@ describe('billing-only customer screen', () => {
         transactions={{ data: { entries: [], nextCursor: 'cursor' }, error: null }}
       />,
     );
-    expect(markup).not.toContain('<form');
+    expect(markup).toContain('Apply filters');
     expect(markup).not.toContain('Edit billing details');
     expect(markup).not.toContain('Request top-up');
     expect(markup).toContain('organization=a&amp;cursor=cursor');

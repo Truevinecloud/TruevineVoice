@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Param,
   Post,
   Patch,
   Query,
@@ -39,9 +40,27 @@ export class BillingController {
   @RequireOrganizationPermission('wallet:read')
   transactions(
     @CurrentOrganization() context: { organizationId: string },
-    @Query('cursor') cursor?: string,
+    @Query()
+    query: {
+      cursor?: string;
+      type?: string;
+      status?: string;
+      from?: string;
+      to?: string;
+    },
   ) {
-    return this.billingService.transactions(context.organizationId, cursor);
+    return this.billingService.transactions(context.organizationId, query.cursor, query);
+  }
+
+  @Get('wallet/transactions/:transactionId')
+  @UseGuards(SessionGuard, OrganizationGuard, CsrfGuard)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('wallet:read')
+  transaction(
+    @CurrentOrganization() context: { organizationId: string },
+    @Param('transactionId') transactionId: string,
+  ) {
+    return this.billingService.transaction(context.organizationId, transactionId);
   }
 
   @Get('billing')

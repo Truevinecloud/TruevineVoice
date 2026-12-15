@@ -1,6 +1,8 @@
 export interface BillingAdminWalletBalance {
   readonly currency: string;
   readonly amountMinor: bigint;
+  readonly availableMinor?: bigint;
+  readonly reservedMinor?: bigint;
   readonly entryCount: number;
   readonly lastEntryAt: Date | null;
 }
@@ -32,6 +34,11 @@ export interface BillingAdminWalletEntry {
   readonly reference: string;
   readonly description: string;
   readonly createdAt: Date;
+}
+export interface BillingAdminWalletEntryFilters {
+  readonly type?: 'CREDIT' | 'DEBIT' | 'REFUND' | 'ADJUSTMENT';
+  readonly from?: Date;
+  readonly to?: Date;
 }
 
 export interface BillingAdminTopUpRequest {
@@ -68,7 +75,13 @@ export interface BillingAdminWalletAdjustmentResult {
 export interface BillingAdminStore {
   listOrganizations(input: BillingAdminOrganizationQuery): Promise<readonly BillingAdminOrganizationSummary[]>;
   findOrganization(id: string): Promise<BillingAdminOrganizationSummary | undefined>;
-  walletEntries(organizationId: string, cursor: string | undefined, limit: number): Promise<readonly BillingAdminWalletEntry[]>;
+  walletEntries(
+    organizationId: string,
+    cursor: string | undefined,
+    limit: number,
+    filters?: BillingAdminWalletEntryFilters,
+  ): Promise<readonly BillingAdminWalletEntry[]>;
+  walletEntry(organizationId: string, entryId: string): Promise<BillingAdminWalletEntry | undefined>;
   topUpRequests(input: { organizationId?: string; limit: number }): Promise<readonly BillingAdminTopUpRequest[]>;
   adjustWallet(input: BillingAdminWalletAdjustmentInput): Promise<BillingAdminWalletAdjustmentResult>;
 }

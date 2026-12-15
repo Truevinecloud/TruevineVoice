@@ -44,10 +44,22 @@ export class BillingAdminController {
   @RequirePlatformPermission('platform:billing:read')
   walletTransactions(
     @Param('organizationId') organizationId: string,
-    @Query('cursor') cursor: string | undefined,
+    @Query()
+    query: { cursor?: string; type?: string; from?: string; to?: string },
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.billing.walletEntries(principal.userId, organizationId, cursor);
+    return this.billing.walletEntries(principal.userId, organizationId, query.cursor, query);
+  }
+
+  @Get('organizations/:organizationId/wallet/transactions/:transactionId')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:billing:read')
+  walletTransaction(
+    @Param('organizationId') organizationId: string,
+    @Param('transactionId') transactionId: string,
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.billing.walletEntry(principal.userId, organizationId, transactionId);
   }
 
   @Get('payments')

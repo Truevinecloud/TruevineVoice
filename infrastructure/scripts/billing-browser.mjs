@@ -15,7 +15,12 @@ const membership = {
   role: 'BILLING',
   permissions: ['billing:read', 'wallet:read', 'billing:update', 'organization:read'],
 };
-const wallet = { currency: 'UGX', amountMinor: '56900' };
+const wallet = {
+  currency: 'UGX',
+  amountMinor: '56900',
+  reservedMinor: '0',
+  availableMinor: '56900',
+};
 const createdAt = '2026-11-30T13:45:00Z';
 const entry = {
   ...wallet,

@@ -455,8 +455,10 @@ describe('RBAC-012 cross-tenant release blocker', () => {
     expect((await http(ua, 'delete', root(a) + '/invitations/' + invitationB)).status).toBe(404);
     const foreign = await http(ua, 'get', root(a) + '/wallet/transactions?cursor=' + entryB);
     const absent = await http(ua, 'get', root(a) + '/wallet/transactions?cursor=' + randomUUID());
+    const foreignDetail = await http(ua, 'get', root(a) + '/wallet/transactions/' + entryB);
     expect(foreign.status).toBe(404);
     expect(foreign.body).toEqual(absent.body);
+    expect(foreignDetail.status).toBe(404);
     expect(await snapshot(b)).toBe(before);
   });
   it('cannot broaden scope with forged body/query identifiers, search, arrays or bulk targets', async () => {
