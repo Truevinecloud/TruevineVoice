@@ -27,6 +27,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
   ];
   private entries = new Map<string, BillingAdminWalletEntry>();
 
+  async overview() {
+    return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
+  }
   async listOrganizations() {
     return this.organizations;
   }
@@ -72,6 +75,57 @@ class FakeBillingAdminStore implements BillingAdminStore {
 }
 
 describe('BillingAdminService adjustments', () => {
+  it('returns platform-wide totals from the aggregate store, including pending amounts', async () => {
+    const store = new FakeBillingAdminStore();
+    store.overview = async () => ({
+      organizationCount: 600,
+      walletTotals: [
+        {
+          currency: 'UGX',
+          amountMinor: 5000n,
+          availableMinor: 4000n,
+          reservedMinor: 1000n,
+          entryCount: 2,
+          lastEntryAt: null,
+        },
+      ],
+      topUpRequests: [
+        {
+          currency: 'UGX',
+          requestCount: 2,
+          totalRequestedMinor: 60900n,
+          lastRequestedAt: null,
+        },
+      ],
+    });
+    const audit = new FakeAuditStore();
+    const module = await Test.createTestingModule({
+      providers: [
+        BillingAdminService,
+        { provide: BILLING_ADMIN_STORE, useValue: store },
+        { provide: AUDIT_STORE, useValue: audit },
+        { provide: AUDITOR_STORE, useValue: { platformAuditEvents: async () => [] } },
+      ],
+    }).compile();
+
+    const result = await module.get(BillingAdminService).overview('user-1');
+
+    expect(result.organizations.total).toBe(600);
+    expect(result.walletTotals).toEqual([
+      {
+        currency: 'UGX',
+        amountMinor: '5000',
+        availableMinor: '4000',
+        reservedMinor: '1000',
+        entryCount: 2,
+      },
+    ]);
+    expect(result.topUpRequests).toEqual({
+      total: 2,
+      totals: [{ currency: 'UGX', requestCount: 2, totalRequestedMinor: '60900' }],
+    });
+  });
+
   it('returns the created entry and leaves success evidence to the store transaction', async () => {
     const store = new FakeBillingAdminStore();
     const audit = new FakeAuditStore();

@@ -169,6 +169,15 @@ function Audit() {
   );
 }
 
+function resultingBalance(current: string, change: string): string | null {
+  if (!/^-?[0-9]+$/.test(current) || !/^-?[0-9]+$/.test(change)) return null;
+  try {
+    return (BigInt(current) + BigInt(change)).toString();
+  } catch {
+    return null;
+  }
+}
+
 function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () => void }) {
   const [open, show] = useState(false);
   const [preview, review] = useState<WalletAdjustmentPreview>();
@@ -181,6 +190,8 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
     show(false);
     review(undefined);
     setError('');
+    setAmount('');
+    setReason('');
   }
   async function confirm() {
     if (!preview || busy) return;
@@ -230,12 +241,21 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const currentBalance =
+                  org.walletBalances.find((balance) => balance.currency === 'UGX')?.amountMinor ?? '0';
+                const nextBalance = resultingBalance(currentBalance, amount.trim());
+                if (nextBalance === null) {
+                  setError('Enter a valid whole-number adjustment amount.');
+                  return;
+                }
                 review({
                   organizationId: org.id,
                   organizationName: org.name,
                   amountMinor: amount,
                   currency: 'UGX',
                   reason: reason.trim(),
+                  currentBalanceMinor: currentBalance,
+                  resultingBalanceMinor: nextBalance,
                 });
               }}
             >
@@ -245,6 +265,15 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
               <p className="footnote">
                 Enter a positive whole amount to credit or a negative amount to debit. Review before
                 recording.
+              </p>
+              <p className="footnote">
+                Current ledger balance:{' '}
+                <strong>
+                  {money(
+                    org.walletBalances.find((balance) => balance.currency === 'UGX')?.amountMinor ?? '0',
+                    'UGX',
+                  )}
+                </strong>
               </p>
               <label>
                 Amount (UGX)
@@ -280,6 +309,11 @@ function Adjustment({ org, onSaved }: { org: OrganizationBilling; onSaved: () =>
                   Cancel
                 </button>
               </div>
+              {error && (
+                <p className="notice form-error" role="alert">
+                  {error}
+                </p>
+              )}
             </form>
           )}
         </ModalDialog>
@@ -379,13 +413,15 @@ function Directory({
                 {payments ? (
                   <>
                     <p className="footnote">
-                      Latest requests only. Pending requests are not collected funds.
+                      Pending requests are not collected funds. Use the page controls to review older requests.
                     </p>
-                    <Read<{ payments: PaymentRow[] }>
+                    <Pages<{ payments: PaymentRow[]; nextCursor: string | null }>
+                      key={org?.id ?? 'all-organizations'}
+                      label="Payment requests"
                       path={`payments${org ? '?organizationId=' + encodeURIComponent(org.id) : ''}`}
                     >
                       {(data) => <PaymentsTable payments={data.payments} />}
-                    </Read>
+                    </Pages>
                   </>
                 ) : (
                   org && (

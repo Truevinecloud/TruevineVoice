@@ -12,6 +12,19 @@ function roleLabel(role: string): string {
   return role.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function sumMinor(values: readonly string[]): string | null {
+  let total = 0n;
+  for (const value of values) {
+    if (!/^[0-9]+$/.test(value.trim())) return null;
+    try {
+      total += BigInt(value.trim());
+    } catch {
+      return null;
+    }
+  }
+  return total.toString();
+}
+
 /**
  * Organization dashboard.
  *
@@ -79,6 +92,9 @@ export default async function DashboardPage({
   const loadedCampaigns = campaigns ?? null;
   const campaignSummary = loadedCampaigns === null ? null : summarizeCampaigns(loadedCampaigns);
   const organizationParam = `organization=${encodeURIComponent(organizationId)}`;
+  const pendingTopUps = billing?.billing.data?.topUps;
+  const pendingTopUpTotal =
+    pendingTopUps === undefined ? null : sumMinor(pendingTopUps.map((topUp) => topUp.amountMinor));
 
   return (
     <>
@@ -91,8 +107,8 @@ export default async function DashboardPage({
       <dl className="dashboard-metrics" aria-label="Key workspace metrics">
         {canReadBilling && (
           <div>
-            <dt>Confirmed wallet balance</dt>
-            <dd>{billing?.wallet.data ? formatUgx(billing.wallet.data.amountMinor) : 'Unavailable'}</dd>
+            <dt>Available wallet balance</dt>
+            <dd>{billing?.wallet.data ? formatUgx(billing.wallet.data.availableMinor) : 'Unavailable'}</dd>
           </div>
         )}
         {canReadCampaigns && (
@@ -198,11 +214,34 @@ export default async function DashboardPage({
       )}
 
       {canReadBilling && (
-        <SectionCard title="Billing" description="Confirmed wallet balance from ledger records.">
+        <SectionCard title="Billing" description="Confirmed wallet data for this organization.">
           {billing?.wallet.data ? (
-            <p className="field-hint">
-              Confirmed balance: <strong>{formatUgx(billing.wallet.data.amountMinor)}</strong>. Available/reserved breakdown is shown in Billing when supported. <a href={`/app/billing?${organizationParam}`}>Open billing</a>
-            </p>
+            <>
+              <dl className="dashboard-billing-summary">
+                <div>
+                  <dt>Available</dt>
+                  <dd>{formatUgx(billing.wallet.data.availableMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Reserved</dt>
+                  <dd>{formatUgx(billing.wallet.data.reservedMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Confirmed ledger</dt>
+                  <dd>{formatUgx(billing.wallet.data.amountMinor)}</dd>
+                </div>
+                <div>
+                  <dt>Pending top-ups</dt>
+                  <dd>{pendingTopUpTotal === null ? 'Unavailable' : formatUgx(pendingTopUpTotal)}</dd>
+                </div>
+              </dl>
+              <p className="field-hint">
+                Pending top-ups are requests only and never represent spendable funds.
+              </p>
+              <a className="button-primary" href={`/app/billing?${organizationParam}`}>
+                Open Billing
+              </a>
+            </>
           ) : (
             <p className="notice notice-error" role="alert">Billing information could not be loaded.</p>
           )}

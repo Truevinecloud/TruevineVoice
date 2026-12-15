@@ -50,6 +50,14 @@
   border-top: 1px solid var(--app-line);
   padding-top: 0.65rem;
 }
+.customer-billing .billing-summary-card {
+  display: grid;
+  align-content: start;
+  gap: 0.2rem;
+}
+.customer-billing .billing-summary-card--primary {
+  border-top-color: var(--app-brand);
+}
 .customer-billing .billing-summary dt {
   color: var(--app-muted);
   font-size: 0.8rem;
@@ -58,6 +66,20 @@
   margin: 0.2rem 0 0;
   overflow-wrap: anywhere;
   font-weight: 700;
+}
+.customer-billing .billing-summary small,
+.billing-pending-summary span {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+}
+.billing-pending-summary {
+  display: grid;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+}
+.billing-pending-summary strong {
+  color: var(--app-brand);
+  font-size: 1.35rem;
 }
 .customer-billing .billing-filters {
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -75,10 +97,41 @@
   min-width: 0;
   width: 100%;
 }
+.billing-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.billing-filter-actions > * {
+  flex: 1 1 8rem;
+  text-align: center;
+}
+.button-small {
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.78rem;
+}
+.billing-record-details {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.billing-record-details code {
+  color: var(--app-muted);
+  font-size: 0.78rem;
+}
+.billing-record-details .button-row {
+  margin-top: 0.15rem;
+}
 @media (max-width: 700px) {
   .customer-billing .billing-summary,
   .customer-billing .billing-filters {
     grid-template-columns: 1fr;
+  }
+  .billing-filter-actions {
+    width: 100%;
   }
 }
 .customer-billing .table {
@@ -94,7 +147,6 @@
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .customer-billing .billing-requests {
   margin: 0;

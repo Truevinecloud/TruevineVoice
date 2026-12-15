@@ -78,14 +78,17 @@ const api = createServer(async (req, res) => {
     '/billing': { profile, topUps: [payment], collectionAvailable: false },
     '/overview': {
       organizations: { total: 1 },
-      topUpRequests: { total: 1 },
+      topUpRequests: {
+        total: 1,
+        totals: [{ currency: 'UGX', requestCount: 1, totalRequestedMinor: '5000' }],
+      },
       walletTotals: org.walletBalances,
       notAvailable: ['invoices'],
     },
     '/wallet': wallet,
     '/wallet/transactions': { entries: [entry], nextCursor: null },
     '/organizations': { organizations: [org], nextCursor: null },
-    '/payments': { payments: [payment] },
+    '/payments': { payments: [payment], nextCursor: null },
     '/reconciliation': { alerts: [], notAvailable: ['settlement'] },
     '/audit': {
       events: [

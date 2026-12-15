@@ -67,9 +67,10 @@ export class BillingAdminController {
   @RequirePlatformPermission('platform:billing:read')
   payments(
     @Query('organizationId') organizationId: string | undefined,
+    @Query('cursor') cursor: string | undefined,
     @CurrentPrincipal() principal: Principal,
   ) {
-    return this.billing.payments(principal.userId, organizationId);
+    return this.billing.payments(principal.userId, organizationId, cursor);
   }
 
   @Get('reconciliation')

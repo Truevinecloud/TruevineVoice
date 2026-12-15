@@ -1,5 +1,5 @@
 ﻿import Link from 'next/link';
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import type { PlatformRole } from '@truevine/auth/client';
 
 export type BillingOperator = { platformRole: PlatformRole };
@@ -79,7 +79,14 @@ export type OverviewView = {
     reservedMinor?: string;
     entryCount: number;
   }>;
-  topUpRequests: { total: number };
+  topUpRequests: {
+    total: number;
+    totals?: Array<{
+      currency: string;
+      requestCount: number;
+      totalRequestedMinor: string;
+    }>;
+  };
   notAvailable: string[];
 };
 
@@ -201,6 +208,7 @@ export function AccessNotice({ status }: { status: number | null }) {
 }
 
 export function OverviewPanels({ overview }: { overview: OverviewView }) {
+  const pendingTotals = overview.topUpRequests.totals ?? [];
   return (
     <>
       <section className="health-grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" aria-label="Billing overview">
@@ -211,21 +219,33 @@ export function OverviewPanels({ overview }: { overview: OverviewView }) {
         <div className="health-card min-w-0">
           <span>Top-up requests</span>
           <strong>{overview.topUpRequests.total}</strong>
+          {pendingTotals.length === 0 ? (
+            <small>No pending amount recorded</small>
+          ) : (
+            pendingTotals.map((total) => (
+              <small key={total.currency}>
+                {money(total.totalRequestedMinor, total.currency)} requested · {total.requestCount}{' '}
+                {total.requestCount === 1 ? 'request' : 'requests'}
+              </small>
+            ))
+          )}
         </div>
         {overview.walletTotals.map((total) => (
           <div className="health-card min-w-0" key={total.currency}>
-            <span>Ledger balance</span>
+            <span>{total.currency} available funds</span>
             <strong>{money(total.availableMinor ?? total.amountMinor, total.currency)}</strong>
             <small>
-              {money(total.reservedMinor ?? '0', total.currency)} reserved ·{' '}
-              {money(total.amountMinor, total.currency)} ledger
+              {money(total.amountMinor, total.currency)} confirmed ledger ·{' '}
+              {money(total.reservedMinor ?? '0', total.currency)} reserved
             </small>
             <small>{total.entryCount} entries</small>
           </div>
         ))}
       </section>
       <p className="footnote">
-        Summary covers up to 500 organizations. Pending requests are excluded from ledger balances.
+        Available funds are confirmed ledger totals less active campaign reservations. Pending
+        top-ups are shown separately and never increase wallet balances. Organization directory
+        results are paginated independently from these platform-wide totals.
       </p>
     </>
   );
@@ -324,7 +344,7 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
           {payments.map((payment) => (
             <tr key={payment.id}>
               <td data-label="Organization">
-                <Details label={payment.organizationName}>
+                <Details label={entry.description}>
                   {payment.organizationName} · {payment.organizationSlug}
                   <br />
                   Request: {payment.id}
@@ -332,6 +352,9 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
                   Organization: {payment.organizationId}
                   <br />
                   Requested by: {payment.createdById}
+                  <div className="button-row">
+                    <CopyButton value={payment.id} label="Copy request ID" />
+                  </div>
                 </Details>
               </td>
               <td data-label="Amount">{money(payment.amountMinor, payment.currency)}</td>
@@ -410,12 +433,16 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
               <td data-label="When">{date(entry.createdAt)}</td>
               <td data-label="Amount">{money(entry.amountMinor, entry.currency)}</td>
               <td data-label="Description">
-                <Details label={entry.description}>
+                <Details label="View details">
                   {entry.description}
                   <br />
                   Reference: {entry.reference}
                   <br />
                   Entry: {entry.id}
+                  <div className="button-row">
+                    <CopyButton value={entry.reference} label="Copy reference" />
+                    <CopyButton value={entry.id} label="Copy entry ID" />
+                  </div>
                 </Details>
               </td>
             </tr>
@@ -423,6 +450,29 @@ export function WalletEntriesTable({ entries }: { entries: WalletEntryRow[] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      // Clipboard access is optional; the full value remains visible in
+      // the disclosure for keyboard and touch users.
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="quiet-button"
+      onClick={() => void copy()}
+      title={value}
+    >
+      {copied ? 'Copied' : label}
+    </button>
   );
 }
 export function BillingAuditTable({ events }: { events: AuditEventRow[] }) {
@@ -477,6 +527,8 @@ export type WalletAdjustmentPreview = {
   amountMinor: string;
   currency: string;
   reason: string;
+  currentBalanceMinor?: string;
+  resultingBalanceMinor?: string;
 };
 
 /**
@@ -516,8 +568,16 @@ export function WalletAdjustmentConfirmation({
       <dl>
         <dt>Organization</dt>
         <dd>{preview.organizationName}</dd>
+        <dt>Adjustment type</dt>
+        <dd>{preview.amountMinor.startsWith('-') ? 'Debit' : 'Credit'}</dd>
+        <dt>Currency</dt>
+        <dd>{preview.currency}</dd>
+        <dt>Current ledger balance</dt>
+        <dd>{money(preview.currentBalanceMinor ?? '', preview.currency)}</dd>
         <dt>Amount</dt>
         <dd>{money(preview.amountMinor, preview.currency)}</dd>
+        <dt>Resulting ledger balance</dt>
+        <dd>{money(preview.resultingBalanceMinor ?? '', preview.currency)}</dd>
         <dt>Reason</dt>
         <dd>{preview.reason}</dd>
       </dl>

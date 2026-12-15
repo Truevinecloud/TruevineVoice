@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   OrganizationsTable,
+  OverviewPanels,
   WalletEntriesTable,
   WalletAdjustmentConfirmation,
   type OrganizationBilling,
@@ -18,6 +19,36 @@ const preview: WalletAdjustmentPreview = {
 };
 
 describe('WalletAdjustmentConfirmation', () => {
+  it('labels platform-wide available, reserved and pending totals without a page cap', () => {
+    const markup = renderToStaticMarkup(
+      <OverviewPanels
+        overview={{
+          organizations: { total: 600 },
+          walletTotals: [
+            {
+              currency: 'UGX',
+              amountMinor: '5000',
+              availableMinor: '4000',
+              reservedMinor: '1000',
+              entryCount: 2,
+            },
+          ],
+          topUpRequests: {
+            total: 2,
+            totals: [{ currency: 'UGX', requestCount: 2, totalRequestedMinor: '60900' }],
+          },
+          notAvailable: [],
+        }}
+      />,
+    );
+    expect(markup).toContain('UGX available funds');
+    expect(markup).toContain('UGX 4,000');
+    expect(markup).toContain('UGX 1,000');
+    expect(markup).toContain('UGX 60,900 requested');
+    expect(markup).toContain('paginated independently');
+    expect(markup).not.toContain('up to 500 organizations');
+  });
+
   it('renders exact signed ledger amounts, UTC and expandable references', () => {
     const markup = renderToStaticMarkup(
       <WalletEntriesTable

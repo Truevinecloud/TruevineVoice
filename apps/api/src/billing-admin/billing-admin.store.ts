@@ -52,7 +52,14 @@ export interface BillingAdminTopUpRequest {
   readonly createdAt: Date;
 }
 
+export interface BillingAdminOverview {
+  readonly organizationCount: number;
+  readonly walletTotals: readonly BillingAdminWalletBalance[];
+  readonly topUpRequests: readonly BillingAdminTopUpSummary[];
+}
+
 export interface BillingAdminOrganizationQuery {
+  readonly organizationId?: string;
   readonly query?: string;
   readonly status?: 'ACTIVE' | 'SUSPENDED';
   readonly afterSlug?: string;
@@ -73,6 +80,7 @@ export interface BillingAdminWalletAdjustmentResult {
   readonly created: boolean;
 }
 export interface BillingAdminStore {
+  overview(): Promise<BillingAdminOverview>;
   listOrganizations(input: BillingAdminOrganizationQuery): Promise<readonly BillingAdminOrganizationSummary[]>;
   findOrganization(id: string): Promise<BillingAdminOrganizationSummary | undefined>;
   walletEntries(
@@ -82,6 +90,10 @@ export interface BillingAdminStore {
     filters?: BillingAdminWalletEntryFilters,
   ): Promise<readonly BillingAdminWalletEntry[]>;
   walletEntry(organizationId: string, entryId: string): Promise<BillingAdminWalletEntry | undefined>;
-  topUpRequests(input: { organizationId?: string; limit: number }): Promise<readonly BillingAdminTopUpRequest[]>;
+  topUpRequests(input: {
+    organizationId?: string;
+    cursor?: string;
+    limit: number;
+  }): Promise<readonly BillingAdminTopUpRequest[]>;
   adjustWallet(input: BillingAdminWalletAdjustmentInput): Promise<BillingAdminWalletAdjustmentResult>;
 }

@@ -6,6 +6,7 @@ import { writeIdentityMutationAudit, writeMutationAudit } from '../auth/sensitiv
 import type {
   BillingAdminOrganizationQuery,
   BillingAdminOrganizationSummary,
+  BillingAdminOverview,
   BillingAdminStore,
   BillingAdminTopUpRequest,
   BillingAdminWalletBalance,
@@ -41,11 +42,75 @@ function organizationStatus(
 export class PrismaBillingAdminStore implements BillingAdminStore {
   constructor(@Inject(DATABASE_CLIENT) private readonly prisma: BillingAdminClient) {}
 
+  async overview(): Promise<BillingAdminOverview> {
+    const [organizationCount, walletGroups, reservationGroups, topUpGroups] =
+      await this.prisma.$transaction(async (tx) =>
+        Promise.all([
+          tx.organization.count(),
+          tx.walletEntry.groupBy({
+            by: ['currency'],
+            _sum: { amountMinor: true },
+            _count: { _all: true },
+          }),
+          tx.campaignDispatchReservation.groupBy({
+            by: ['currency'],
+            where: { state: 'HELD' },
+            _sum: { amountMinor: true },
+          }),
+          tx.topUpRequest.groupBy({
+            by: ['currency'],
+            _sum: { amountMinor: true },
+            _count: { _all: true },
+          }),
+        ]),
+      );
+
+    const walletTotals: BillingAdminWalletBalance[] = walletGroups.map((group) => {
+      const amountMinor = group._sum.amountMinor ?? 0n;
+      const reservedMinor =
+        reservationGroups.find((reservation) => reservation.currency === group.currency)?._sum
+          .amountMinor ?? 0n;
+      return {
+        currency: group.currency,
+        amountMinor,
+        availableMinor: amountMinor - reservedMinor,
+        reservedMinor,
+        entryCount: group._count._all,
+        lastEntryAt: null,
+      };
+    });
+
+    for (const reservation of reservationGroups) {
+      if (walletTotals.some((total) => total.currency === reservation.currency)) continue;
+      const reservedMinor = reservation._sum.amountMinor ?? 0n;
+      walletTotals.push({
+        currency: reservation.currency,
+        amountMinor: 0n,
+        availableMinor: -reservedMinor,
+        reservedMinor,
+        entryCount: 0,
+        lastEntryAt: null,
+      });
+    }
+
+    return {
+      organizationCount,
+      walletTotals,
+      topUpRequests: topUpGroups.map((group) => ({
+        currency: group.currency,
+        requestCount: group._count._all,
+        totalRequestedMinor: group._sum.amountMinor ?? 0n,
+        lastRequestedAt: null,
+      })),
+    };
+  }
+
   async listOrganizations(
     input: BillingAdminOrganizationQuery,
   ): Promise<readonly BillingAdminOrganizationSummary[]> {
     const organizations = await this.prisma.organization.findMany({
       where: {
+        ...(input.organizationId === undefined ? {} : { id: input.organizationId }),
         ...(input.query === undefined
           ? {}
           : {
@@ -157,7 +222,7 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
   }
 
   async findOrganization(id: string): Promise<BillingAdminOrganizationSummary | undefined> {
-    const organizations = await this.listOrganizations({ limit: 1000 });
+    const organizations = await this.listOrganizations({ organizationId: id, limit: 1 });
     return organizations.find((organization) => organization.id === id);
   }
 
@@ -260,11 +325,42 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
 
   async topUpRequests(input: {
     organizationId?: string;
+    cursor?: string;
     limit: number;
   }): Promise<readonly BillingAdminTopUpRequest[]> {
+    const anchor =
+      input.cursor === undefined
+        ? null
+        : await this.prisma.topUpRequest.findFirst({
+            where: {
+              id: input.cursor,
+              ...(input.organizationId === undefined
+                ? {}
+                : { organizationId: input.organizationId }),
+            },
+            select: { id: true, createdAt: true },
+          });
+    if (input.cursor !== undefined && !anchor) {
+      throw new NotFoundException({
+        error: {
+          code: 'payment_cursor_not_found',
+          message: 'That payment request position no longer exists.',
+        },
+      });
+    }
     const requests = await this.prisma.topUpRequest.findMany({
-      where: input.organizationId === undefined ? {} : { organizationId: input.organizationId },
-      orderBy: { createdAt: 'desc' },
+      where: {
+        ...(input.organizationId === undefined ? {} : { organizationId: input.organizationId }),
+        ...(anchor
+          ? {
+              OR: [
+                { createdAt: { lt: anchor.createdAt } },
+                { createdAt: anchor.createdAt, id: { lt: anchor.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: input.limit + 1,
       select: {
         id: true,

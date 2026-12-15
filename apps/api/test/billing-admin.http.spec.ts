@@ -59,6 +59,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
 
   constructor(private readonly audit?: FakeAuditStore) {}
 
+  async overview() {
+    return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
+  }
   async listOrganizations() {
     return this.organizations;
   }

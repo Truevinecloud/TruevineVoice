@@ -85,6 +85,10 @@ describe('billing-only customer screen', () => {
     expect(markup).toContain('19 Oct 2026, 00:00 UTC');
     expect(markup).toContain('Edit billing details');
     expect(markup).toContain('Apply filters');
+    expect(markup).toContain('Reset filters');
+    expect(markup).toContain('Confirmed ledger');
+    expect(markup).toContain('Pending top-ups');
+    expect(markup).toContain('Copy reference');
     for (const label of [
       'Transaction history',
       'Confirmed payment',
