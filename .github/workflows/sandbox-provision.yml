@@ -1,0 +1,159 @@
+name: Isolated MTN sandbox provisioning
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact 40-character main commit to stage
+        required: true
+        type: string
+      operation_id:
+        description: New UUID for this provisioning operation
+        required: true
+        type: string
+      dry_run:
+        description: Run read-only VPS preflight only
+        required: true
+        type: boolean
+        default: true
+      authorize_sandbox:
+        description: Confirm the approved sandbox infrastructure change
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: truevinevoice-sandbox-provision
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    # The sandbox GitHub Environment must have required reviewers configured.
+    # A dry run is read-only; an apply additionally requires the explicit input
+    # and the owner-created, operation-bound approval file on the VPS.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: sandbox
+    env:
+      RELEASE_SHA: ${{ inputs.release_sha }}
+      OPERATION_ID: ${{ inputs.operation_id }}
+      GH_TOKEN: ${{ github.token }}
+      SSH_HOST: ${{ secrets.SANDBOX_VPS_SSH_HOST }}
+      SSH_USER: ${{ secrets.SANDBOX_VPS_SSH_USER }}
+      SSH_KEY: ${{ secrets.SANDBOX_VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.SANDBOX_VPS_SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.SANDBOX_VPS_SSH_PORT || '22' }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      AUTHORIZE_SANDBOX: ${{ inputs.authorize_sandbox }}
+    steps:
+      - name: Validate inputs and exact sandbox target
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+            echo "::error::release_sha must be a full 40-character lowercase commit SHA" >&2
+            exit 1
+          }
+          [[ "$OPERATION_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || {
+            echo "::error::operation_id must be a UUID" >&2
+            exit 1
+          }
+          test "$SSH_HOST" = '77.216.129.196'
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          test -n "$SSH_KEY"
+          test -n "$SSH_KNOWN_HOSTS"
+          if [[ "$DRY_RUN" != 'true' && "$AUTHORIZE_SANDBOX" != 'true' ]]; then
+            echo "::error::apply requires both dry_run=false and authorize_sandbox=true" >&2
+            exit 1
+          fi
+
+      - name: Check out the reviewed release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_sha }}
+          persist-credentials: false
+
+      - name: Verify the release was tested on current main
+        run: |
+          set -euo pipefail
+          checked_out_sha=$(git rev-parse HEAD)
+          test "$checked_out_sha" = "$RELEASE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$RELEASE_SHA&per_page=100" \
+            > "$RUNNER_TEMP/ci-runs.json"
+          ci_run=$(node --input-type=module -e '
+            import fs from "node:fs";
+            import {selectSuccessfulCiRun} from "./infrastructure/scripts/verify-deployment.mjs";
+            const {workflow_runs} = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/ci-runs.json"));
+            process.stdout.write(String(selectSuccessfulCiRun(workflow_runs, process.env.GITHUB_REPOSITORY, process.env.RELEASE_SHA)));
+          ')
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci_run/jobs?per_page=100" \
+            > "$RUNNER_TEMP/jobs.json"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            import {assertCiJobs} from "./infrastructure/scripts/verify-deployment.mjs";
+            const {jobs} = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/jobs.json"));
+            assertCiJobs(jobs);
+          '
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$latest" = "$RELEASE_SHA"
+
+      - name: Prepare verified SSH
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/sandbox-ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/sandbox-ssh/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/sandbox-ssh/known_hosts"
+
+      - name: Run read-only VPS preflight
+        if: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          opts=(-i "$RUNNER_TEMP/sandbox-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/sandbox-ssh/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          remote="/tmp/truevine-sandbox-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mjs"
+          trap 'ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "rm -f '$remote'" >/dev/null 2>&1 || true' EXIT
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "umask 077; cat > '$remote'" \
+            < infrastructure/scripts/sandbox-provision.mjs
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
+            "node '$remote' --dry-run --operation-id '$OPERATION_ID'"
+
+      - name: Stage and apply the isolated sandbox
+        if: ${{ !inputs.dry_run && inputs.authorize_sandbox }}
+        run: |
+          set -euo pipefail
+          opts=(-i "$RUNNER_TEMP/sandbox-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/sandbox-ssh/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          root='/var/www/TruevineVoice-sandbox'
+          incoming="$root/incoming/$OPERATION_ID"
+          approval="/etc/truevine/approvals/sandbox-$OPERATION_ID.json"
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
+            "sudo -n install -d -o '$SSH_USER' -g \"\$(id -gn '$SSH_USER')\" -m 0750 '$incoming'"
+          archive_bytes=$(git archive "$RELEASE_SHA" | wc -c | tr -d '[:space:]')
+          [[ "$archive_bytes" =~ ^[0-9]+$ ]] && test "$archive_bytes" -gt 0
+          git archive "$RELEASE_SHA" | ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
+            "tar -x -C '$incoming'"
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
+            "flock --exclusive --wait 1800 '$root/.sandbox-provision.lock' env SANDBOX_PROVISIONING_ENABLED=1 node '$incoming/infrastructure/scripts/sandbox-provision.mjs' --apply --confirm-sandbox --operation-id '$OPERATION_ID' --release-sha '$RELEASE_SHA' --approval-file '$approval' --source-directory '$incoming' --deployment-user '$SSH_USER'"
+
+      - name: Confirm production health was not disturbed
+        if: ${{ !inputs.dry_run && inputs.authorize_sandbox }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 15 \
+            https://voice.truevinecloud.online/health \
+            | node --input-type=module -e '
+              let input = "";
+              process.stdin.setEncoding("utf8");
+              process.stdin.on("data", (chunk) => { input += chunk; });
+              process.stdin.on("end", () => {
+                const body = JSON.parse(input);
+                if (body.status !== "ok" || body.environment !== "production" ||
+                    body.dependencies?.postgres?.status !== "up" ||
+                    body.dependencies?.redis?.status !== "up") process.exit(1);
+              });
+            '

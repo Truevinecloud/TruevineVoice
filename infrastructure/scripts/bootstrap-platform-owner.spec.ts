@@ -181,6 +181,37 @@ describe('first Platform Owner authorization', () => {
       ),
     ).toThrow('identity_required');
   });
+  it('accepts only the fixed isolated sandbox target', () => {
+    const { options, environment, approval } = inputs();
+    const sandboxOrigin = 'https://sandbox.voice.truevinecloud.online';
+    const sandboxOptions = { ...options, environment: 'sandbox' };
+    const sandboxEnvironment = {
+      ...environment,
+      NODE_ENV: 'sandbox',
+      DATABASE_URL: `postgresql://synthetic:synthetic@127.0.0.1:5432/truevine_voice_sandbox`,
+      WEB_PUBLIC_URL: sandboxOrigin,
+    };
+    const sandboxApproval = {
+      ...approval,
+      ...sandboxOptions,
+      database: { hostname: '127.0.0.1', port: '5432', name: 'truevine_voice_sandbox' },
+      applicationOrigin: sandboxOrigin,
+    };
+    expect(
+      validateBootstrapApproval(sandboxOptions, sandboxEnvironment, sandboxApproval, now),
+    ).toMatchObject({ databaseName: 'truevine_voice_sandbox' });
+    expect(() =>
+      validateBootstrapApproval(
+        sandboxOptions,
+        sandboxEnvironment,
+        {
+          ...sandboxApproval,
+          applicationOrigin: 'https://sandbox-admin.voice.truevinecloud.online',
+        },
+        now,
+      ),
+    ).toThrow('bootstrap_target_mismatch');
+  });
   it('fails before creating a client or artifact when approval is absent', async () => {
     const f = fixture();
     f.dependencies.readApproval.mockReturnValue(undefined as never);
