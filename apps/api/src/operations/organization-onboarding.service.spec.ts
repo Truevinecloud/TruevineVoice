@@ -77,4 +77,20 @@ describe('OrganizationOnboardingService', () => {
     })).rejects.toMatchObject({ status: 400 });
     expect(state.store.create).not.toHaveBeenCalled();
   });
+
+  it('maps a resend of a non-outstanding invitation to a conflict', async () => {
+    const state = service();
+    state.store.resendInvitation.mockRejectedValueOnce(new Error('invitation_not_outstanding'));
+
+    await expect(
+      state.onboarding.resendInvitation('org-1', 'invite-1', 'operator-1'),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: {
+        error: {
+          code: 'invitation_not_outstanding',
+        },
+      },
+    });
+  });
 });

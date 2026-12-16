@@ -396,8 +396,18 @@ try {
   await page.getByRole('tab', { name: 'Invitations', exact: true }).click();
   await page.getByText('Disposable Browser Tenant Edited', { exact: true }).waitFor();
 
+  await page.setViewportSize({ width: 1111, height: 778 });
   await page.goto(`${adminOrigin}/admin/organizations/invitations`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Invitation directory', exact: true }).waitFor();
+  const invitationTableWrap = page.locator('.invitation-table-wrap');
+  const invitationOverflow = await invitationTableWrap.evaluate((node) => ({
+    clientWidth: node.clientWidth,
+    scrollWidth: node.scrollWidth,
+  }));
+  assert.ok(
+    invitationOverflow.scrollWidth <= invitationOverflow.clientWidth + 1,
+    `1111px invitation directory must not horizontally overflow ${JSON.stringify(invitationOverflow)}`,
+  );
   await page.getByRole('button', { name: 'Resend', exact: true }).first().click();
   const invitationDialog = page.getByRole('dialog');
   await invitationDialog.getByRole('button', { name: 'Resend invitation', exact: true }).click();
