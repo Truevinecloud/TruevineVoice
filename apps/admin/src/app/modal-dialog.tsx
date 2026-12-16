@@ -22,11 +22,13 @@ export function ModalDialog({
   title,
   onCancel,
   busy = false,
+  className,
   children,
 }: {
   title: ReactNode;
   onCancel: () => void;
   busy?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -86,7 +88,7 @@ export function ModalDialog({
     >
       <div
         ref={panelRef}
-        className="modal-panel"
+        className={className ? `modal-panel ${className}` : 'modal-panel'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
