@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { browserApiUrl } from '../../../lib/api-target';
 import { messageFor, request, upload } from '../../../lib/api';
 import { EmptyState, SectionCard } from '../AppUI';
+import { ContactIcon } from '../contacts/contact-overlays';
 import { formatDuration, SavedAudioPlayer } from './audio-player';
 import styles from './audio-library.module.css';
 
@@ -222,6 +223,8 @@ export function AudioLibrary({
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [deleteSuccess, setDeleteSuccess] = useState(false);
   const [assetDetailsOpen, setAssetDetailsOpen] = useState<Asset | null>(null);
   const [assetToEdit, setAssetToEdit] = useState<Asset | null>(null);
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -600,15 +603,20 @@ export function AudioLibrary({
     setBusyAction('delete');
     setError('');
     setNotice('');
+    setDeleteError('');
+    setDeleteSuccess(false);
     try {
       await deleteAsset(organizationId, assetToDelete.id);
       if (!mounted.current) return;
       setNotice(`"${assetToDelete.name}" deleted.`);
+      setDeleteSuccess(true);
       setAssetToDelete(null);
-      setDeleteConfirmOpen(false);
       await refresh();
     } catch (cause) {
-      if (mounted.current) setError(messageFor(cause));
+      if (mounted.current) {
+        setError(messageFor(cause));
+        setDeleteError(messageFor(cause));
+      }
     } finally {
       if (mounted.current) {
         setBusy(false);
@@ -811,7 +819,7 @@ export function AudioLibrary({
                   disabled={busy || !storageAvailable || recording || requestingMic}
                   onClick={openRecordModal}
                 >
-                  <span className={styles.micIcon} aria-hidden="true" />
+                  <ContactIcon name="mic" size={16} />
                   Record audio
                 </button>
                 <button
@@ -820,7 +828,7 @@ export function AudioLibrary({
                   disabled={busy || !storageAvailable}
                   onClick={openUploadModal}
                 >
-                  <span className={styles.uploadIcon} aria-hidden="true" />
+                  <ContactIcon name="upload" size={16} aria-hidden="true" />
                   Upload audio
                 </button>
               </div>
@@ -866,7 +874,7 @@ export function AudioLibrary({
                     <li className={styles.asset} key={asset.id} role="listitem">
                       <div className={styles.assetDetails}>
                         <div className={styles.assetHeader}>
-                          <span className={styles.assetIcon} aria-hidden="true">🎵</span>
+                          <span className={styles.assetIcon}><ContactIcon name="audio" size={16} /></span>
                           <strong title={asset.name}>{displayName(asset.name)}</strong>
                         </div>
                         <div className={styles.metadata}>
@@ -908,7 +916,7 @@ export function AudioLibrary({
                             onClick={() => openAssetDetails(asset)}
                             title="View details"
                           >
-                            <span aria-hidden="true">👁</span>
+                            <ContactIcon name="eye" size={14} />
                             <span>Details</span>
                           </button>
                           {canUpdate && (
@@ -918,7 +926,7 @@ export function AudioLibrary({
                               onClick={() => openEditModal(asset)}
                               title="Edit audio"
                             >
-                              <span aria-hidden="true">✏️</span>
+                              <ContactIcon name="pencil" size={14} />
                               <span>Edit</span>
                             </button>
                           )}
@@ -928,7 +936,7 @@ export function AudioLibrary({
                             onClick={() => void downloadAudio(organizationId, asset.id, asset.name)}
                             title="Download audio"
                           >
-                            <span aria-hidden="true">⬇️</span>
+                            <ContactIcon name="download" size={14} />
                             <span>Download</span>
                           </button>
                           {canDelete && asset.campaignCount === 0 ? (
@@ -938,7 +946,7 @@ export function AudioLibrary({
                               onClick={() => openDeleteConfirm(asset)}
                               title="Delete audio"
                             >
-                              <span aria-hidden="true">🗑️</span>
+                              <ContactIcon name="trash" size={14} />
                               <span>Delete</span>
                             </button>
                           ) : (
@@ -948,7 +956,7 @@ export function AudioLibrary({
                               disabled
                               title={asset.campaignCount > 0 ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.` : undefined}
                             >
-                              <span aria-hidden="true">🗑️</span>
+                              <ContactIcon name="trash" size={14} />
                               <span>Delete</span>
                             </button>
                           )}
@@ -1156,9 +1164,7 @@ export function AudioLibrary({
                   if (file) selectFile(file);
                 }}
               >
-                <span aria-hidden="true" className={styles.uploadIcon}>
-                  ↑
-                </span>
+                <ContactIcon name="upload" size={16} />
                 <strong>Drop an audio file here</strong>
                 <span className="field-hint">
                   WebM, Ogg, MP4, MP3 or WAV · Up to 10 MiB and five minutes
@@ -1278,7 +1284,7 @@ export function AudioLibrary({
                   disabled={busy || !storageAvailable || requestingMic}
                   onClick={() => void startRecording()}
                 >
-                  <span className={styles.micIcon} aria-hidden="true" />
+                  <ContactIcon name="mic" size={16} />
                   Start recording
                 </button>
               ) : recording ? (
@@ -1353,34 +1359,97 @@ export function AudioLibrary({
       )}
 
       {deleteConfirmOpen && assetToDelete && (
-        <div className={styles.modalOverlay} onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); }}>
+        <div className={styles.modalOverlay} onClick={() => { if (!busy) { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); } }}>
           <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" onClick={(e) => e.stopPropagation()}>
-            <h2 id="delete-confirm-title" className={styles.modalTitle}>Delete audio</h2>
-            <p className={styles.modalText}>
-              Are you sure you want to delete <strong>&quot;{assetToDelete.name}&quot;</strong>?
-            </p>
-            {assetToDelete.campaignCount > 0 && (
-              <p className={styles.modalWarning}>
-                This audio is used by {assetToDelete.campaignCount} campaign{assetToDelete.campaignCount > 1 ? 's' : ''} and cannot be deleted.
-              </p>
-            )}
-            <div className={styles.modalActions}>
+            <div className={styles.modalHeader}>
+              <h2 id="delete-confirm-title" className={styles.modalTitle}>Delete audio</h2>
               <button
                 type="button"
-                className="button-secondary"
-                onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); }}
+                className="audio-icon-button"
+                aria-label="Close delete confirmation"
+                onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); }}
                 disabled={busy}
               >
-                Cancel
+                <ContactIcon name="x" size={14} />
               </button>
-              <button
-                type="button"
-                className="button-primary is-danger"
-                onClick={handleDelete}
-                disabled={busy || assetToDelete.campaignCount > 0}
-              >
-                {busyAction === 'delete' ? 'Deleting…' : 'Delete'}
-              </button>
+            </div>
+            <div className={styles.modalBody}>
+              {!deleteSuccess && (
+                <>
+                  <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                    <ContactIcon name="alert" size={24} />
+                  </div>
+                  <p className={styles.modalText}>
+                    Are you sure you want to delete <strong>&quot;{assetToDelete.name}&quot;</strong>?
+                  </p>
+                  <p className={styles.modalText}>
+                    This cannot be undone. The audio will be removed from your workspace and any
+                    campaigns that reference it.
+                  </p>
+                  {assetToDelete.campaignCount > 0 && (
+                    <div className={styles.modalWarning}>
+                      <ContactIcon name="alert" size={13} />
+                      <span>
+                        This audio is used by {assetToDelete.campaignCount} campaign{assetToDelete.campaignCount > 1 ? 's' : ''} and cannot be deleted. Remove it from those campaigns first.
+                      </span>
+                    </div>
+                  )}
+                  <div className={styles.deleteConfirmMeta}>
+                    <span className={styles.metaLabel}>File size</span>
+                    <span className={styles.metaValue}>{formatBytes(parseInt(assetToDelete.byteSize, 10))}</span>
+                  </div>
+                  {deleteError && (
+                    <div className={styles.modalError} role="alert">
+                      <ContactIcon name="alert" size={13} />
+                      <span>{deleteError}</span>
+                    </div>
+                  )}
+                </>
+              )}
+              {deleteSuccess && (
+                <>
+                  <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                    <ContactIcon name="check" size={24} />
+                  </div>
+                  <p className={styles.modalText}>
+                    <strong>&quot;{assetToDelete.name}&quot;</strong> has been deleted.
+                  </p>
+                  <p className={styles.modalText}>
+                    Refresh the library to confirm removal.
+                  </p>
+                </>
+              )}
+            </div>
+            <div className={styles.modalActions}>
+              {deleteSuccess ? (
+                <button
+                  type="button"
+                  className="button-primary"
+                  onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteSuccess(false); setDeleteError(''); }}
+                  disabled={busy}
+                >
+                  Close
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); }}
+                    disabled={busy}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="button-primary is-danger"
+                    onClick={handleDelete}
+                    disabled={busy || assetToDelete.campaignCount > 0}
+                  >
+                    {busyAction === 'delete' ? 'Deleting…' : 'Delete'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1406,6 +1475,12 @@ export function AudioLibrary({
                   <span className={styles.detailLabel}>Name</span>
                   <span className={styles.detailValue}>{assetDetailsOpen.name}</span>
                 </div>
+                {assetDetailsOpen.description && (
+                  <div className={styles.detailRow}>
+                    <span className={styles.detailLabel}>Description</span>
+                    <span className={styles.detailValue}>{assetDetailsOpen.description}</span>
+                  </div>
+                )}
                 <div className={styles.detailRow}>
                   <span className={styles.detailLabel}>Source</span>
                   <span className={styles.detailValue}>
