@@ -116,11 +116,12 @@ jobs:
           opts=(-i "$RUNNER_TEMP/sandbox-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/sandbox-ssh/known_hosts" -o ConnectTimeout=20)
           destination="$SSH_USER@$SSH_HOST"
           remote="/tmp/truevine-sandbox-preflight-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.mjs"
+          runtime_path='/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin'
           trap 'ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "rm -f '$remote'" >/dev/null 2>&1 || true' EXIT
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "umask 077; cat > '$remote'" \
             < infrastructure/scripts/sandbox-provision.mjs
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
-            "node '$remote' --dry-run --operation-id '$OPERATION_ID'"
+            "export PATH='$runtime_path'; node '$remote' --dry-run --operation-id '$OPERATION_ID'"
 
       - name: Stage and apply the isolated sandbox
         if: ${{ !inputs.dry_run && inputs.authorize_sandbox }}
@@ -138,7 +139,7 @@ jobs:
           git archive "$RELEASE_SHA" | ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
             "tar -x -C '$incoming'"
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" \
-            "flock --exclusive --wait 1800 '$root/.sandbox-provision.lock' env SANDBOX_PROVISIONING_ENABLED=1 node '$incoming/infrastructure/scripts/sandbox-provision.mjs' --apply --confirm-sandbox --operation-id '$OPERATION_ID' --release-sha '$RELEASE_SHA' --approval-file '$approval' --source-directory '$incoming' --deployment-user '$SSH_USER'"
+            "flock --exclusive --wait 1800 '$root/.sandbox-provision.lock' env PATH='/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin' SANDBOX_PROVISIONING_ENABLED=1 node '$incoming/infrastructure/scripts/sandbox-provision.mjs' --apply --confirm-sandbox --operation-id '$OPERATION_ID' --release-sha '$RELEASE_SHA' --approval-file '$approval' --source-directory '$incoming' --deployment-user '$SSH_USER'"
 
       - name: Confirm production health was not disturbed
         if: ${{ !inputs.dry_run && inputs.authorize_sandbox }}
