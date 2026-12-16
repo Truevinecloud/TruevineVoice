@@ -217,11 +217,13 @@ terms and CSRF. Amounts are UGX integer strings; balance is derived from an
 append-only PostgreSQL ledger. A billing role grants no campaign/contact access.
 
 Customer MTN collection is shown only when the API reports a ready production
-configuration; the current adapter deliberately reports production unavailable,
-so production requests remain blocked. Disposable sandbox tests can exercise
-request initiation, provider-status verification, replay-safe settlement and
-bounded reconciliation. Pending requests never credit a wallet. Invoices and
-usage charging are not implemented. See
+configuration for ordinary organizations or a ready sandbox configuration for
+the single deployment-bound disposable sandbox organization; the current
+adapter deliberately reports production unavailable, so production requests
+remain blocked. Disposable sandbox tests can exercise request initiation,
+provider-status verification, replay-safe settlement and bounded
+reconciliation. Pending requests never credit a wallet. Invoices and usage
+charging are not implemented. See
 [ADR 0012](./docs/adr/0012-customer-billing-ledger.md). The additive RBAC-004 migration
 is unapproved and must not be applied to production with this change.
 

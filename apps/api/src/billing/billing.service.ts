@@ -1,4 +1,13 @@
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
 import { PaymentProvidersService } from '../payments/payment-providers.service.js';
 import {
   BILLING_STORE,
@@ -21,7 +30,10 @@ export function requireUuid(value: unknown): string {
 export class BillingService {
   constructor(
     @Inject(BILLING_STORE) private readonly store: BillingStore,
-    @Optional() @Inject(PaymentProvidersService) private readonly paymentProviders?: PaymentProvidersService,
+    @Optional()
+    @Inject(PaymentProvidersService)
+    private readonly paymentProviders?: PaymentProvidersService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: ApiConfig,
   ) {}
 
   async wallet(organizationId: string) {
@@ -60,7 +72,7 @@ export class BillingService {
     const [profile, topUps, collection] = await Promise.all([
       this.store.profile(organizationId),
       this.store.topUps(organizationId),
-      this.collectionStatus(),
+      this.collectionStatus(organizationId),
     ]);
     return {
       profile,
@@ -70,35 +82,53 @@ export class BillingService {
     };
   }
 
-  private async collectionStatus(): Promise<{ collectionAvailable: boolean; collectionMessage: string | null }> {
+  private async collectionStatus(
+    organizationId: string,
+  ): Promise<{ collectionAvailable: boolean; collectionMessage: string | null }> {
     try {
       if (!this.paymentProviders) {
         // Fail closed: never expose collection action when readiness cannot be confirmed.
-        return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money collection is not available right now.' };
+        return {
+          collectionAvailable: false,
+          collectionMessage: 'MTN Mobile Money collection is not available right now.',
+        };
       }
-      const mtn = await this.paymentProviders.getCollectionReadiness();
-      if (!mtn) return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money collection is not available right now.' };
+      const sandbox = this.config?.mtnSandboxOrganizationId === organizationId;
+      const environment = sandbox ? 'SANDBOX' : 'PRODUCTION';
+      const environmentLabel = sandbox ? 'sandbox' : 'production';
+      const mtn = await this.paymentProviders.getCollectionReadiness(environment);
+      if (!mtn)
+        return {
+          collectionAvailable: false,
+          collectionMessage: 'MTN Mobile Money collection is not available right now.',
+        };
       const ready =
         mtn.status === 'ACTIVE' &&
-        mtn.environment === 'PRODUCTION' &&
+        mtn.environment === environment &&
         mtn.active &&
         mtn.configured &&
         mtn.credentialsVerified &&
         mtn.callbackUrlConfigured &&
         mtn.callbackRouteAvailable &&
         mtn.transactionVerificationOperational &&
-        mtn.productionReady;
+        (sandbox ? mtn.sandboxReady : mtn.productionReady);
       if (ready) return { collectionAvailable: true, collectionMessage: null };
       if (mtn.status === 'NOT_CONFIGURED') {
-        return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money is not configured for production. No payment can be submitted.' };
+        return {
+          collectionAvailable: false,
+          collectionMessage: `MTN Mobile Money is not configured for ${environmentLabel}. No payment can be submitted.`,
+        };
       }
       return {
         collectionAvailable: false,
-        collectionMessage: 'MTN Mobile Money is not ready for production collection. No payment was submitted.',
+        collectionMessage: `MTN Mobile Money is not ready for ${environmentLabel} collection. No payment was submitted.`,
       };
     } catch {
       // Fail closed: never expose collection action when readiness cannot be confirmed.
-      return { collectionAvailable: false, collectionMessage: 'MTN Mobile Money collection is not available right now.' };
+      return {
+        collectionAvailable: false,
+        collectionMessage: 'MTN Mobile Money collection is not available right now.',
+      };
     }
   }
   async saveProfile(organizationId: string, input: unknown, actorUserId: string) {
@@ -162,12 +192,7 @@ export class BillingService {
       createdAt: row.createdAt.toISOString(),
     };
   }
-  private ledgerFilters(query: {
-    type?: string;
-    status?: string;
-    from?: string;
-    to?: string;
-  }) {
+  private ledgerFilters(query: { type?: string; status?: string; from?: string; to?: string }) {
     const type =
       query.type === undefined || query.type === ''
         ? undefined

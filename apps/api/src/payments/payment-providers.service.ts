@@ -469,9 +469,11 @@ export class PaymentProvidersService {
     );
   }
 
-  async getCollectionReadiness(): Promise<PaymentEnvironmentView | null> {
-    const row = await this.store.find('MTN_MOMO', 'PRODUCTION');
-    return this.environmentView('MTN_MOMO', 'PRODUCTION', row);
+  async getCollectionReadiness(
+    environment: PaymentProviderEnvironment = 'PRODUCTION',
+  ): Promise<PaymentEnvironmentView | null> {
+    const row = await this.store.find('MTN_MOMO', environment);
+    return this.environmentView('MTN_MOMO', environment, row);
   }
 
   async list(actorUserId: string): Promise<PaymentProvidersView> {

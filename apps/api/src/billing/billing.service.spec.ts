@@ -1,6 +1,7 @@
 ﻿import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeBillingStore } from '../../test/fakes/billing.fakes.js';
+import type { ApiConfig } from '../config/api.config.js';
 import { BillingService } from './billing.service.js';
 
 function fakePaymentProviders(overrides: Record<string, unknown> = {}) {
@@ -138,6 +139,37 @@ describe('billing money and requests', () => {
     ).rejects.toMatchObject({ status: 400 });
     expect((await service.billing('a')).collectionAvailable).toBe(false);
   });
+  it('uses sandbox readiness only for the deployment-bound organization', async () => {
+    const getCollectionReadiness = vi.fn(async (environment: 'SANDBOX' | 'PRODUCTION') => ({
+      status: 'ACTIVE',
+      environment,
+      active: true,
+      configured: true,
+      credentialsVerified: true,
+      callbackUrlConfigured: true,
+      callbackRouteAvailable: true,
+      transactionVerificationOperational: true,
+      sandboxReady: environment === 'SANDBOX',
+      productionReady: false,
+    }));
+    const service = new BillingService(
+      new FakeBillingStore(),
+      {
+        getCollectionReadiness,
+      } as unknown as import('../payments/payment-providers.service.js').PaymentProvidersService,
+      {
+        environment: 'production',
+        mtnSandboxOrganizationId: 'a0000000-0000-4000-8000-000000000001',
+      } as ApiConfig,
+    );
+
+    expect(
+      (await service.billing('a0000000-0000-4000-8000-000000000001')).collectionAvailable,
+    ).toBe(true);
+    expect((await service.billing('ordinary-organization')).collectionAvailable).toBe(false);
+    expect(getCollectionReadiness).toHaveBeenNthCalledWith(1, 'SANDBOX');
+    expect(getCollectionReadiness).toHaveBeenNthCalledWith(2, 'PRODUCTION');
+  });
   it('paginates transaction history and validates cursor identifiers', async () => {
     const store = new FakeBillingStore();
     store.entries.set(
@@ -157,8 +189,3 @@ describe('billing money and requests', () => {
     await expect(service.transactions('a', 'invalid')).rejects.toMatchObject({ status: 400 });
   });
 });
-
-
-
-
-
