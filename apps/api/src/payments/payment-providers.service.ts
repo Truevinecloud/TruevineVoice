@@ -23,6 +23,7 @@ import {
 } from './payment-provider.contracts.js';
 import { PaymentCredentialDecryptionError, type CredentialCipher } from './credential-cipher.js';
 import { MtnMomoClient, type MtnMomoCredentials } from './mtn-momo.client.js';
+import { isProviderOwnedCallbackHost } from './payment-callback-url.js';
 import type {
   PaymentProviderConfigurationRecord,
   PaymentProviderStore,
@@ -127,21 +128,6 @@ function requireOnlyKeys(body: Record<string, unknown>, allowed: readonly string
     if (!allowed.includes(key))
       invalid('invalid_request', 'The request contains an unknown field.');
   }
-}
-
-function isProviderOwnedCallbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return (
-    host === 'momodeveloper.mtn.com' ||
-    host === 'sandbox.momodeveloper.mtn.com' ||
-    host === 'proxy.momoapi.mtn.com' ||
-    host === 'erinome.mtn.com' ||
-    host.endsWith('.momodeveloper.mtn.com') ||
-    host.endsWith('.momoapi.mtn.com') ||
-    host === 'openapiuat.airtel.africa' ||
-    host === 'openapi.airtel.africa' ||
-    host.endsWith('.airtel.africa')
-  );
 }
 
 function requireCallbackUrl(value: unknown): string {

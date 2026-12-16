@@ -1,11 +1,14 @@
 # BILL-003 payment integration
 
-Status: deployed at the exact merged SHA, with disposable MTN sandbox
-verification, authenticated production UI read-only acceptance, and
-owner-completed production database verification. Production MTN collection
-remains intentionally fail-closed. Readiness hardening is hosted-verified in
-PR #306 but is not yet merged or deployed. This record is current as of
-2026-12-16.
+Status: deployed baseline at the exact merged SHA
+`0ac460fab1b03d9fdc5943e3210b191714480b3a`, with disposable MTN sandbox
+verification, authenticated production UI read-only acceptance, owner-provided
+production financial baseline evidence, and hosted post-deployment
+infrastructure verification. Production MTN collection remains intentionally
+fail-closed. Readiness hardening from PR #306 is merged and deployed. The
+Phase C callback-header hardening and diagnostic workflow edits below are local
+and require hosted CI/delivery before they are production evidence. This
+record is current as of 2026-12-16.
 
 ## Implemented boundary
 
@@ -64,9 +67,9 @@ boundary:
   no customer payment form and no provider request.
 
 This hardening does not supply MTN endpoints, callback authentication, source
-controls, reconciliation, credentials or owner authorization. It requires a
-separate hosted-verified production deployment before it can affect the live
-release.
+controls, reconciliation, credentials or owner authorization. It was deployed
+in the exact-SHA production run recorded below, so the fail-closed boundary is
+active in the live release; it does not authorize provider activation.
 
 ## MTN owner configuration instructions — not an activation authorization
 
@@ -168,7 +171,8 @@ payment, mutate a wallet, or query the production database.
 | PR #304 merge and post-merge main verification                      | PASS   | [PR #304](https://github.com/Truevinecloud/TruevineVoice/pull/304) merged as `9036403919ecc319320369e3f5c0d870b5d22a0e`; [CI run 49610834880](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834880) passed                                                                                  |
 | Post-merge browser regression workflows                             | PASS   | [Audio](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834710), [role switch](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834654), and [auth UI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834883) passed                                        |
 | Readiness hardening PR verification                                 | PASS   | [PR #306](https://github.com/Truevinecloud/TruevineVoice/pull/306), commit `e727079`; [CI run 49702716170](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49702716170) passed quality, unit, E2E, billing browser and production build; audio, auth UI and role-switch browser checks also passed |
-| Protected production deployment                                     | PASS   | [deployment run 49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702), exact SHA `888e5688d19f3f39016884e114ce37c96f3572e8`                                                                                                                                                    |
+| Pre-BILL-003 baseline production deployment                         | PASS   | [deployment run 49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702), exact SHA `888e5688d19f3f39016884e114ce37c96f3572e8`                                                                                                                                                    |
+| Exact-SHA readiness production deployment                           | PASS   | [deployment run 49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653), exact merged SHA `0ac460fab1b03d9fdc5943e3210b191714480b3a`                                                                                                                                                |
 
 The payment-intents suite covered organization mismatch rejection, concurrent
 idempotency creation, replay/concurrency settlement, failed and pending
@@ -189,34 +193,72 @@ artifact contains 44 before/after screenshots:
 The protected workflow verified the exact merged SHA before deployment and
 reported:
 
+- deployment run
+  [49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653)
+  completed successfully for exact SHA
+  `0ac460fab1b03d9fdc5943e3210b191714480b3a`;
 - release path:
-  `/var/www/TruevineVoice/releases/888e5688d19f3f39016884e114ce37c96f3572e8-1797346713234`;
-- capacity checks passed before install, build, migration, and activation;
-- approximately 25–26% disk utilization, more than 12 million available
-  inodes, and sufficient memory/swap at the checks;
+  `/var/www/TruevineVoice/releases/0ac460fab1b03d9fdc5943e3210b191714480b3a-1797391368935`;
+- capacity checks passed before install, build, migration, and activation; the
+  final deployment measurement was 29% disk utilization, 11,885,120 available
+  inodes, and sufficient memory/swap;
 - the controlled reviewed migration step completed before activation; and
 - PM2 state was saved and the workflow reported `Verified deployment`.
 
-No separate manual migration command or direct production database access was
-performed during acceptance. The deployment's reviewed migration step is part
-of the approved deployment workflow; it did not create or mutate payment or
-wallet records.
+The immediately preceding deployment
+[49705402396](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49705402396)
+completed successfully for SHA
+`9dad68fd6ec57101f50f74148b38e051b371ae63`; it was not cancelled or modified.
+The exact-SHA deployment did not run a separate manual migration command,
+access the production database directly, or mutate payment or wallet records.
+The deployment's reviewed migration step is part of the approved workflow.
 
-The deployment log contained non-blocking warnings: 13 npm audit
-vulnerabilities (9 moderate, 3 high, 1 critical), a Prisma `SetNull` schema
+The exact deployment log contained non-blocking warnings: 15 npm audit
+vulnerabilities (11 moderate, 3 high, 1 critical), a Prisma `SetNull` schema
 warning, a Prisma major-version update notice, and npm peer/deprecation
 warnings. They did not fail the deployment and remain follow-up work.
 
-## Owner-provided production verification
+### Exact-SHA post-deployment read-only verification
 
-The payment owner completed the documented read-only VPS verification against
-the active release using native PostgreSQL. No wallet balance, payment record,
-provider configuration, reconciliation state, service process or release was
-modified by the verification.
+The live release was checked after activation without changing configuration or
+financial state:
+
+- `https://voice.truevinecloud.online/health` returned HTTP 200 with
+  `version=0ac460fab1b03d9fdc5943e3210b191714480b3a`, production environment,
+  and PostgreSQL/Redis both `up`.
+- Hosted production storage diagnostics
+  [49709858774](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49709858774)
+  passed. The current symlink targeted the exact deployed release; disk usage
+  was 29% with 69 GB available and inode usage was 9% with 11,884,928 free.
+  The diagnostics were read-only and did not run migrations, restart services,
+  delete releases, or perform rollback.
+- The customer Billing screen displayed UGX 8,000 available, UGX 0 reserved,
+  two pending top-up requests totalling UGX 60,900, and the production
+  collection gate: `MTN Mobile Money is not configured for production. No
+  payment can be submitted.` Opening and cancelling the top-up dialog made no
+  financial request.
+- The Admin payment-integrations screen showed MTN sandbox transport available
+  and MTN production transport unavailable, with production connection testing
+  and activation disabled. It also displayed a warning that the
+  saved sandbox callback value is a provider API/provisioning endpoint rather
+  than this application's callback URL; no configuration was changed.
+- Final customer and Admin browser captures had no console errors or completed
+  HTTP 4xx/5xx responses.
+
+## Owner-provided production baseline
+
+Before the exact-SHA deployment, the payment owner completed the documented
+read-only VPS verification against the then-active release using native
+PostgreSQL. No wallet balance, payment record, provider configuration,
+reconciliation state, service process or release was modified by that
+verification. This remains the financial baseline; the post-deployment checks
+above verified the live release and public dependencies but did not repeat the
+private database query.
 
 ### Release and infrastructure
 
-- Active production SHA: `888e5688d19f3f39016884e114ce37c96f3572e8`.
+- Active production SHA at the time of the owner check:
+  `888e5688d19f3f39016884e114ce37c96f3572e8`.
 - Production deployment run [49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702): **SUCCESS**.
 - All four managed PM2 services were online with zero restarts.
 - API health, PostgreSQL and Redis health checks passed.
@@ -244,8 +286,8 @@ modified by the verification.
 - All eight expected immutable-record triggers enabled.
 
 These results establish the production financial baseline and the absence of
-unsettled payment activity. They do not establish MTN production readiness or
-authorize a real payment.
+unsettled payment activity at the time of the owner check. They do not
+establish MTN production readiness or authorize a real payment.
 
 ## Authenticated live read-only acceptance
 
@@ -317,6 +359,32 @@ Evidence screenshots captured during this read-only pass are in
 | Customer regression surfaces                                                    | [dashboard](evidence/customer-dashboard-desktop.png), [Audio Library](evidence/customer-audio-desktop.png), [Campaigns](evidence/customer-campaigns-desktop.png), [campaign review](evidence/customer-campaign-review-desktop.png), [account](evidence/customer-account-desktop.png)                                     |
 | Admin financial surfaces                                                        | [overview](evidence/admin-overview-desktop.png), [wallets](evidence/admin-wallets-desktop.png), [payments](evidence/admin-payments-desktop.png), [reconciliation](evidence/admin-reconciliation-desktop.png), [audit](evidence/admin-audit-desktop.png), [payment audit](evidence/admin-audit-payments-view-desktop.png) |
 | Admin responsive and tariff surfaces                                            | [wallets mobile](evidence/admin-wallets-mobile.png), [payments mobile](evidence/admin-payments-mobile.png), [reconciliation mobile](evidence/admin-reconciliation-mobile.png), [tariffs](evidence/admin-tariffs-desktop.png), [tariffs mobile](evidence/admin-tariffs-mobile.png)                                        |
+
+## Phase C contract and owner handoff
+
+The official MTN interactive Collection reference was rechecked on
+2026-12-16. It documents the sandbox Collection token route, Request to Pay
+route, `X-Callback-Url` header, UUID reference, and asynchronous 202 response.
+The local Phase C change sends the configured application callback URL in that
+header and refuses to initiate from an active configuration with no callback
+URL; it is not yet deployed.
+
+The saved sandbox callback warning remains intentionally unresolved in
+production data. The saved value
+`https://sandbox.momodeveloper.mtn.com/v1_0/apiuser` is an MTN provisioning
+endpoint, not a Truevine callback destination. It must be replaced by an
+owner-approved public application URL; this task did not mutate provider
+configuration.
+
+MTN Uganda production remains unavailable. The reviewed official material does
+not establish the production Collection base URL, fully qualified token URL,
+Collection callback method/authentication, approved source controls, merchant
+UGX entitlement, reconciliation artifact, or commercial terms. These facts
+must come from MTN's Account/Partner Portal or written onboarding contract
+before any production adapter or activation change.
+
+The exact owner configuration and commercial-readiness checklist is in
+[`docs/payments/mtn-uganda-production-owner-guide.md`](payments/mtn-uganda-production-owner-guide.md).
 
 ## Owner-only read-only production verification
 
@@ -677,39 +745,40 @@ rollback to make the result green.
 
 ## Non-destructive rollback readiness assessment
 
-**Assessment: PASS for code-path readiness; live filesystem uniqueness remains
-NOT VERIFIED.** No rollback was initiated.
+**Assessment: PASS for code-path readiness; live READY-directory uniqueness
+remains NOT VERIFIED.** No rollback was initiated.
 
-- The active production release is `888e5688d19f3f39016884e114ce37c96f3572e8`.
-- The immediately preceding successful production SHA recorded by the hosted
-  deployment history is `28415d9ddd090f3642e09b73a57d8a17d7cce512`
-  ([deployment run 49524173711](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49524173711)).
-- Repository comparison shows that `28415d9d` and `888e5688` contain the same
-  46 migration directories and no migration-directory delta. The previous
-  application is therefore compatible with the migration set already applied
-  by the active release. The owner evidence also reports zero payment intents,
-  attempts, provider events and payment-linked wallet entries, so no live
-  BILL-003 payment rows require interpretation by the previous code.
+- The active production release is
+  `0ac460fab1b03d9fdc5943e3210b191714480b3a`.
+- The immediately preceding successful production SHA is
+  `9dad68fd6ec57101f50f74148b38e051b371ae63`
+  ([deployment run 49705402396](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49705402396)).
+- Repository comparison shows no Prisma migration-directory delta between
+  `9dad68` and `0ac460f`; the previous application therefore has the same
+  migration-directory set as the deployed release. The owner financial
+  baseline also reports zero payment intents, attempts, provider events and
+  payment-linked wallet entries, so no live BILL-003 payment rows require
+  interpretation by the previous code.
 - `deploy.mjs --rollback <SHA>` accepts only one READY release directory whose
   name begins with the requested full SHA. It switches only the four managed
   PM2 processes, reruns health/version checks, writes `READY` only after
   verification, and saves PM2 state. It skips migrations.
-- The last separately recorded owner release-retention evidence reported 11
-  READY directories, including duplicate SHA directories, and identified
-  `54620c6279a96209f95abd9422df5b215d3ca940-1797324653765` as a previous
-  distinct candidate. That record predates the `888e5688` deployment; the
-  current VPS's exact READY-directory count and uniqueness for `28415d9d` were
-  not included in the latest evidence. The rollback command correctly refuses
-  an ambiguous SHA rather than guessing.
+- Hosted storage diagnostics
+  [49709858774](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49709858774)
+  confirmed the active symlink and enumerated the release directories, but its
+  read-only listing did not inspect each directory's `READY` marker. It
+  therefore does not prove that the `9dad68` rollback directory exists exactly
+  once with a matching `READY` file. The rollback command correctly refuses an
+  ambiguous SHA rather than guessing.
 - Code rollback does not reverse SQL, restore PostgreSQL, or undo financial
   history. Database restoration is a separate destructive operation requiring
   explicit authorization. A rollback must therefore be stopped if the selected
   READY release is not confirmed compatible with the already-applied schema.
 
-The owner must privately confirm the exact current READY directory for
-`28415d9d` and that it is unique before any future rollback request. No release
-was deleted, no PM2 service was restarted, and no production rollback was
-performed for this acceptance.
+The owner must privately confirm the exact current READY directory for `9dad68`
+and that it is unique before any future rollback request. No release was
+deleted, no PM2 service was restarted, and no production rollback was performed
+for this acceptance.
 
 ## Controlled first-payment acceptance procedure — future gated work
 
@@ -784,18 +853,18 @@ payment attempt or wallet entry. Recheck duplicate provider-event IDs,
 | Criterion                                     | Status  | Reason                                                                                                                                                                                     |
 | --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | BILL-003 implementation and sandbox lifecycle | PASS    | Hosted unit, HTTP, PostgreSQL, and browser evidence passed                                                                                                                                 |
-| Exact-SHA production deployment               | PASS    | Protected deployment verified merged SHA `888e5688...`                                                                                                                                     |
+| Exact-SHA production deployment               | PASS    | Protected deployment run [49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653) verified merged SHA `0ac460fa...`                                                                 |
 | Live API/infrastructure health                | PASS    | Health endpoint reported production, PostgreSQL up, Redis up, and exact version                                                                                                            |
 | Live public navigation/authentication gates   | PASS    | Homepage, terms, customer gate, and Admin gate reached without browser errors                                                                                                              |
 | Live authenticated customer/Admin billing UX  | PASS    | Existing authenticated owner sessions verified customer and Super Admin read-only billing surfaces                                                                                         |
 | Live payment-unavailable behavior             | PASS    | Customer UI remained fail-closed and exposed no production collection controls                                                                                                             |
-| Readiness boundary hardening                  | PASS    | PR #306 hosted checks prove unsupported MTN production cannot be marked ready or activated; sandbox connection testing remains environment-specific. The change is not yet deployed.       |
+| Readiness boundary hardening                  | PASS    | PR #306 hosted checks and exact-SHA deployment prove unsupported MTN production cannot be marked ready or activated; sandbox connection testing remains environment-specific.                 |
 | Production financial UI baseline              | PASS    | Customer and Admin read-only views agreed on UGX 8,000 ledger/available, UGX 0 reserved, and two pending requests totalling UGX 60,900                                                     |
-| Production SQL financial/release invariants   | PASS    | Owner completed the native-PostgreSQL read-only verification: 46 migrations clean, financial invariants zero, 53 constraints and 11 unique indexes present, and immutable triggers enabled |
+| Production SQL financial/release invariants   | PASS    | Owner-provided pre-deployment native-PostgreSQL baseline reported 46 migrations clean, financial invariants zero, 53 constraints and 11 unique indexes present, and immutable triggers enabled |
 | MTN production collection readiness           | BLOCKED | Provider contracts, credentials, callbacks, reconciliation source, and activation approval are missing                                                                                     |
 | Real payment acceptance                       | BLOCKED | Deliberately not run while the production contract, callback route/authentication and activation gates remain incomplete                                                                   |
 | Authenticated live regression coverage        | PASS    | Dashboard, Audio Library, Campaigns, campaign review, account/profile, Admin financial screens, tariffs and responsive views were read-only checked                                        |
-| Rollback readiness                            | BLOCKED | Code-path readiness is documented and the previous SHA is migration-compatible with active `888e5688`, but current unique READY-directory selection was not revalidated                    |
+| Rollback readiness                            | BLOCKED | Code-path readiness is documented and `9dad68...` has no migration-directory delta from `0ac460...`, but the current unique READY-directory selection was not proven by the read-only storage listing |
 
 ## Required follow-up before MTN activation
 
