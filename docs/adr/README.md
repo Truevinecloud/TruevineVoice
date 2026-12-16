@@ -33,6 +33,7 @@ Naming: `NNNN-short-kebab-title.md`, numbered sequentially and never reused.
 | [0034](./0034-deployment-capacity-protection.md)                   | Fail-closed deployment capacity protection            | Accepted for implementation                               |
 | [0037](./0037-isolated-native-mtn-sandbox.md)                     | Isolated native-VPS MTN sandbox                      | Accepted for implementation                               |
 | [0038](./0038-mtn-sandbox-acceptance-boundary.md)                 | MTN sandbox acceptance boundary                      | Proposed; owner approval required                          |
+| [0039](./0039-manual-onboarding-database-invariants.md)            | Manual onboarding database invariants                 | Accepted for Phase C implementation                         |
 
 ## When to write an ADR
 
