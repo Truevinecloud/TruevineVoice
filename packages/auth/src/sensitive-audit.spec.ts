@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { auditReason, sensitiveAudit } from './sensitive-audit.js';
+import { assertKnownAuditAction, isKnownAuditAction } from './audit.js';
 import { isSafeAuditMetadata } from './audit.js';
 
 describe('sensitive audit contract', () => {
@@ -82,5 +83,23 @@ describe('sensitive audit contract', () => {
     expect(() => sensitiveAudit({ ...input, before: { password: 'unsafe' } })).toThrow(
       'Unsafe sensitive audit',
     );
+  });
+
+  describe('audio asset audit actions', () => {
+    it.each([
+      'audio.asset.created',
+      'audio.asset.deleted',
+      'audio.asset.updated',
+    ])('recognizes %s as a known audit action', (action) => {
+      expect(isKnownAuditAction(action)).toBe(true);
+      expect(() => assertKnownAuditAction(action)).not.toThrow();
+    });
+
+    it('rejects an unregistered audio audit action', () => {
+      expect(isKnownAuditAction('audio.asset.purged')).toBe(false);
+      expect(() => assertKnownAuditAction('audio.asset.purged')).toThrow(
+        'Unknown audit action',
+      );
+    });
   });
 });
