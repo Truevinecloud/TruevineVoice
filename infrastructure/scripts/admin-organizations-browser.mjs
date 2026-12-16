@@ -345,7 +345,13 @@ try {
   for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
     await page.goto(`${adminOrigin}/admin/organizations`, { waitUntil: 'networkidle' });
-    await page.getByText('Disposable Browser Tenant', { exact: true }).first().waitFor();
+    const organizationSurface =
+      width <= 900
+        ? page.locator('.organization-mobile-list')
+        : page.locator('.organization-table-wrap');
+    await organizationSurface
+      .getByText('Disposable Browser Tenant', { exact: true })
+      .waitFor();
     await assertNoOverflow(page, `${width}px organizations page`);
     if (width <= 900)
       assert.equal(await page.locator('.organization-mobile-list').isVisible(), true);
