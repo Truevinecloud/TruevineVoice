@@ -309,6 +309,41 @@ describe('platform session proxy', () => {
     expect(fetchMock).toHaveBeenCalledTimes(cases.length);
   });
 
+  it('forwards the onboarding idempotency key to the API', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    const fetchMock = vi.fn(
+      async (..._args: Parameters<typeof fetch>) =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const request = new NextRequest(
+      'https://admin.example.test/admin/api/platform/operations/organizations/onboard',
+      {
+        method: 'POST',
+        headers: {
+          cookie: 'tv_session=opaque-session',
+          'x-truevine-csrf': 'csrf-token',
+          'idempotency-key': 'onboarding-key-123456',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ organizationName: 'Acacia Cooperative' }),
+      },
+    );
+
+    const response = await POST(request, {
+      params: Promise.resolve({
+        path: ['platform', 'operations', 'organizations', 'onboard'],
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect((init?.headers as Headers).get('idempotency-key')).toBe('onboarding-key-123456');
+  });
+
   it('forwards voice-provider configuration and connection routes with credentials and CSRF', async () => {
     vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
     const fetchMock = vi.fn(

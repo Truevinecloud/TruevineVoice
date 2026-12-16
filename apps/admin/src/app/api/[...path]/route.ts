@@ -74,7 +74,13 @@ async function forward(request: NextRequest, context: RouteContext) {
   const target = new URL(`/${targetPath}`, base);
   target.search = incoming.search;
   const headers = new Headers();
-  for (const name of ['content-type', 'cookie', 'x-truevine-csrf', 'user-agent']) {
+  for (const name of [
+    'content-type',
+    'cookie',
+    'x-truevine-csrf',
+    'idempotency-key',
+    'user-agent',
+  ]) {
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
