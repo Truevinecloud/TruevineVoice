@@ -48,11 +48,26 @@ const READ_ACTIONS = {
 } as const satisfies Record<string, AuditAction>;
 
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
+export type PaymentTransportStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'NOT_IMPLEMENTED';
 export type ActivationBlockedReason =
   | 'credentials_required'
   | 'callback_url_required'
   | 'provider_transport_unavailable'
   | 'sandbox_isolation_required';
+
+export type PaymentReadinessBlockerCode =
+  | 'credentials_required'
+  | 'callback_url_required'
+  | 'callback_url_invalid'
+  | 'callback_route_unavailable'
+  | 'provider_transport_unavailable'
+  | 'sandbox_isolation_required'
+  | 'environment_inactive';
+
+export interface PaymentReadinessBlocker {
+  readonly code: PaymentReadinessBlockerCode;
+  readonly message: string;
+}
 
 export interface PaymentCredentialFieldView {
   readonly name: string;
@@ -72,12 +87,14 @@ export interface PaymentEnvironmentView {
   readonly credentialsConfigured: boolean;
   readonly credentialsVerified: boolean;
   readonly providerTransportAvailable: boolean;
+  readonly providerTransportStatus: PaymentTransportStatus;
   readonly callbackUrlConfigured: boolean;
   readonly callbackRouteAvailable: boolean;
   readonly transactionVerificationOperational: boolean;
   readonly walletReconciliationOperational: boolean;
   readonly sandboxReady: boolean;
   readonly productionReady: boolean;
+  readonly readinessBlockers: readonly PaymentReadinessBlocker[];
   readonly credentialFields: readonly PaymentCredentialFieldView[];
   readonly callbackUrl: string | null;
   readonly configuredAt: string | null;
@@ -98,6 +115,14 @@ export interface PaymentProviderView {
 export interface PaymentProvidersView {
   readonly providers: readonly PaymentProviderView[];
   readonly connectionTesting: typeof CONNECTION_TESTING;
+  readonly sandboxAssignment: PaymentSandboxAssignmentView;
+}
+
+export interface PaymentSandboxAssignmentView {
+  readonly configured: boolean;
+  readonly organizationId: string | null;
+  readonly source: 'runtime_environment';
+  readonly message: string;
 }
 
 function invalid(code: string, message: string): never {
@@ -212,6 +237,98 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
+function callbackUrlIsSafe(value: string | null | undefined): boolean {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.username.length === 0 &&
+      url.password.length === 0 &&
+      url.search.length === 0 &&
+      url.hash.length === 0 &&
+      !value.includes('?') &&
+      !value.includes('#') &&
+      url.hostname.length > 0 &&
+      !isProviderOwnedCallbackHost(url.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function transportStatus(
+  provider: PaymentProvider,
+  providerTransportAvailable: boolean,
+): PaymentTransportStatus {
+  if (provider !== 'MTN_MOMO') return 'NOT_IMPLEMENTED';
+  return providerTransportAvailable ? 'AVAILABLE' : 'UNAVAILABLE';
+}
+
+function readinessBlockers(input: {
+  provider: PaymentProvider;
+  environment: PaymentProviderEnvironment;
+  configured: boolean;
+  active: boolean;
+  callbackUrlConfigured: boolean;
+  callbackUrlSafe: boolean;
+  callbackRouteAvailable: boolean;
+  providerTransportAvailable: boolean;
+  sandboxIsolationConfigured: boolean;
+}): readonly PaymentReadinessBlocker[] {
+  const blockers: PaymentReadinessBlocker[] = [];
+  if (!input.configured) {
+    blockers.push({
+      code: 'credentials_required',
+      message: 'Required provider credentials are not configured.',
+    });
+  }
+  if (!input.callbackUrlConfigured) {
+    blockers.push({
+      code: 'callback_url_required',
+      message: 'A public HTTPS callback URL is not configured.',
+    });
+  } else if (!input.callbackUrlSafe) {
+    blockers.push({
+      code: 'callback_url_invalid',
+      message: 'The saved callback URL is not a valid public application callback endpoint.',
+    });
+  }
+  if (!input.callbackRouteAvailable) {
+    blockers.push({
+      code: 'callback_route_unavailable',
+      message: 'No callback route is implemented for this provider.',
+    });
+  }
+  if (!input.providerTransportAvailable) {
+    blockers.push({
+      code: 'provider_transport_unavailable',
+      message:
+        input.provider === 'AIRTEL_MONEY'
+          ? 'Airtel Money transport is not implemented; configuration and connection testing remain unavailable.'
+          : `The MTN ${input.environment.toLowerCase()} transport contract is unavailable.`,
+    });
+  }
+  if (
+    input.provider === 'MTN_MOMO' &&
+    input.environment === 'SANDBOX' &&
+    !input.sandboxIsolationConfigured
+  ) {
+    blockers.push({
+      code: 'sandbox_isolation_required',
+      message:
+        'Bind the MTN sandbox to one dedicated test organization before accepting transactions.',
+    });
+  }
+  if (!input.active) {
+    blockers.push({
+      code: 'environment_inactive',
+      message: 'Activate this environment after the listed configuration checks pass.',
+    });
+  }
+  return blockers;
+}
+
 /** A payment-provider status view that never contains a credential value. */
 function viewFor(
   provider: PaymentProvider,
@@ -231,39 +348,30 @@ function viewFor(
       : 'NOT_CONFIGURED';
 
   const callbackUrlConfigured = row?.callbackUrl !== null && row?.callbackUrl !== undefined;
-  const callbackUrlSafe =
-    typeof row?.callbackUrl === 'string'
-      ? (() => {
-          try {
-            return !isProviderOwnedCallbackHost(new URL(row.callbackUrl).hostname);
-          } catch {
-            return false;
-          }
-        })()
-      : false;
+  const callbackUrlSafe = callbackUrlIsSafe(row?.callbackUrl);
   const callbackRouteAvailable = provider === 'MTN_MOMO';
+  const providerTransportStatus = transportStatus(provider, providerTransportAvailable);
+  const blockers = readinessBlockers({
+    provider,
+    environment,
+    configured,
+    active,
+    callbackUrlConfigured,
+    callbackUrlSafe,
+    callbackRouteAvailable,
+    providerTransportAvailable,
+    sandboxIsolationConfigured,
+  });
   const transactionVerificationOperational =
     configured &&
+    active &&
     callbackRouteAvailable &&
     callbackUrlSafe &&
     providerTransportAvailable &&
     (provider !== 'MTN_MOMO' || environment !== 'SANDBOX' || sandboxIsolationConfigured);
   const walletReconciliationOperational = true;
-  const sandboxReady =
-    environment === 'SANDBOX' &&
-    configured &&
-    callbackUrlConfigured &&
-    callbackUrlSafe &&
-    providerTransportAvailable &&
-    active &&
-    (provider !== 'MTN_MOMO' || sandboxIsolationConfigured);
-  const productionReady =
-    environment === 'PRODUCTION' &&
-    configured &&
-    callbackUrlConfigured &&
-    callbackUrlSafe &&
-    providerTransportAvailable &&
-    active;
+  const sandboxReady = environment === 'SANDBOX' && blockers.length === 0;
+  const productionReady = environment === 'PRODUCTION' && blockers.length === 0;
 
   return {
     provider,
@@ -276,12 +384,14 @@ function viewFor(
     credentialsConfigured: configured,
     credentialsVerified: active && configured && callbackUrlConfigured && callbackUrlSafe,
     providerTransportAvailable,
+    providerTransportStatus,
     callbackUrlConfigured,
     callbackRouteAvailable,
     transactionVerificationOperational,
     walletReconciliationOperational,
     sandboxReady,
     productionReady,
+    readinessBlockers: blockers,
     credentialFields: contract.credentialFields.map((field) => ({
       name: field.name,
       label: field.label,
@@ -329,7 +439,20 @@ export class PaymentProvidersService {
     provider: PaymentProvider,
     environment: PaymentProviderEnvironment,
   ): boolean {
-    return provider !== 'MTN_MOMO' || this.mtnClient.supportsEnvironment(environment);
+    return provider === 'MTN_MOMO' && this.mtnClient.supportsEnvironment(environment);
+  }
+
+  private sandboxAssignment(): PaymentSandboxAssignmentView {
+    const organizationId = this.config?.mtnSandboxOrganizationId ?? null;
+    return {
+      configured: organizationId !== null,
+      organizationId,
+      source: 'runtime_environment',
+      message:
+        organizationId === null
+          ? 'Set MTN_SANDBOX_ORGANIZATION_ID on the API deployment to bind one dedicated test organization.'
+          : 'The sandbox organization is deployment-bound. Change it only through protected environment configuration, not the credential form.',
+    };
   }
 
   private environmentView(
@@ -374,6 +497,7 @@ export class PaymentProvidersService {
         };
       }),
       connectionTesting: CONNECTION_TESTING,
+      sandboxAssignment: this.sandboxAssignment(),
     };
   }
 

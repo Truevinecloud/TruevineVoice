@@ -9,6 +9,7 @@ import {
   PaymentProvidersFailure,
   PaymentProvidersLoading,
   ProviderCard,
+  SandboxAssignmentPanel,
   type PaymentProvidersView,
 } from './payments-ui';
 
@@ -61,6 +62,7 @@ export default function PaymentIntegrationsPage() {
       {access === null && view !== null && (
         <>
           <ConnectionTestingNotice connectionTesting={view.connectionTesting} />
+          <SandboxAssignmentPanel assignment={view.sandboxAssignment} />
           {view.providers.map((provider) => (
             <ProviderCard
               key={provider.provider}

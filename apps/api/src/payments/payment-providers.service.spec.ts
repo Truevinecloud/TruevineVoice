@@ -61,10 +61,45 @@ describe('PaymentProvidersService', () => {
         expect(environment.activationBlockedReason).toBe('credentials_required');
       }
     }
+    expect(
+      view.providers.find((entry) => entry.provider === 'MTN_MOMO')!.environments[0]!
+        .providerTransportStatus,
+    ).toBe('AVAILABLE');
+    expect(
+      view.providers.find((entry) => entry.provider === 'AIRTEL_MONEY')!.environments[0]!
+        .providerTransportStatus,
+    ).toBe('NOT_IMPLEMENTED');
     expect(view.connectionTesting).toMatchObject({ available: true, code: 'available' });
     expect(audit.identityEvents.map((event) => event.action)).toEqual([
       'platform.payment_provider.configurations_viewed',
     ]);
+  });
+
+  it('exposes the deployment-bound sandbox organization without credential values', async () => {
+    const store = new FakePaymentProviderStore();
+    const audit = new FakeAuditStore();
+    const service = new PaymentProvidersService(
+      store,
+      new AesPaymentCredentialCipher(KEY),
+      audit,
+      new MtnMomoClient(),
+      {
+        environment: 'production',
+        mtnSandboxOrganizationId: 'a0000000-0000-4000-8000-000000000001',
+      } as ApiConfig,
+    );
+
+    const view = await service.list('actor-1');
+
+    expect(view.sandboxAssignment).toEqual({
+      configured: true,
+      organizationId: 'a0000000-0000-4000-8000-000000000001',
+      source: 'runtime_environment',
+      message:
+        'The sandbox organization is deployment-bound. Change it only through protected environment configuration, not the credential form.',
+    });
+    expect(JSON.stringify(view)).not.toContain('subscription-value');
+    expect(JSON.stringify(view)).not.toContain('api-key-value');
   });
 
   it('refuses to save credentials when no encryption key is configured', async () => {
@@ -198,6 +233,19 @@ describe('PaymentProvidersService', () => {
     expect(audit.identityEvents).toEqual([]);
   });
 
+  it('does not call transaction verification operational before activation', async () => {
+    const { service } = setup();
+    const result = await service.save('actor-1', 'MTN_MOMO', 'SANDBOX', {
+      credentials: MTN,
+      callbackUrl: CALLBACK,
+    });
+
+    expect(result.configuration.transactionVerificationOperational).toBe(false);
+    expect(result.configuration.readinessBlockers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'environment_inactive' })]),
+    );
+  });
+
   it('does not report or activate production sandbox traffic without its tenant binding', async () => {
     const store = new FakePaymentProviderStore();
     const audit = new FakeAuditStore();
@@ -218,6 +266,9 @@ describe('PaymentProvidersService', () => {
     });
     expect(saved.configuration.sandboxReady).toBe(false);
     expect(saved.configuration.transactionVerificationOperational).toBe(false);
+    expect(saved.configuration.readinessBlockers).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'sandbox_isolation_required' })]),
+    );
 
     await expectHttpError(
       () => service.setActive('actor-1', 'MTN_MOMO', 'SANDBOX', { active: true }),
@@ -294,11 +345,11 @@ describe('PaymentProvidersService', () => {
     );
 
     await service.save('actor-1', 'AIRTEL_MONEY', 'SANDBOX', { callbackUrl: CALLBACK });
-    const activated = await service.setActive('actor-1', 'AIRTEL_MONEY', 'SANDBOX', {
-      active: true,
-    });
-    expect(activated.configuration).toMatchObject({ status: 'ACTIVE', active: true });
-    expect(activated.configuration.activatedAt).not.toBeNull();
+    await expectHttpError(
+      () => service.setActive('actor-1', 'AIRTEL_MONEY', 'SANDBOX', { active: true }),
+      409,
+      'provider_transport_unavailable',
+    );
   });
 
   it('allows only one active environment per provider', async () => {
@@ -346,12 +397,12 @@ describe('PaymentProvidersService', () => {
 
   it('records activation and deactivation without credential values', async () => {
     const { service, audit, store } = setup();
-    await service.save('actor-1', 'AIRTEL_MONEY', 'SANDBOX', {
-      credentials: AIRTEL,
+    await service.save('actor-1', 'MTN_MOMO', 'SANDBOX', {
+      credentials: MTN,
       callbackUrl: CALLBACK,
     });
-    await service.setActive('actor-1', 'AIRTEL_MONEY', 'SANDBOX', { active: true });
-    await service.setActive('actor-1', 'AIRTEL_MONEY', 'SANDBOX', { active: false });
+    await service.setActive('actor-1', 'MTN_MOMO', 'SANDBOX', { active: true });
+    await service.setActive('actor-1', 'MTN_MOMO', 'SANDBOX', { active: false });
 
     expect(store.audits.map((entry) => entry.action)).toEqual([
       'platform.payment_provider.configured',
@@ -360,8 +411,9 @@ describe('PaymentProvidersService', () => {
     ]);
 
     const serialized = JSON.stringify(store.audits);
-    expect(serialized).not.toContain('client-id-value');
-    expect(serialized).not.toContain('client-secret-value');
+    expect(serialized).not.toContain('subscription-value');
+    expect(serialized).not.toContain('api-user-value');
+    expect(serialized).not.toContain('api-key-value');
     expect(audit.identityEvents).toEqual([]);
   });
 

@@ -31,6 +31,8 @@ Naming: `NNNN-short-kebab-title.md`, numbered sequentially and never reused.
 | [0030](./0030-voice-provider-credential-lifecycle.md)             | Voice credential rotation and re-encryption lifecycle | Accepted for implementation                                |
 | [0033](./0033-platform-tariff-administration.md)                  | Platform tariff administration authority             | Accepted                                                  |
 | [0034](./0034-deployment-capacity-protection.md)                   | Fail-closed deployment capacity protection            | Accepted for implementation                               |
+| [0037](./0037-isolated-native-mtn-sandbox.md)                     | Isolated native-VPS MTN sandbox                      | Accepted for implementation                               |
+| [0038](./0038-mtn-sandbox-acceptance-boundary.md)                 | MTN sandbox acceptance boundary                      | Proposed; owner approval required                          |
 
 ## When to write an ADR
 

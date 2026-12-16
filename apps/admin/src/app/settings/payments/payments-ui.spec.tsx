@@ -8,11 +8,13 @@ import {
   PaymentProvidersFailure,
   PaymentProvidersLoading,
   ProviderCard,
+  SandboxAssignmentPanel,
   buildSavePayload,
   callbackProblem,
   describeFailure,
   formatWhen,
   statusLabel,
+  transportStatusLabel,
   type ConnectionTestingView,
   type PaymentEnvironmentView,
   type PaymentProviderView,
@@ -37,11 +39,23 @@ function anEnvironment(overrides: Partial<PaymentEnvironmentView> = {}): Payment
     credentialsConfigured: false,
     credentialsVerified: false,
     providerTransportAvailable: true,
+    providerTransportStatus: 'AVAILABLE',
     callbackRouteAvailable: true,
     transactionVerificationOperational: false,
     walletReconciliationOperational: true,
     sandboxReady: false,
     productionReady: false,
+    readinessBlockers: [
+      {
+        code: 'credentials_required',
+        message: 'Required provider credentials are not configured.',
+      },
+      { code: 'callback_url_required', message: 'A public HTTPS callback URL is not configured.' },
+      {
+        code: 'environment_inactive',
+        message: 'Activate this environment after the listed configuration checks pass.',
+      },
+    ],
     credentialFields: [
       { name: 'subscriptionKey', label: 'Subscription key', secret: true, present: false },
       { name: 'apiUser', label: 'API user', secret: true, present: false },
@@ -138,6 +152,63 @@ describe('EnvironmentPanel', () => {
     expect(markup).toContain(
       'This provider transport is unavailable until its verified contract is configured.',
     );
+  });
+
+  it('shows the exact readiness blocker for an active but unbound sandbox', () => {
+    const markup = panel(
+      anEnvironment({
+        status: 'ACTIVE',
+        active: true,
+        configured: true,
+        credentialsPresent: true,
+        credentialsConfigured: true,
+        credentialsVerified: true,
+        callbackUrl: 'https://voice.example.test/webhooks/mtn',
+        sandboxReady: false,
+        transactionVerificationOperational: false,
+        activationBlockedReason: null,
+        readinessBlockers: [
+          {
+            code: 'sandbox_isolation_required',
+            message:
+              'Bind the MTN sandbox to one dedicated test organization before accepting transactions.',
+          },
+        ],
+      }),
+    );
+
+    expect(markup).toContain('Bind the MTN sandbox to one dedicated test organization');
+    expect(markup).toContain('Sandbox ready:');
+    expect(markup).toContain('ready-no');
+  });
+
+  it('distinguishes an unimplemented Airtel transport from an unavailable MTN transport', () => {
+    const markup = panel(
+      anEnvironment({
+        provider: 'AIRTEL_MONEY',
+        providerTransportAvailable: false,
+        providerTransportStatus: 'NOT_IMPLEMENTED',
+        callbackRouteAvailable: false,
+        activationBlockedReason: 'provider_transport_unavailable',
+        readinessBlockers: [
+          {
+            code: 'provider_transport_unavailable',
+            message:
+              'Airtel Money transport is not implemented; configuration and connection testing remain unavailable.',
+          },
+        ],
+      }),
+      {
+        provider: {
+          ...provider,
+          provider: 'AIRTEL_MONEY',
+          displayName: 'Airtel Money',
+        },
+      },
+    );
+
+    expect(markup).toContain('Not implemented');
+    expect(markup).toContain('Airtel Money transport is not implemented');
   });
 
   it('marks a saved credential by presence without rendering a value', () => {
@@ -329,6 +400,27 @@ describe('describeFailure', () => {
   });
 });
 
+describe('sandbox assignment', () => {
+  it('shows the deployment binding and links to existing billing evidence', () => {
+    const markup = renderToStaticMarkup(
+      <SandboxAssignmentPanel
+        assignment={{
+          configured: true,
+          organizationId: 'a0000000-0000-4000-8000-000000000001',
+          source: 'runtime_environment',
+          message: 'The sandbox organization is deployment-bound.',
+        }}
+      />,
+    );
+
+    expect(markup).toContain('MTN sandbox acceptance boundary');
+    expect(markup).toContain('a0000000-0000-4000-8000-000000000001');
+    expect(markup).toContain('Sandbox test wallet');
+    expect(markup).toContain('Transaction history');
+    expect(markup).toContain('Reconciliation');
+  });
+});
+
 describe('status helpers', () => {
   it('names the three states without inventing a fourth', () => {
     expect(statusLabel('ACTIVE')).toBe('Active');
@@ -339,6 +431,12 @@ describe('status helpers', () => {
   it('shows a dash when a timestamp is absent', () => {
     expect(formatWhen(null)).toBe('—');
     expect(formatWhen('2026-10-30T10:00:00.000Z')).toBe('2026-10-30T10:00:00.000Z');
+  });
+
+  it('labels provider transport implementation accurately', () => {
+    expect(transportStatusLabel('AVAILABLE')).toBe('Available');
+    expect(transportStatusLabel('UNAVAILABLE')).toBe('Unavailable');
+    expect(transportStatusLabel('NOT_IMPLEMENTED')).toBe('Not implemented');
   });
 });
 
