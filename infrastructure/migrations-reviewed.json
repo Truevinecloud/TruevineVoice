@@ -77,6 +77,7 @@
     "20261213170000_platform_admin_invitations",
     "20261215180000_audio_assets_description",
     "20261216152925_audio_asset_delete_set_null",
-    "20261216163859_audio_asset_operation_check_null"
+    "20261216163859_audio_asset_operation_check_null",
+    "20261216175618_audio_asset_usage_trigger_set_null"
   ]
 }
