@@ -345,10 +345,7 @@ describe('audio library UI', () => {
     expect(container.textContent).toContain('Original name');
 
     await act(async () => {
-      button('⋮').click();
-    });
-    await act(async () => {
-      button('Edit', document.body).click();
+      button('✏️Edit').click();
     });
     expect(document.body.querySelector('h2[id="edit-modal-title"]')?.textContent).toBe('Edit audio');
 

@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
+import { browserApiUrl } from '../../../lib/api-target';
 import { messageFor, request, upload } from '../../../lib/api';
 import { EmptyState, SectionCard } from '../AppUI';
 import { formatDuration, SavedAudioPlayer } from './audio-player';
@@ -61,6 +61,16 @@ async function fetchQuota(organizationId: string): Promise<QuotaInfo> {
 
 async function deleteAsset(organizationId: string, assetId: string): Promise<void> {
   await request<void>(`/organizations/${organizationId}/audio-assets/${assetId}`, { method: 'DELETE' });
+}
+
+async function downloadAudio(organizationId: string, assetId: string, name: string): Promise<void> {
+  const url = browserApiUrl(`/organizations/${organizationId}/audio-assets/${assetId}/content`);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
 }
 
 async function updateAsset(
@@ -169,165 +179,6 @@ function audioValidationError(blob: Blob): string {
   return blob.size === 0 || blob.size > MAX_AUDIO_BYTES
     ? 'Audio must be a non-empty file of 10 MiB or less.'
     : '';
-}
-
-interface ActionsMenuProps {
-  items: readonly {
-    key: string;
-    label: string;
-    onSelect: () => void;
-    disabled?: boolean;
-    disabledReason?: string;
-    danger?: boolean;
-  }[];
-  label: string;
-}
-
-function ActionsMenu({
-  items,
-  label,
-}: ActionsMenuProps): React.JSX.Element {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const [panelStyle, setPanelStyle] = useState<React.CSSProperties>({});
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-      if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
-    }
-    document.addEventListener('keydown', onKeyDown, true);
-    return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [open]);
-
-  useLayoutEffect(() => {
-    if (!open || !buttonRef.current || !panelRef.current) return;
-    const button = buttonRef.current;
-    const panel = panelRef.current;
-    const rect = button.getBoundingClientRect();
-    const panelRect = panel.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-
-    let left = rect.right - panelRect.width;
-    let top = rect.bottom + 4;
-
-    if (left + panelRect.width > viewportWidth - 8) {
-      left = viewportWidth - panelRect.width - 8;
-    }
-    if (left < 8) {
-      left = 8;
-    }
-    if (top + panelRect.height > viewportHeight - 8) {
-      top = rect.top - panelRect.height - 4;
-    }
-    if (top < 8) {
-      top = 8;
-    }
-
-    setPanelStyle({ left: `${left}px`, top: `${top}px` });
-  }, [open]);
-
-  function enabledItems(): HTMLButtonElement[] {
-    return [
-      ...(panelRef.current?.querySelectorAll<HTMLButtonElement>(
-        'button[data-menu-item]:not([disabled])',
-      ) ?? []),
-    ];
-  }
-
-  function onKeyDown(event: React.KeyboardEvent) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      setOpen(false);
-      buttonRef.current?.focus();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    event.preventDefault();
-    const list = enabledItems();
-    if (list.length === 0) return;
-    const current = document.activeElement as HTMLButtonElement;
-    const index = list.indexOf(current);
-    if (event.key === 'Home') list[0]!.focus();
-    else if (event.key === 'End') list[list.length - 1]!.focus();
-    else if (event.key === 'ArrowDown')
-      list[index === list.length - 1 || index === -1 ? 0 : index + 1]!.focus();
-    else list[index <= 0 ? list.length - 1 : index - 1]!.focus();
-  }
-
-  function choose(item: ActionsMenuProps['items'][0]) {
-    setOpen(false);
-    item.onSelect?.();
-  }
-
-  const panel = open ? (
-    <div
-      ref={panelRef}
-      className="audio-actions-menu__panel"
-      role="menu"
-      aria-label={label}
-      style={panelStyle}
-    >
-      {items.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          role="menuitem"
-          data-menu-item=""
-          className={item.danger ? 'is-danger' : undefined}
-          disabled={item.disabled}
-          aria-disabled={item.disabled || undefined}
-          title={item.disabledReason}
-          onClick={() => choose(item)}
-        >
-          <span className="audio-actions-menu__label">{item.label}</span>
-          {item.disabled && item.disabledReason && (
-            <span className="audio-actions-menu__reason">{item.disabledReason}</span>
-          )}
-        </button>
-      ))}
-    </div>
-  ) : null;
-
-  return (
-    <div className="audio-actions-menu" ref={rootRef} onKeyDown={onKeyDown}>
-      <button
-        ref={buttonRef}
-        type="button"
-        className="audio-icon-button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        onKeyDown={(event) => {
-          if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-            event.preventDefault();
-            enabledItems()[0]?.focus();
-          }
-        }}
-      >
-        <span aria-hidden="true">⋮</span>
-      </button>
-      {panel && createPortal(panel, document.body)}
-    </div>
-  );
 }
 
 export function AudioLibrary({
@@ -1050,39 +901,58 @@ export function AudioLibrary({
                           name={displayName(asset.name)}
                           durationMs={asset.durationMs}
                         />
-                        <ActionsMenu
-                          label={`Actions for ${displayName(asset.name)}`}
-                          items={[
-                            {
-                              key: 'details',
-                              label: 'View details',
-                              onSelect: () => openAssetDetails(asset),
-                            },
-                            ...(canUpdate
-                              ? [
-                                  {
-                                    key: 'edit',
-                                    label: 'Edit',
-                                    onSelect: () => openEditModal(asset),
-                                  },
-                                ]
-                              : []),
-                            ...(canDelete
-                              ? [
-                                  {
-                                    key: 'delete',
-                                    label: 'Delete',
-                                    onSelect: () => openDeleteConfirm(asset),
-                                    disabled: asset.campaignCount > 0,
-                                    disabledReason: asset.campaignCount > 0
-                                      ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.`
-                                      : undefined,
-                                    danger: true,
-                                  },
-                                ]
-                              : []),
-                          ]}
-                        />
+                        <div className={styles.actionButtons}>
+                          <button
+                            type="button"
+                            className={styles.actionButton}
+                            onClick={() => openAssetDetails(asset)}
+                            title="View details"
+                          >
+                            <span aria-hidden="true">👁</span>
+                            <span>Details</span>
+                          </button>
+                          {canUpdate && (
+                            <button
+                              type="button"
+                              className={styles.actionButton}
+                              onClick={() => openEditModal(asset)}
+                              title="Edit audio"
+                            >
+                              <span aria-hidden="true">✏️</span>
+                              <span>Edit</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={styles.actionButton}
+                            onClick={() => void downloadAudio(organizationId, asset.id, asset.name)}
+                            title="Download audio"
+                          >
+                            <span aria-hidden="true">⬇️</span>
+                            <span>Download</span>
+                          </button>
+                          {canDelete && asset.campaignCount === 0 ? (
+                            <button
+                              type="button"
+                              className={`${styles.actionButton} ${styles.actionDelete}`}
+                              onClick={() => openDeleteConfirm(asset)}
+                              title="Delete audio"
+                            >
+                              <span aria-hidden="true">🗑️</span>
+                              <span>Delete</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className={styles.actionButton}
+                              disabled
+                              title={asset.campaignCount > 0 ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.` : undefined}
+                            >
+                              <span aria-hidden="true">🗑️</span>
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </li>
                   ))}
