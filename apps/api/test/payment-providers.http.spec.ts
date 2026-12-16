@@ -91,7 +91,7 @@ describe('payment-provider configuration HTTP journey', () => {
     await app?.close();
   });
 
-  function call(method: 'get' | 'put', path: string, withCsrf = true) {
+  function call(method: 'get' | 'put' | 'post', path: string, withCsrf = true) {
     const client = request(app.getHttpServer())
       [method](path)
       .set('cookie', `tv_session=payments-session; tv_csrf=${csrf}`);
@@ -264,9 +264,12 @@ describe('payment-provider configuration HTTP journey', () => {
     expect(production.body.configuration.credentialsPresent).toBe(false);
   });
 
-  it('has no connection-test route to report a simulated success', async () => {
-    const response = await call('get', `${configPath}/test-connection`);
-    expect(response.status).toBe(404);
+  it('reports an unavailable connection test without simulating success', async () => {
+    const response = await call('post', `${configPath}/test-connection`);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      success: false,
+      message: 'No credentials configured. Save credentials before testing connection.',
+    });
   });
 });
-

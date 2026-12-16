@@ -35,7 +35,7 @@ const CONNECTION_TESTING = Object.freeze({
   available: true,
   code: 'available',
   reason:
-    'Manual connection testing is available for configured MTN MoMo environments. Airtel Money connection testing is not available yet.',
+    'Sandbox MTN MoMo connection testing is available. Production transport remains unavailable until its verified API contract is configured. Airtel Money connection testing is not available yet.',
 });
 
 const READ_ACTIONS = {
@@ -44,7 +44,8 @@ const READ_ACTIONS = {
 } as const satisfies Record<string, AuditAction>;
 
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
-export type ActivationBlockedReason = 'credentials_required' | 'callback_url_required';
+export type ActivationBlockedReason =
+  'credentials_required' | 'callback_url_required' | 'provider_transport_unavailable';
 
 export interface PaymentCredentialFieldView {
   readonly name: string;
@@ -63,6 +64,7 @@ export interface PaymentEnvironmentView {
   readonly credentialsPresent: boolean;
   readonly credentialsConfigured: boolean;
   readonly credentialsVerified: boolean;
+  readonly providerTransportAvailable: boolean;
   readonly callbackUrlConfigured: boolean;
   readonly callbackRouteAvailable: boolean;
   readonly transactionVerificationOperational: boolean;
@@ -223,6 +225,7 @@ function viewFor(
   provider: PaymentProvider,
   environment: PaymentProviderEnvironment,
   row: PaymentProviderConfigurationRecord | undefined,
+  providerTransportAvailable: boolean,
 ): PaymentEnvironmentView {
   const contract = PAYMENT_PROVIDER_CONTRACTS[provider];
   const configured =
@@ -246,12 +249,23 @@ function viewFor(
         })()
       : false;
   const callbackRouteAvailable = provider === 'MTN_MOMO';
-  const transactionVerificationOperational = configured && callbackRouteAvailable && callbackUrlSafe;
+  const transactionVerificationOperational =
+    configured && callbackRouteAvailable && callbackUrlSafe && providerTransportAvailable;
   const walletReconciliationOperational = true;
   const sandboxReady =
-    environment === 'SANDBOX' && configured && callbackUrlConfigured && callbackUrlSafe && active;
+    environment === 'SANDBOX' &&
+    configured &&
+    callbackUrlConfigured &&
+    callbackUrlSafe &&
+    providerTransportAvailable &&
+    active;
   const productionReady =
-    environment === 'PRODUCTION' && configured && callbackUrlConfigured && callbackUrlSafe && active;
+    environment === 'PRODUCTION' &&
+    configured &&
+    callbackUrlConfigured &&
+    callbackUrlSafe &&
+    providerTransportAvailable &&
+    active;
 
   return {
     provider,
@@ -263,6 +277,7 @@ function viewFor(
     credentialsPresent: configured,
     credentialsConfigured: configured,
     credentialsVerified: active && configured && callbackUrlConfigured && callbackUrlSafe,
+    providerTransportAvailable,
     callbackUrlConfigured,
     callbackRouteAvailable,
     transactionVerificationOperational,
@@ -287,7 +302,9 @@ function viewFor(
         ? 'credentials_required'
         : row?.callbackUrl === null || row?.callbackUrl === undefined
           ? 'callback_url_required'
-          : null,
+          : !providerTransportAvailable
+            ? 'provider_transport_unavailable'
+            : null,
   };
 }
 
@@ -303,20 +320,30 @@ export class PaymentProvidersService {
   ) {
     this.mtnClient = mtnClient ?? new MtnMomoClient();
   }
+
+  private providerTransportAvailable(
+    provider: PaymentProvider,
+    environment: PaymentProviderEnvironment,
+  ): boolean {
+    return provider !== 'MTN_MOMO' || this.mtnClient.supportsEnvironment(environment);
+  }
+
+  private environmentView(
+    provider: PaymentProvider,
+    environment: PaymentProviderEnvironment,
+    row: PaymentProviderConfigurationRecord | undefined,
+  ): PaymentEnvironmentView {
+    return viewFor(
+      provider,
+      environment,
+      row,
+      this.providerTransportAvailable(provider, environment),
+    );
+  }
+
   async getCollectionReadiness(): Promise<PaymentEnvironmentView | null> {
     const row = await this.store.find('MTN_MOMO', 'PRODUCTION');
-    const view = viewFor('MTN_MOMO', 'PRODUCTION', row);
-    // The public MTN material reviewed for this release does not establish
-    // the Uganda production Collection base/token URL. Never advertise
-    // production collection until the adapter contract is explicitly enabled.
-    if (!this.mtnClient.supportsEnvironment('PRODUCTION')) {
-      return {
-        ...view,
-        transactionVerificationOperational: false,
-        productionReady: false,
-      };
-    }
-    return view;
+    return this.environmentView('MTN_MOMO', 'PRODUCTION', row);
   }
 
   async list(actorUserId: string): Promise<PaymentProvidersView> {
@@ -333,7 +360,7 @@ export class PaymentProvidersService {
           displayName: contract.displayName,
           detail: contract.detail,
           environments: PAYMENT_ENVIRONMENTS.map((environment) =>
-            viewFor(
+            this.environmentView(
               provider,
               environment,
               rows.find((row) => row.provider === provider && row.environment === environment),
@@ -360,7 +387,7 @@ export class PaymentProvidersService {
     await this.recordRead(actorUserId, READ_ACTIONS.detail, { provider, environment });
 
     return {
-      configuration: viewFor(provider, environment, row),
+      configuration: this.environmentView(provider, environment, row),
       connectionTesting: CONNECTION_TESTING,
     };
   }
@@ -521,7 +548,7 @@ export class PaymentProvidersService {
     }
 
     return {
-      configuration: viewFor(provider, environment, result.record),
+      configuration: this.environmentView(provider, environment, result.record),
       connectionTesting: CONNECTION_TESTING,
     };
   }
@@ -561,9 +588,15 @@ export class PaymentProvidersService {
     if (active && existing.callbackUrl === null) {
       conflict('callback_url_required', 'Save a callback URL before activating this environment.');
     }
+    if (active && !this.providerTransportAvailable(provider, environment)) {
+      conflict(
+        'provider_transport_unavailable',
+        'This provider environment cannot be activated until its verified transport is available.',
+      );
+    }
     if (existing.active === active) {
       return {
-        configuration: viewFor(provider, environment, existing),
+        configuration: this.environmentView(provider, environment, existing),
         connectionTesting: CONNECTION_TESTING,
       };
     }
@@ -607,7 +640,7 @@ export class PaymentProvidersService {
     }
 
     return {
-      configuration: viewFor(provider, environment, result.record),
+      configuration: this.environmentView(provider, environment, result.record),
       connectionTesting: CONNECTION_TESTING,
     };
   }
@@ -689,15 +722,5 @@ export class PaymentProvidersService {
       success: false,
       message: 'Connection testing is not available for this provider.',
     };
-  }}
-
-
-
-
-
-
-
-
-
-
-
+  }
+}

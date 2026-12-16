@@ -11,15 +11,17 @@ import { api } from '../../../lib/api';
  * only, so a saved value is represented by its label and "Saved" marker; the
  * inputs start blank and are treated as "replace this value" when filled.
  *
- * Connection testing is rendered disabled with the API's explanation. There is
- * no provider client in this build, and a button that claimed to test a
- * connection would be reporting something that did not happen.
+ * Connection testing is rendered disabled with the API's explanation when the
+ * selected environment cannot be tested. There is no production provider
+ * client in this build. Sandbox MTN testing is allowed only when the API
+ * reports that the environment's transport is available.
  */
 
 export type PaymentProviderName = 'MTN_MOMO' | 'AIRTEL_MONEY';
 export type PaymentEnvironmentName = 'SANDBOX' | 'PRODUCTION';
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
-export type ActivationBlockedReason = 'credentials_required' | 'callback_url_required';
+export type ActivationBlockedReason =
+  'credentials_required' | 'callback_url_required' | 'provider_transport_unavailable';
 
 export type CredentialFieldView = {
   name: string;
@@ -38,6 +40,7 @@ export type PaymentEnvironmentView = {
   credentialsPresent: boolean;
   credentialsConfigured: boolean;
   credentialsVerified: boolean;
+  providerTransportAvailable: boolean;
   callbackUrlConfigured: boolean;
   callbackRouteAvailable: boolean;
   transactionVerificationOperational: boolean;
@@ -222,7 +225,8 @@ export function ConnectionTestingNotice({
   if (connectionTesting.available) {
     return (
       <p className="notice" role="status">
-        Connection testing is available.
+        <strong>Connection testing is available for supported environments.</strong>{' '}
+        {connectionTesting.reason}
       </p>
     );
   }
@@ -296,7 +300,9 @@ export function ActivationControls({
       ? 'Save credentials and a callback URL before activating.'
       : environment.activationBlockedReason === 'callback_url_required'
         ? 'Save a callback URL before activating.'
-        : null;
+        : environment.activationBlockedReason === 'provider_transport_unavailable'
+          ? 'This provider transport is unavailable until its verified contract is configured.'
+          : null;
 
   return (
     <div className="button-row">
@@ -370,6 +376,10 @@ export function EnvironmentPanel({
           <dd>{environment.credentialsVerified ? 'Yes' : 'No'}</dd>
         </div>
         <div className="kv">
+          <dt>Provider transport</dt>
+          <dd>{environment.providerTransportAvailable ? 'Available' : 'Unavailable'}</dd>
+        </div>
+        <div className="kv">
           <dt>Callback URL configured</dt>
           <dd>{environment.callbackUrlConfigured ? 'Yes' : 'No'}</dd>
         </div>
@@ -379,7 +389,9 @@ export function EnvironmentPanel({
         </div>
         <div className="kv">
           <dt>Transaction verification</dt>
-          <dd>{environment.transactionVerificationOperational ? 'Operational' : 'Not operational'}</dd>
+          <dd>
+            {environment.transactionVerificationOperational ? 'Operational' : 'Not operational'}
+          </dd>
         </div>
         <div className="kv">
           <dt>Wallet reconciliation</dt>
@@ -403,18 +415,36 @@ export function EnvironmentPanel({
         <h4>Payment readiness</h4>
         <div className="readiness-item">
           <span>{environment.environmentLabel} ready:</span>
-          <span className={environment.sandboxReady || environment.productionReady ? 'ready-yes' : 'ready-no'}>
+          <span
+            className={
+              environment.sandboxReady || environment.productionReady ? 'ready-yes' : 'ready-no'
+            }
+          >
             {environment.sandboxReady || environment.productionReady ? 'Yes' : 'No'}
           </span>
         </div>
-        {environment.callbackUrl && isProviderOwnedCallbackHost((() => { try { return new URL(environment.callbackUrl).hostname; } catch { return ''; } })()) && (
-          <p className="notice notice-error" role="alert">
-            The saved callback URL points to a provider API/provisioning endpoint, not this application. Replace it with the public application callback URL (for example <code>https://voice.truevinecloud.online/api/payments/mtn/callback</code>) and save again. No configuration was changed automatically.
-          </p>
-        )}
+        {environment.callbackUrl &&
+          isProviderOwnedCallbackHost(
+            (() => {
+              try {
+                return new URL(environment.callbackUrl).hostname;
+              } catch {
+                return '';
+              }
+            })(),
+          ) && (
+            <p className="notice notice-error" role="alert">
+              The saved callback URL points to a provider API/provisioning endpoint, not this
+              application. Replace it with the public application callback URL (for example{' '}
+              <code>https://voice.truevinecloud.online/api/payments/mtn/callback</code>) and save
+              again. No configuration was changed automatically.
+            </p>
+          )}
         {!environment.sandboxReady && !environment.productionReady && (
           <p className="readiness-hint">
-            Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.
+            {environment.activationBlockedReason === 'provider_transport_unavailable'
+              ? 'The provider transport is unavailable until its verified contract is configured.'
+              : 'Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.'}
           </p>
         )}
       </div>
@@ -476,7 +506,13 @@ export function EnvironmentPanel({
             <button
               type="button"
               className="quiet-button"
-              disabled={busy || !connectionTesting.available || provider.provider !== 'MTN_MOMO' || !environment.credentialsConfigured}
+              disabled={
+                busy ||
+                !connectionTesting.available ||
+                provider.provider !== 'MTN_MOMO' ||
+                !environment.providerTransportAvailable ||
+                !environment.credentialsConfigured
+              }
               aria-describedby={helpId}
               title={connectionTesting.reason}
               onClick={onTestConnection}
@@ -487,9 +523,11 @@ export function EnvironmentPanel({
           <p className="footnote" id={helpId}>
             {provider.provider !== 'MTN_MOMO'
               ? 'Manual connection testing is not available for this provider yet.'
-              : !environment.credentialsConfigured
-                ? 'Save credentials before testing the connection.'
-                : connectionTesting.reason}
+              : !environment.providerTransportAvailable
+                ? 'This provider transport is unavailable until its verified contract is configured.'
+                : !environment.credentialsConfigured
+                  ? 'Save credentials before testing the connection.'
+                  : connectionTesting.reason}
           </p>
           {message && (
             <p
@@ -604,7 +642,6 @@ export function ProviderCard({
     }
   }
 
-
   async function testConnection(environment: PaymentEnvironmentView) {
     const key = environmentKey(provider.provider, environment.environment);
     setBusy(key);
@@ -621,7 +658,10 @@ export function ProviderCard({
     } catch (error) {
       setMessages((current) => ({
         ...current,
-        [key]: { kind: 'error', text: describeFailure((error as { status?: number }).status ?? 500) },
+        [key]: {
+          kind: 'error',
+          text: describeFailure((error as { status?: number }).status ?? 500),
+        },
       }));
     } finally {
       setBusy(null);

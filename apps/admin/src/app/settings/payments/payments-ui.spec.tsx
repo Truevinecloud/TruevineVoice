@@ -19,9 +19,10 @@ import {
 } from './payments-ui';
 
 const connectionTesting: ConnectionTestingView = {
-  available: false,
-  code: 'not_available',
-  reason: 'No reviewed MTN or Airtel client is linked in this build.',
+  available: true,
+  code: 'available',
+  reason:
+    'Sandbox MTN MoMo connection testing is available. Production transport remains unavailable until its verified API contract is configured. Airtel Money connection testing is not available yet.',
 };
 
 function anEnvironment(overrides: Partial<PaymentEnvironmentView> = {}): PaymentEnvironmentView {
@@ -33,6 +34,14 @@ function anEnvironment(overrides: Partial<PaymentEnvironmentView> = {}): Payment
     active: false,
     configured: false,
     credentialsPresent: false,
+    credentialsConfigured: false,
+    credentialsVerified: false,
+    providerTransportAvailable: true,
+    callbackRouteAvailable: true,
+    transactionVerificationOperational: false,
+    walletReconciliationOperational: true,
+    sandboxReady: false,
+    productionReady: false,
     credentialFields: [
       { name: 'subscriptionKey', label: 'Subscription key', secret: true, present: false },
       { name: 'apiUser', label: 'API user', secret: true, present: false },
@@ -86,12 +95,12 @@ function panel(
 }
 
 describe('ConnectionTestingNotice', () => {
-  it('states that connection testing is unavailable and why', () => {
+  it('states that connection testing is available and explains its boundary', () => {
     const markup = renderToStaticMarkup(
       <ConnectionTestingNotice connectionTesting={connectionTesting} />,
     );
-    expect(markup).toContain('Test connection is unavailable');
-    expect(markup).toContain('No reviewed MTN or Airtel client');
+    expect(markup).toContain('Connection testing is available');
+    expect(markup).toContain('Production transport remains unavailable');
   });
 });
 
@@ -106,8 +115,29 @@ describe('EnvironmentPanel', () => {
     expect(markup).toContain('Test connection');
     expect(markup).toMatch(/Test connection<\/button>/);
     expect(markup).toContain('disabled');
-    expect(markup).toContain('No reviewed MTN or Airtel client');
+    expect(markup).toContain('Save credentials before testing the connection');
     expect(markup).toContain('aria-describedby');
+  });
+
+  it('disables production connection testing while its transport is unavailable', () => {
+    const markup = panel(
+      anEnvironment({
+        environment: 'PRODUCTION',
+        environmentLabel: 'Production',
+        configured: true,
+        credentialsPresent: true,
+        credentialsConfigured: true,
+        providerTransportAvailable: false,
+        activationBlockedReason: 'provider_transport_unavailable',
+      }),
+      { connectionTesting },
+    );
+
+    expect(markup).toMatch(/Test connection<\/button>/);
+    expect(markup).toContain('disabled');
+    expect(markup).toContain(
+      'This provider transport is unavailable until its verified contract is configured.',
+    );
   });
 
   it('marks a saved credential by presence without rendering a value', () => {
@@ -216,6 +246,31 @@ describe('ActivationControls', () => {
 
     expect(markup).toContain('Deactivate Sandbox for this provider?');
     expect(markup).toContain('Confirm deactivate');
+  });
+
+  it('explains when activation is blocked by unavailable provider transport', () => {
+    const markup = renderToStaticMarkup(
+      <ActivationControls
+        environment={anEnvironment({
+          status: 'CONFIGURED',
+          configured: true,
+          credentialsPresent: true,
+          credentialsConfigured: true,
+          callbackUrl: 'https://voice.example.test/webhooks/mtn',
+          activationBlockedReason: 'provider_transport_unavailable',
+        })}
+        pending={null}
+        busy={false}
+        onRequest={noop}
+        onCancel={noop}
+        onConfirm={noop}
+      />,
+    );
+
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Activate<\/button>/);
+    expect(markup).toContain(
+      'This provider transport is unavailable until its verified contract is configured.',
+    );
   });
 });
 

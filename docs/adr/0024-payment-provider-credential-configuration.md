@@ -1,15 +1,18 @@
 # 0024 — Payment-provider credential configuration
 
 Status: Proposed implementation; not approved for production deployment. The
-migration is deliberately absent from `infrastructure/migrations-reviewed.json`.
+migration is present in `infrastructure/migrations-reviewed.json`, but its
+production use still requires the separate migration review and deployment
+approval described below.
 
 ## Context
 
 Truevine needs to take mobile-money payments through MTN Mobile Money and Airtel
 Money. Both providers issue environment-specific credentials (sandbox and
-production are separate accounts with separate secrets), and nothing in the
-repository stores them today. There is no provider client, no webhook handler
-and no payment path.
+production are separate accounts with separate secrets). The repository now has
+a reviewed MTN sandbox client and payment path, while the production MTN
+transport, callback authentication and reconciliation contract remain
+unverified. Airtel remains configuration-only.
 
 The configuration surface must be usable by a platform Super Admin without ever
 returning a stored secret, without logging one, and without a save quietly going
@@ -66,12 +69,15 @@ and a callback URL before activation:
 Switching environments is therefore deactivate-then-activate, and it is recorded
 as two events rather than one silent overwrite.
 
-### No connection test, because there is nothing to test with
+### Sandbox-only connection test
 
-No reviewed MTN or Airtel client is linked in this build. The UI renders
-**Test connection disabled** with an explanation, and the API exposes no test
-route. Returning a canned success would be a false statement about whether
-payments can be taken, which is worse than an honest gap.
+The reviewed MTN sandbox client supports an OAuth token exchange and exposes a
+sandbox-only **Test connection** action. It does not activate an environment or
+claim that payment collection is available. The action is disabled for
+production until the exact MTN production transport contract is implemented and
+verified; Airtel testing remains unavailable. Returning a canned production
+success would be a false statement about whether payments can be taken, which is
+worse than an honest gap.
 
 ### Audit
 
@@ -94,9 +100,10 @@ callback URL itself.
   the previous secret. Corrections are new saves, not history edits.
 - Tests cover the cipher (round trip, AAD binding, tamper detection, key
   required), service validation and activation safeguards, HTTP authorization
-  and redaction, proxy forwarding, and the admin UI's disabled/confirmation and
-  loading/error states. They use in-memory fakes and real guards; they do not
-  prove the migration applies cleanly to PostgreSQL.
+  and redaction, proxy forwarding, sandbox MTN connection testing, and the
+  admin UI's environment-specific connection-test/activation controls. They use
+  in-memory fakes and real guards; they do not prove the migration applies
+  cleanly to PostgreSQL.
 
 ## Deployment prerequisites
 
@@ -115,9 +122,14 @@ callback URL itself.
    becomes forward-only once credentials exist.
 4. Obtain real MTN and Airtel credentials through each provider's onboarding
    process. Do not invent, share or commit test credentials.
+5. Before MTN production activation, implement and review the exact production
+   transport, callback authentication/source controls and reconciliation
+   contract. The current client rejects production transport and the default
+   callback authenticator rejects public ingress.
 
 ## Deliberately not implemented
 
-No live payment collection, wallet crediting, provider callback endpoint,
-webhook signature verification, reconciliation, refunds, connection test,
-credential rotation, or provider client. Those are separate reviewed changes.
+No verified MTN production collection, production callback authentication,
+reconciliation source, refunds, credential rotation or Airtel provider client
+is implemented. The MTN sandbox connection test is intentionally limited to
+token verification and does not authorize payment collection.
