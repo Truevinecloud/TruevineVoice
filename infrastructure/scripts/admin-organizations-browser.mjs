@@ -316,7 +316,7 @@ try {
   ]);
   await page.goto(`${adminOrigin}/admin/organizations`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Organizations', exact: true }).waitFor();
-  await page.getByText('Acacia Cooperative', { exact: true }).waitFor();
+  await page.getByText('Acacia Cooperative', { exact: true }).first().waitFor();
   await assertNoOverflow(page, '1440px organizations page');
   await page.screenshot({ path: `${artifacts}/organizations-desktop.png`, fullPage: true });
 
@@ -337,7 +337,7 @@ try {
   await page
     .getByText('Organization "Disposable Browser Tenant" was created.', { exact: false })
     .waitFor();
-  await page.getByText('Disposable Browser Tenant', { exact: true }).waitFor();
+  await page.getByText('Disposable Browser Tenant', { exact: true }).first().waitFor();
   assert.equal(state.invitations[0].status, 'pending');
 
   // Every responsive target gets a real layout assertion and a screenshot at
@@ -345,7 +345,7 @@ try {
   for (const width of [320, 390, 768, 1024, 1440, 1920]) {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 960 });
     await page.goto(`${adminOrigin}/admin/organizations`, { waitUntil: 'networkidle' });
-    await page.getByText('Disposable Browser Tenant', { exact: true }).waitFor();
+    await page.getByText('Disposable Browser Tenant', { exact: true }).first().waitFor();
     await assertNoOverflow(page, `${width}px organizations page`);
     if (width <= 900)
       assert.equal(await page.locator('.organization-mobile-list').isVisible(), true);
