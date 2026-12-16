@@ -64,6 +64,7 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/audio-assets\/tts$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/audio-assets\/[^/]+\/playback-link$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/audio-assets\/[^/]+\/content$/ },
+  { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/audio-assets\/[^/]+$/ },
   { method: 'DELETE', pattern: /^\/organizations\/[^/]+\/audio-assets\/[^/]+$/ },
   { method: 'GET', pattern: /^\/organizations\/[^/]+\/campaigns$/ },
   { method: 'POST', pattern: /^\/organizations\/[^/]+\/campaigns$/ },
