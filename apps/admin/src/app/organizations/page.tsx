@@ -709,7 +709,7 @@ export default function OrganizationsPage() {
           busy={busy}
           className="modal-panel--wide"
         >
-          <form className="modal-form" onSubmit={onboard}>
+          <form className="modal-form" noValidate onSubmit={onboard}>
             <p className="modal-intro">
               Create a pending organization and send its secure owner invitation. Currency is fixed
               to UGX.
