@@ -179,19 +179,33 @@
 .asset {
   display: grid;
   align-items: start;
-  gap: 0.6rem;
+  gap: 0.75rem;
   min-width: 0;
-  padding: clamp(0.5rem, 1vw, 0.75rem);
+  padding: clamp(0.6rem, 1vw, 0.875rem);
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.75rem;
 }
 
-.assetDetails,
-.player,
-.timeline,
-.search {
-  display: grid;
-  gap: 0.35rem;
+.assetDetails {
+  min-width: 0;
+}
+
+.assetPlayer {
+  min-width: 0;
+}
+
+.assetActions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.crudRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
   min-width: 0;
 }
 
@@ -199,6 +213,7 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .assetIcon {
@@ -478,6 +493,11 @@
 }
 
 @media (max-width: 699px) {
+  .crudRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
   .actionButton {
     padding: 0.35rem 0.6rem;
     font-size: 0.78rem;
@@ -486,15 +506,10 @@
   .actionButton span:last-child {
     display: inline;
   }
-  .assetActions {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
 }
 
 @media (min-width: 700px) {
-  .assetActions {
+  .crudRow {
     flex-direction: row;
     justify-content: flex-end;
     gap: 0.5rem;
@@ -718,6 +733,19 @@
 }
 
 .modalWarning {
+  margin: 0 0 1rem;
+  padding: 0.75rem;
+  border-radius: 0.65rem;
+  background: #fff6f4;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 0.875rem;
+}
+
+.modalError {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
   margin: 0 0 1rem;
   padding: 0.75rem;
   border-radius: 0.65rem;

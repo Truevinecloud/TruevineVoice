@@ -230,6 +230,7 @@ export function AudioLibrary({
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editError, setEditError] = useState('');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [recordModalOpen, setRecordModalOpen] = useState(false);
 
@@ -614,7 +615,6 @@ export function AudioLibrary({
       await refresh();
     } catch (cause) {
       if (mounted.current) {
-        setError(messageFor(cause));
         setDeleteError(messageFor(cause));
       }
     } finally {
@@ -669,6 +669,7 @@ export function AudioLibrary({
     setEditName(asset.name);
     setEditDescription(asset.description || '');
     setError('');
+    setEditError('');
     setEditModalOpen(true);
   }
 
@@ -677,6 +678,7 @@ export function AudioLibrary({
     setAssetToEdit(null);
     setEditName('');
     setEditDescription('');
+    setEditError('');
     setError('');
   }
 
@@ -694,7 +696,7 @@ export function AudioLibrary({
       setEditModalOpen(false);
       await refresh();
     } catch (cause) {
-      if (mounted.current) setError(messageFor(cause));
+      if (mounted.current) setEditError(messageFor(cause));
     } finally {
       if (mounted.current) {
         setBusy(false);
@@ -902,65 +904,65 @@ export function AudioLibrary({
                           </span>
                         </div>
                       </div>
-                      <div className={styles.assetActions}>
+                      <div className={styles.assetPlayer}>
                         <SavedAudioPlayer
                           organizationId={organizationId}
                           assetId={asset.id}
                           name={displayName(asset.name)}
                           durationMs={asset.durationMs}
                         />
-                        <div className={styles.actionButtons}>
+                      </div>
+                      <div className={styles.crudRow}>
+                        <button
+                          type="button"
+                          className={styles.actionButton}
+                          onClick={() => openAssetDetails(asset)}
+                          title="View details"
+                        >
+                          <ContactIcon name="eye" size={14} />
+                          <span>Details</span>
+                        </button>
+                        {canUpdate && (
                           <button
                             type="button"
                             className={styles.actionButton}
-                            onClick={() => openAssetDetails(asset)}
-                            title="View details"
+                            onClick={() => openEditModal(asset)}
+                            title="Edit audio"
                           >
-                            <ContactIcon name="eye" size={14} />
-                            <span>Details</span>
+                            <ContactIcon name="pencil" size={14} />
+                            <span>Edit</span>
                           </button>
-                          {canUpdate && (
-                            <button
-                              type="button"
-                              className={styles.actionButton}
-                              onClick={() => openEditModal(asset)}
-                              title="Edit audio"
-                            >
-                              <ContactIcon name="pencil" size={14} />
-                              <span>Edit</span>
-                            </button>
-                          )}
+                        )}
+                        <button
+                          type="button"
+                          className={styles.actionButton}
+                          onClick={() => void downloadAudio(organizationId, asset.id, asset.name)}
+                          title="Download audio"
+                        >
+                          <ContactIcon name="download" size={14} />
+                          <span>Download</span>
+                        </button>
+                        {canDelete && asset.campaignCount === 0 ? (
+                          <button
+                            type="button"
+                            className={`${styles.actionButton} ${styles.actionDelete}`}
+                            onClick={() => openDeleteConfirm(asset)}
+                            title="Delete audio"
+                          >
+                            <ContactIcon name="trash" size={14} />
+                            <span>Delete</span>
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             className={styles.actionButton}
-                            onClick={() => void downloadAudio(organizationId, asset.id, asset.name)}
-                            title="Download audio"
+                            disabled
+                            title={asset.campaignCount > 0 ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.` : undefined}
                           >
-                            <ContactIcon name="download" size={14} />
-                            <span>Download</span>
+                            <ContactIcon name="trash" size={14} />
+                            <span>Delete</span>
                           </button>
-                          {canDelete && asset.campaignCount === 0 ? (
-                            <button
-                              type="button"
-                              className={`${styles.actionButton} ${styles.actionDelete}`}
-                              onClick={() => openDeleteConfirm(asset)}
-                              title="Delete audio"
-                            >
-                              <ContactIcon name="trash" size={14} />
-                              <span>Delete</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className={styles.actionButton}
-                              disabled
-                              title={asset.campaignCount > 0 ? `Used by ${asset.campaignCount} campaign${asset.campaignCount > 1 ? 's' : ''}; cannot delete.` : undefined}
-                            >
-                              <ContactIcon name="trash" size={14} />
-                              <span>Delete</span>
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
                     </li>
                   ))}
@@ -1383,8 +1385,7 @@ export function AudioLibrary({
                     Are you sure you want to delete <strong>&quot;{assetToDelete.name}&quot;</strong>?
                   </p>
                   <p className={styles.modalText}>
-                    This cannot be undone. The audio will be removed from your workspace and any
-                    campaigns that reference it.
+                    This cannot be undone. The audio will be removed from your workspace.
                   </p>
                   {assetToDelete.campaignCount > 0 && (
                     <div className={styles.modalWarning}>
@@ -1550,6 +1551,12 @@ export function AudioLibrary({
               </button>
             </div>
             <div className={styles.modalBody}>
+              {editError && (
+                <div className={styles.modalError} role="alert">
+                  <ContactIcon name="alert" size={13} />
+                  <span>{editError}</span>
+                </div>
+              )}
               <div className="field">
                 <label htmlFor="edit-asset-name">Audio name</label>
                 <input

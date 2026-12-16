@@ -445,7 +445,7 @@ export class PrismaAudioStore implements AudioStore {
           action: 'audio.asset.deleted',
           targetType: 'audio_asset',
           targetId: input.assetId,
-          before: { name: asset.name, source: asset.source, byteSize: asset.byteSize },
+          before: { name: asset.name, source: asset.source, byteSize: byteSize },
           change: { deleted: true },
           after: { name: asset.name },
           reasonCode: 'audio_asset_deleted',
