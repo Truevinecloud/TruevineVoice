@@ -596,6 +596,38 @@ textarea:focus-visible {
   text-align: left;
 }
 
+.invitation-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.invitation-table th:nth-child(1) {
+  width: 18%;
+}
+
+.invitation-table th:nth-child(2) {
+  width: 22%;
+}
+
+.invitation-table th:nth-child(3) {
+  width: 10%;
+}
+
+.invitation-table th:nth-child(4),
+.invitation-table th:nth-child(5) {
+  width: 12%;
+}
+
+.invitation-table th:nth-child(6) {
+  width: 26%;
+}
+
+.invitation-table td[data-label='Recipient'],
+.invitation-table td[data-label='Created'],
+.invitation-table td[data-label='Expires'] {
+  overflow-wrap: anywhere;
+}
+
 .organization-table th,
 .organization-table td {
   padding: 0.9rem 0.85rem;

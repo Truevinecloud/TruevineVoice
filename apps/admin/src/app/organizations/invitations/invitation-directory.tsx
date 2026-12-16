@@ -190,7 +190,9 @@ export function InvitationDirectory({ organizationId }: { organizationId?: strin
                           ? 'Accepted'
                           : row.status === 'revoked'
                             ? 'Revoked'
-                            : 'Available'}
+                            : row.status === 'expired'
+                              ? 'Expired'
+                              : 'Available'}
                       </span>
                     </div>
                   </td>

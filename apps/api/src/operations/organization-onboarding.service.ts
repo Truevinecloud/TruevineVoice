@@ -142,11 +142,24 @@ export class OrganizationOnboardingService {
   }
 
   async resendInvitation(organizationId: string, invitationId: string, actorUserId: string) {
-    const invitation = await this.onboarding.resendInvitation(
-      organizationId,
-      invitationId,
-      actorUserId,
-    );
+    let invitation: Awaited<ReturnType<OrganizationOnboardingStore['resendInvitation']>>;
+    try {
+      invitation = await this.onboarding.resendInvitation(
+        organizationId,
+        invitationId,
+        actorUserId,
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message === 'invitation_not_outstanding') {
+        throw new ConflictException({
+          error: {
+            code: 'invitation_not_outstanding',
+            message: 'The invitation is no longer outstanding.',
+          },
+        });
+      }
+      throw error;
+    }
     let deliveryStatus: 'sent' | 'delivery_failed' = 'sent';
     try {
       await this.emailSender.send(
