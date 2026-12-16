@@ -10,6 +10,12 @@ The hosted **Audio Library browser regression** workflow runs
 `npm run test:audio:browser` against a disposable customer portal with synthetic
 sessions and audio. It publishes desktop and mobile screenshot artifacts.
 
+The hosted **Admin Organizations browser regression** workflow runs
+`npm run test:admin-organizations:browser` against a disposable Admin/API
+fixture. It covers the onboarding wizard, existing-user check, edit/lifecycle
+actions, invitations, responsive layouts and focus-managed dialogs, and
+publishes screenshots for review.
+
 ## RBAC-003 backend authorization verification
 
 `npm run test:rbac-003` runs the focused Campaign Manager HTTP and guard

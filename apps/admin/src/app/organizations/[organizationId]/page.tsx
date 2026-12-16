@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { api } from '../../../lib/api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, ApiError } from '../../../lib/api';
+import { ModalDialog } from '../../modal-dialog';
 import { InvitationDirectory } from '../invitations/invitation-directory';
 
 type Detail = {
@@ -53,6 +54,11 @@ export default function OrganizationDetailsPage({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [billing, setBilling] = useState<Billing | null>(null);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void params.then(({ organizationId: id }) => {
@@ -62,6 +68,36 @@ export default function OrganizationDetailsPage({
         .catch(() => setError('Organization details are unavailable.'));
     });
   }, [params]);
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!organizationId || !editName.trim() || !editReason.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/platform/operations/organizations/${encodeURIComponent(organizationId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editName.trim(),
+          reasonCode: 'routine_administration',
+          justification: editReason.trim(),
+        }),
+      });
+      const refreshed = await api<Detail>(`/platform/support/organizations/${organizationId}`);
+      setDetail(refreshed);
+      setEditOpen(false);
+      setEditReason('');
+      setMessage(`Organization "${refreshed.organization.name}" was updated.`);
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError && caught.detail
+          ? caught.detail
+          : 'Unable to update the organization.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if ((tab === 'Billing profile' || tab === 'Wallet') && organizationId && !billing) {
@@ -94,16 +130,38 @@ export default function OrganizationDetailsPage({
         <div>
           <p className="eyebrow">Organization management</p>
           <h1>{detail.organization.name}</h1>
-          <p className="subtitle">
-            {detail.organization.slug} · {detail.organization.status.replaceAll('_', ' ')}
+          <p className="subtitle organization-detail-subtitle">
+            <span>{detail.organization.slug}</span>
+            <span className={`status status-${detail.organization.status.toLowerCase()}`}>
+              {detail.organization.status.replaceAll('_', ' ')}
+            </span>
           </p>
         </div>
-        <Link className="quiet-button" href="/organizations">
-          Back to organizations
-        </Link>
+        <div className="page-actions">
+          <button
+            className="primary-button"
+            type="button"
+            onClick={() => {
+              setEditName(detail.organization.name);
+              setEditReason('');
+              setError('');
+              setEditOpen(true);
+            }}
+          >
+            Edit organization
+          </button>
+          <Link className="quiet-button" href="/organizations">
+            Back to organizations
+          </Link>
+        </div>
       </header>
+      {message && (
+        <p className="notice notice-success" role="status">
+          {message}
+        </p>
+      )}
       {error && (
-        <p className="notice" role="alert">
+        <p className="notice notice-error" role="alert">
           {error}
         </p>
       )}
@@ -126,7 +184,9 @@ export default function OrganizationDetailsPage({
           <div className="kv-grid">
             <div className="kv">
               <span>Status</span>
-              <strong>{detail.organization.status}</strong>
+              <span className={`status status-${detail.organization.status.toLowerCase()}`}>
+                {detail.organization.status.replaceAll('_', ' ')}
+              </span>
             </div>
             <div className="kv">
               <span>Members</span>
@@ -170,7 +230,7 @@ export default function OrganizationDetailsPage({
         <section className="card">
           <h2>Users and owner</h2>
           <div className="table-scroll">
-            <table>
+            <table className="organization-table">
               <thead>
                 <tr>
                   <th>Email</th>
@@ -199,15 +259,22 @@ export default function OrganizationDetailsPage({
           <h2>{tab}</h2>
           {billing ? (
             <>
-              <p>Billing profile: {billing.billingProfilePresent ? 'On file' : 'Not configured'}</p>
-              <p>
-                Wallet:{' '}
-                {billing.walletBalances.length
-                  ? billing.walletBalances
-                      .map((item) => `${item.amountMinor} ${item.currency}`)
-                      .join(', ')
-                  : '0 UGX'}
-              </p>
+              <dl className="detail-summary">
+                <div>
+                  <dt>Billing profile</dt>
+                  <dd>{billing.billingProfilePresent ? 'On file' : 'Not configured'}</dd>
+                </div>
+                <div>
+                  <dt>Wallet balance</dt>
+                  <dd>
+                    {billing.walletBalances.length
+                      ? billing.walletBalances
+                          .map((item) => `${item.amountMinor} ${item.currency}`)
+                          .join(', ')
+                      : '0 UGX'}
+                  </dd>
+                </div>
+              </dl>
             </>
           ) : (
             <p>Loading billing details…</p>
@@ -240,6 +307,56 @@ export default function OrganizationDetailsPage({
             Open audit projection
           </Link>
         </section>
+      )}
+      {editOpen && (
+        <ModalDialog
+          title={`Edit ${detail.organization.name}`}
+          onCancel={() => {
+            if (!busy) setEditOpen(false);
+          }}
+          busy={busy}
+        >
+          <form className="modal-form" onSubmit={saveEdit}>
+            <p className="modal-intro">Update organization metadata. This action is audited.</p>
+            {error && (
+              <div className="notice notice-error" role="alert">
+                {error}
+              </div>
+            )}
+            <label className="form-field" htmlFor="detail-edit-name">
+              <span>
+                Organization name <b aria-hidden="true">*</b>
+              </span>
+              <input
+                id="detail-edit-name"
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                maxLength={200}
+                required
+              />
+            </label>
+            <label className="form-field" htmlFor="detail-edit-reason">
+              <span>
+                Reason <b aria-hidden="true">*</b>
+              </span>
+              <textarea
+                id="detail-edit-reason"
+                value={editReason}
+                onChange={(event) => setEditReason(event.target.value)}
+                maxLength={300}
+                required
+              />
+            </label>
+            <div className="modal-actions">
+              <button className="button-secondary" type="button" onClick={() => setEditOpen(false)}>
+                Cancel
+              </button>
+              <button className="primary-button" type="submit" disabled={busy}>
+                {busy ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </ModalDialog>
       )}
     </main>
   );
