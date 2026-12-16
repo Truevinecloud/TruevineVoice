@@ -55,6 +55,7 @@ export const AUDIT_ACTIONS = [
   // this long-retained event stream.
   'audio.asset.created',
   'audio.asset.deleted',
+  'audio.asset.updated',
   'audio.asset.playback_link_issued',
   'audio.tts.synthesized',
   'audio.operation.started',

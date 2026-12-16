@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { browserApiUrl } from '../../../lib/api-target';
+import { ContactIcon } from '../contacts/contact-overlays';
 import styles from './audio-library.module.css';
 
 export function formatDuration(milliseconds: number): string {
@@ -27,16 +28,19 @@ export function SavedAudioPlayer({
   const [attempt, setAttempt] = useState(0);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState<number | null>(null);
+  const [volume, setVolume] = useState(1);
+  const [previousVolume, setPreviousVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
   const src = browserApiUrl(`/organizations/${organizationId}/audio-assets/${assetId}/content`);
   const total = duration ?? (durationMs == null ? null : durationMs / 1000);
 
-  function fail(): void {
+  const fail = useCallback((): void => {
     setWaiting(false);
     setPlaying(false);
     setFailed(true);
-  }
+  }, []);
 
-  function toggle(): void {
+  const toggle = useCallback((): void => {
     const audio = media.current;
     if (!audio) return;
     if (!audio.paused) {
@@ -51,7 +55,40 @@ export function SavedAudioPlayer({
       )
         fail();
     });
-  }
+  }, [fail]);
+
+  const setVolumeLevel = useCallback((next: number): void => {
+    const audio = media.current;
+    const clamped = Math.max(0, Math.min(1, next));
+    setVolume(clamped);
+    setMuted(clamped === 0);
+    if (clamped > 0) setPreviousVolume(clamped);
+    if (audio) audio.volume = clamped;
+  }, []);
+
+  const toggleMute = useCallback((): void => {
+    const audio = media.current;
+    if (muted) {
+      setMuted(false);
+      const restore = previousVolume > 0 ? previousVolume : 1;
+      setVolume(restore);
+      if (audio) audio.volume = restore;
+    } else {
+      setPreviousVolume(volume > 0 ? volume : 1);
+      setMuted(true);
+      setVolume(0);
+      if (audio) audio.volume = 0;
+    }
+  }, [muted, volume, previousVolume]);
+
+  const handleNativeVolumeChange = useCallback((): void => {
+    const audio = media.current;
+    if (!audio) return;
+    const v = audio.volume;
+    setVolume(v);
+    setMuted(v === 0);
+    if (v > 0) setPreviousVolume(v);
+  }, []);
 
   return (
     <div className={styles.player}>
@@ -81,25 +118,49 @@ export function SavedAudioPlayer({
               setPosition(media.current.currentTime);
             }}
           />
-          <span data-testid="audio-duration" style={{ minWidth: '7ch', whiteSpace: 'nowrap' }}>
+          <span
+            data-testid="audio-duration"
+            className={styles.durationText}
+          >
             {formatDuration(position * 1000)} /{' '}
             {total === null ? '—' : formatDuration(total * 1000)}
           </span>
         </div>
-        <button
-          type="button"
-          className="button-secondary"
-          disabled={duration === null || failed}
-          onClick={() => {
-            const audio = media.current;
-            if (!audio) return;
-            audio.currentTime = 0;
-            setPosition(0);
-            if (audio.paused) toggle();
-          }}
-        >
-          Replay
-        </button>
+        <div className={styles.volumeControl}>
+          <button
+            type="button"
+            className={styles.volumeButton}
+            onClick={toggleMute}
+            disabled={failed}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+          >
+            {muted ? <ContactIcon name="volumeOff" size={14} /> : <ContactIcon name="volume" size={14} />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.1}
+            value={muted ? 0 : volume}
+            onChange={(event) => setVolumeLevel(parseFloat(event.currentTarget.value))}
+            aria-label="Volume"
+            disabled={duration === null || failed || muted}
+          />
+          <button
+            type="button"
+            className={styles.replay}
+            disabled={duration === null || failed}
+            onClick={() => {
+              const audio = media.current;
+              if (!audio) return;
+              audio.currentTime = 0;
+              setPosition(0);
+              if (audio.paused) toggle();
+            }}
+          >
+            Replay
+          </button>
+        </div>
       </div>
       <details className={styles.native}>
         <summary>Browser controls and volume</summary>
@@ -131,6 +192,7 @@ export function SavedAudioPlayer({
             const value = event.currentTarget.duration;
             setDuration(Number.isFinite(value) && value > 0 ? value : null);
           }}
+          onVolumeChange={handleNativeVolumeChange}
           onError={fail}
         />
       </details>
@@ -143,7 +205,7 @@ export function SavedAudioPlayer({
           </p>
           <button
             type="button"
-            className="button-secondary"
+            className={styles.replay}
             onClick={() => {
               setFailed(false);
               setPosition(0);

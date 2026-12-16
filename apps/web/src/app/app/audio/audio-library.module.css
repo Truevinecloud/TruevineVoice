@@ -179,9 +179,9 @@
 .asset {
   display: grid;
   align-items: start;
-  gap: 0.75rem;
+  gap: 0.6rem;
   min-width: 0;
-  padding: clamp(0.6rem, 1.5vw, 0.875rem);
+  padding: clamp(0.5rem, 1vw, 0.75rem);
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.75rem;
 }
@@ -268,10 +268,10 @@
 }
 
 .transport {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 0.5rem;
+  display: flex;
   align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .transport button {
@@ -282,21 +282,104 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 0.65rem;
+  flex-shrink: 0;
 }
 
 .timeline {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 0.5rem;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+  flex: 1;
 }
 
 .timeline input {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   min-height: 28px;
+  margin: 0;
+  padding: 0;
+  accent-color: #176746;
+  cursor: pointer;
+}
+
+.durationText {
+  min-width: 9ch;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: var(--app-muted, #54645b);
+  flex-shrink: 0;
+}
+
+.volumeControl {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.volumeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--app-text, #1e2d2b);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.volumeButton:hover {
+  background: #f5faf7;
+  border-color: #8baa9b;
+}
+
+.volumeButton:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.replay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--app-text, #1e2d2b);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.replay:hover {
+  background: #f5faf7;
+  border-color: #8baa9b;
+}
+
+.replay:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.replay:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.volumeControl input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 20px;
   margin: 0;
   padding: 0;
   accent-color: #176746;
@@ -311,7 +394,7 @@
     padding-inline: 0.25rem;
   }
   .play {
-    min-width: 36px;
+    min-width: 44px;
   }
   .timeline {
     gap: 0.25rem;
@@ -320,7 +403,7 @@
 
 @media (max-width: 320px) {
   .play {
-    min-width: 32px;
+    min-width: 44px;
   }
   .transport button {
     padding-inline: 0.2rem;
@@ -336,25 +419,85 @@
 
 .assetActions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
   gap: 0.5rem;
   min-width: 0;
 }
 
+.actionButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--app-text, #1e2d2b);
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.5rem;
+  background: #fff;
+  cursor: pointer;
+  min-height: 36px;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.actionButton:hover {
+  background: #f5faf7;
+  border-color: #8baa9b;
+}
+
+.actionButton:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.actionButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: #f3f6f5;
+  border-color: #e3e8ef;
+}
+
+.actionDelete {
+  color: #c4281c;
+  border-color: #fecaca;
+}
+
+.actionDelete:hover:not(:disabled) {
+  background: #fff6f4;
+  border-color: #c4281c;
+  color: #b91c1c;
+}
+
+@media (max-width: 699px) {
+  .actionButton {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.78rem;
+    min-height: 44px;
+  }
+  .actionButton span:last-child {
+    display: inline;
+  }
+  .assetActions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+}
+
 @media (min-width: 700px) {
-  .headerActions {
-    flex-wrap: nowrap;
-  }
-
-  .asset {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.85fr);
-    align-items: center;
-  }
-
   .assetActions {
     flex-direction: row;
     justify-content: flex-end;
+    gap: 0.5rem;
   }
 }
 
@@ -555,6 +698,11 @@
   padding: 1rem 1.25rem;
   border-top: 1px solid var(--app-line, #dce5df);
   flex-shrink: 0;
+  position: sticky;
+  bottom: 0;
+  background: #fff;
+  z-index: 1;
+  box-shadow: 0 -4px 8px -2px rgba(16, 24, 40, 0.06);
 }
 
 .modalActions {
