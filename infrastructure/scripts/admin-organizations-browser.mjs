@@ -396,6 +396,18 @@ try {
   await page.getByRole('tab', { name: 'Invitations', exact: true }).click();
   await page.getByText('Disposable Browser Tenant Edited', { exact: true }).waitFor();
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    `${adminOrigin}/admin/organizations/${createdOrganizationId}`,
+    { waitUntil: 'networkidle' },
+  );
+  await page.getByRole('heading', { name: 'Disposable Browser Tenant Edited', exact: true }).waitFor();
+  await assertNoOverflow(page, '390px organization details page');
+  await page.screenshot({
+    path: `${artifacts}/organization-details-mobile.png`,
+    fullPage: true,
+  });
+
   await page.setViewportSize({ width: 1111, height: 778 });
   await page.goto(`${adminOrigin}/admin/organizations/invitations`, { waitUntil: 'networkidle' });
   await page.getByRole('heading', { name: 'Invitation directory', exact: true }).waitFor();

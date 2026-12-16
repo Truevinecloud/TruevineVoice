@@ -141,8 +141,8 @@ select { min-height: 2.7rem; border: 1px solid var(--card-border); border-radius
 .kv { display: grid; gap: .25rem; border: 1px solid var(--card-border); border-radius: .6rem; background: var(--card-bg); padding: .75rem 1rem; }
 .kv span { color: var(--muted-fg); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }
 .kv strong { overflow-wrap: anywhere; }
-.tabs { display: flex; gap: .35rem; margin: 1rem 0; }
-.tab { background: transparent; border: 1px solid var(--card-border); border-radius: .45rem; color: var(--page-fg); font-weight: 600; }
+.tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin: 1rem 0; }
+.tab { min-width: 0; background: transparent; border: 1px solid var(--card-border); border-radius: .45rem; color: var(--page-fg); font-weight: 600; overflow-wrap: anywhere; white-space: normal; }
 .tab-active { border-color: var(--accent); color: var(--accent); }
 a { color: var(--page-fg); }
 
