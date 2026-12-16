@@ -75,6 +75,7 @@
     "20261213120000_organization_lifecycle",
     "20261213150000_phase_d_custom_role_archival",
     "20261213170000_platform_admin_invitations",
-    "20261215180000_audio_assets_description"
+    "20261215180000_audio_assets_description",
+    "20261216152925_audio_asset_delete_set_null"
   ]
 }
