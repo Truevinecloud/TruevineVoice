@@ -801,7 +801,7 @@ model AudioAssetOperation {
   completedAt         DateTime?                @map("completed_at") @db.Timestamptz(3)
   organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   creator             Membership               @relation(fields: [organizationId, createdById], references: [organizationId, userId], onDelete: Restrict)
-  asset               AudioAsset?              @relation(fields: [assetOrganizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  asset               AudioAsset?              @relation(fields: [assetOrganizationId, assetId], references: [organizationId, id], onDelete: SetNull)
 
   @@id([organizationId, id])
   @@unique([organizationId, idempotencyKey])
@@ -813,7 +813,7 @@ model AudioAssetOperation {
 model AudioAssetUsage {
   organizationId    String                @map("organization_id") @db.Uuid
   id                String                @default(uuid()) @db.Uuid
-  assetId           String                @map("asset_id") @db.Uuid
+  assetId           String?               @map("asset_id") @db.Uuid
   actorUserId       String                @map("actor_user_id") @db.Uuid
   action            AudioAssetUsageAction
   byteSize          BigInt                @map("byte_size")
@@ -822,7 +822,7 @@ model AudioAssetUsage {
   campaignId        String?               @map("campaign_id") @db.Uuid
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
   organization      Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  asset             AudioAsset            @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: Restrict)
+  asset             AudioAsset?           @relation(fields: [organizationId, assetId], references: [organizationId, id], onDelete: SetNull)
   actor             Membership            @relation(fields: [organizationId, actorUserId], references: [organizationId, userId], onDelete: Restrict)
   campaign          Campaign?             @relation(fields: [organizationId, campaignId], references: [organizationId, id], onDelete: SetNull)
 
