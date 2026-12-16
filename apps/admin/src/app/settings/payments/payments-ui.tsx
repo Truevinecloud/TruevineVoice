@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useState } from 'react';
+import Link from 'next/link';
 
 import { api } from '../../../lib/api';
 
@@ -20,11 +21,24 @@ import { api } from '../../../lib/api';
 export type PaymentProviderName = 'MTN_MOMO' | 'AIRTEL_MONEY';
 export type PaymentEnvironmentName = 'SANDBOX' | 'PRODUCTION';
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
+export type PaymentTransportStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'NOT_IMPLEMENTED';
 export type ActivationBlockedReason =
   | 'credentials_required'
   | 'callback_url_required'
   | 'provider_transport_unavailable'
   | 'sandbox_isolation_required';
+
+export type PaymentReadinessBlocker = {
+  code:
+    | 'credentials_required'
+    | 'callback_url_required'
+    | 'callback_url_invalid'
+    | 'callback_route_unavailable'
+    | 'provider_transport_unavailable'
+    | 'sandbox_isolation_required'
+    | 'environment_inactive';
+  message: string;
+};
 
 export type CredentialFieldView = {
   name: string;
@@ -44,12 +58,14 @@ export type PaymentEnvironmentView = {
   credentialsConfigured: boolean;
   credentialsVerified: boolean;
   providerTransportAvailable: boolean;
+  providerTransportStatus: PaymentTransportStatus;
   callbackUrlConfigured: boolean;
   callbackRouteAvailable: boolean;
   transactionVerificationOperational: boolean;
   walletReconciliationOperational: boolean;
   sandboxReady: boolean;
   productionReady: boolean;
+  readinessBlockers: PaymentReadinessBlocker[];
   credentialFields: CredentialFieldView[];
   callbackUrl: string | null;
   configuredAt: string | null;
@@ -76,6 +92,12 @@ export type ConnectionTestingView = {
 export type PaymentProvidersView = {
   providers: PaymentProviderView[];
   connectionTesting: ConnectionTestingView;
+  sandboxAssignment: {
+    configured: boolean;
+    organizationId: string | null;
+    source: 'runtime_environment';
+    message: string;
+  };
 };
 
 export type Draft = {
@@ -102,6 +124,12 @@ export function statusLabel(status: PaymentProviderStatus): string {
 
 export function formatWhen(value: string | null): string {
   return value ?? '—';
+}
+
+export function transportStatusLabel(status: PaymentTransportStatus): string {
+  if (status === 'AVAILABLE') return 'Available';
+  if (status === 'NOT_IMPLEMENTED') return 'Not implemented';
+  return 'Unavailable';
 }
 
 function isProviderOwnedCallbackHost(hostname: string): boolean {
@@ -188,6 +216,51 @@ export function buildSavePayload(draft: Draft, savedCallbackUrl: string | null):
   if (callbackChanged)
     body.callbackUrl = draft.callbackUrl.trim() === '' ? null : draft.callbackUrl.trim();
   return { ok: true, body };
+}
+
+export function SandboxAssignmentPanel({
+  assignment,
+}: {
+  assignment: PaymentProvidersView['sandboxAssignment'];
+}) {
+  return (
+    <section className="card" aria-labelledby="sandbox-assignment-heading">
+      <div className="section-heading">
+        <h2 id="sandbox-assignment-heading">MTN sandbox acceptance boundary</h2>
+        <span
+          className={`status ${assignment.configured ? 'status-active' : 'status-not-configured'}`}
+        >
+          {assignment.configured ? 'Assigned' : 'Not assigned'}
+        </span>
+      </div>
+      <dl className="kv-grid payment-meta">
+        <div className="kv">
+          <dt>Sandbox organization</dt>
+          <dd>{assignment.organizationId ?? 'Not configured'}</dd>
+        </div>
+        <div className="kv">
+          <dt>Assignment source</dt>
+          <dd>Protected API runtime environment</dd>
+        </div>
+      </dl>
+      <p className="footnote">{assignment.message}</p>
+      <p className="footnote">
+        The existing Billing Admin screens provide the assigned organization&apos;s sandbox wallet,
+        transaction history, payment intents, reconciliation alerts, and audit evidence.
+      </p>
+      <div className="button-row">
+        <Link className="quiet-button" href="/billing#wallets">
+          Sandbox test wallet
+        </Link>
+        <Link className="quiet-button" href="/billing#payments">
+          Transaction history
+        </Link>
+        <Link className="quiet-button" href="/billing#reconciliation">
+          Reconciliation
+        </Link>
+      </div>
+    </section>
+  );
 }
 
 /** A user-facing explanation for a failed request, without echoing upstream detail. */
@@ -304,7 +377,9 @@ export function ActivationControls({
       : environment.activationBlockedReason === 'callback_url_required'
         ? 'Save a callback URL before activating.'
         : environment.activationBlockedReason === 'provider_transport_unavailable'
-          ? 'This provider transport is unavailable until its verified contract is configured.'
+          ? environment.provider === 'AIRTEL_MONEY'
+            ? 'Airtel Money transport is not implemented. Do not activate this configuration.'
+            : 'This provider transport is unavailable until its verified contract is configured.'
           : environment.activationBlockedReason === 'sandbox_isolation_required'
             ? 'Configure the dedicated sandbox test organization before activating.'
             : null;
@@ -382,7 +457,7 @@ export function EnvironmentPanel({
         </div>
         <div className="kv">
           <dt>Provider transport</dt>
-          <dd>{environment.providerTransportAvailable ? 'Available' : 'Unavailable'}</dd>
+          <dd>{transportStatusLabel(environment.providerTransportStatus)}</dd>
         </div>
         <div className="kv">
           <dt>Callback URL configured</dt>
@@ -422,10 +497,22 @@ export function EnvironmentPanel({
           <span>{environment.environmentLabel} ready:</span>
           <span
             className={
-              environment.sandboxReady || environment.productionReady ? 'ready-yes' : 'ready-no'
+              (
+                environment.environment === 'SANDBOX'
+                  ? environment.sandboxReady
+                  : environment.productionReady
+              )
+                ? 'ready-yes'
+                : 'ready-no'
             }
           >
-            {environment.sandboxReady || environment.productionReady ? 'Yes' : 'No'}
+            {(
+              environment.environment === 'SANDBOX'
+                ? environment.sandboxReady
+                : environment.productionReady
+            )
+              ? 'Yes'
+              : 'No'}
           </span>
         </div>
         {environment.callbackUrl &&
@@ -445,14 +532,16 @@ export function EnvironmentPanel({
               again. No configuration was changed automatically.
             </p>
           )}
-        {!environment.sandboxReady && !environment.productionReady && (
-          <p className="readiness-hint">
-            {environment.activationBlockedReason === 'provider_transport_unavailable'
-              ? 'The provider transport is unavailable until its verified contract is configured.'
-              : environment.activationBlockedReason === 'sandbox_isolation_required'
-                ? 'The dedicated sandbox test organization is not configured.'
-                : 'Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.'}
-          </p>
+        {((environment.environment === 'SANDBOX' && !environment.sandboxReady) ||
+          (environment.environment === 'PRODUCTION' && !environment.productionReady)) && (
+          <div className="readiness-hint">
+            <strong>Missing readiness conditions:</strong>
+            <ul>
+              {environment.readinessBlockers.map((blocker) => (
+                <li key={blocker.code}>{blocker.message}</li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
 
