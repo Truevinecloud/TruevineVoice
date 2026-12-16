@@ -46,7 +46,7 @@ function refuse(code) {
 export function validateBootstrapApproval(options, environment, approval, now = new Date()) {
   if (environment.PLATFORM_OWNER_BOOTSTRAP_ENABLED !== '1') refuse('bootstrap_not_authorized');
   if (
-    !['test', 'staging', 'production'].includes(options.environment) ||
+    !['test', 'staging', 'sandbox', 'production'].includes(options.environment) ||
     environment.NODE_ENV !== options.environment
   )
     refuse('invalid_bootstrap_environment');
@@ -116,6 +116,12 @@ export function validateBootstrapApproval(options, environment, approval, now = 
     refuse('test_database_not_disposable');
   if (options.environment === 'staging' && !/^truevine_(staging|uat)(_[a-z0-9]+)*$/.test(name))
     refuse('staging_database_not_allowlisted');
+  if (
+    options.environment === 'sandbox' &&
+    (name !== 'truevine_voice_sandbox' ||
+      application.origin !== 'https://sandbox.voice.truevinecloud.online')
+  )
+    refuse('sandbox_target_not_allowlisted');
   assertKnownAuditAction(BOOTSTRAP_ACTION);
   return {
     email: email.value,

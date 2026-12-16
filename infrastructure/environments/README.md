@@ -1,13 +1,14 @@
 # Environments
 
-Reserved for per-environment configuration and notes.
+Reserved for per-environment non-secret deployment contracts and notes.
 
-**Status: intentionally empty.** Only local development exists. There is no
-staging or production environment to describe yet.
+Production and the isolated MTN sandbox are deployed natively; local
+development remains the repository Compose stack.
 
-## Expected future contents
+## Environment contract contents
 
-One file per environment (`development`, `staging`, `production`) describing:
+One file per environment (`development`, `staging`, `production`, `sandbox`)
+describing:
 
 - Which infrastructure the environment runs against.
 - How secrets reach the environment (secret manager, never a committed file).

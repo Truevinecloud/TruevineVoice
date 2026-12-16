@@ -9,6 +9,8 @@ are discoverable without reading this directory.
 | `deploy.sh`               | Serialised entry point for release and rollback                   |
 | `bootstrap-platform-owner.mjs` | Operator-only first Platform Owner creation; explicit approval and private activation; never automatic |
 | `db-verify.sh`            | PostgreSQL and Redis backup, restore and persistence verification |
+| `sandbox-provision.mjs`    | Protected native-VPS MTN sandbox provisioning and organization binding |
+| `sandbox-diagnostics.mjs`  | Read-only, secret-free sandbox VPS diagnostics |
 | `db-verify.runtime.sh`    | Runtime safety tests for `db-verify.sh` (Linux only)              |
 | `run-db-verify-tests.mjs` | Skips the runtime tests cleanly off Linux                         |
 | `rbac-001-preflight.sql`  | Read-only production preflight for the RBAC-001 migrations        |

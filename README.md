@@ -249,6 +249,21 @@ migration is not approved for production deployment. See
 [BILL-003 payment integration notes](./docs/bill-003-payment-integration.md)
 and [ADR 0024](./docs/adr/0024-payment-provider-credential-configuration.md).
 
+## Isolated MTN sandbox on the native VPS
+
+The protected `sandbox` GitHub Environment provisions a separate native
+PostgreSQL database, Redis instance, PM2 process set and Nginx host. It never
+reuses production tenant/database/queues or credentials. Run the workflow in
+read-only mode first; the live mode requires the owner review, an exact tested
+main SHA and an operation-bound private approval file. The fixed customer,
+callback and restricted admin URLs plus the owner steps for creating the
+organization UUID, test user and simulated wallet are in the
+[MTN sandbox runbook](docs/runbooks/mtn-sandbox-provisioning.md).
+
+For supervised Linux diagnostics, use `npm run sandbox:diagnostics`; for the
+protected operator entry point use `npm run sandbox:provision`. Neither command
+prints secrets, and neither is a substitute for the GitHub Environment approval.
+
 ## W2-02 Increment 1 Contacts UI
 
 `/app/contacts` lists organization contacts, searches name/phone/email across API
