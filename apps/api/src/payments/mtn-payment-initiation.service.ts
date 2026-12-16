@@ -4,11 +4,14 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 
 import { BillingService } from '../billing/billing.service.js';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
 import type { PaymentIntentRecord, PaymentIntentStatus } from './payment-intents.store.js';
 import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { PaymentIntentStore } from './payment-intents.store.js';
@@ -16,11 +19,9 @@ import type { CredentialCipher } from './credential-cipher.js';
 import { MtnMomoClient, type MtnRequestToPayParams } from './mtn-momo.client.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
-import {
-  findActiveMtnConfiguration,
-  hasUsableMtnCredentials,
-} from './mtn-provider-resolution.js';
+import { findActiveMtnConfiguration, hasUsableMtnCredentials } from './mtn-provider-resolution.js';
 import { isProviderOwnedCallbackHost } from './payment-callback-url.js';
+import { isMtnSandboxOrganizationAllowed } from './mtn-sandbox-policy.js';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
 
@@ -74,6 +75,7 @@ export class MtnPaymentInitiationService {
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(MtnMomoClient) private readonly mtnClient: MtnMomoClient,
     @Inject(BillingService) private readonly billing: BillingService,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: ApiConfig,
   ) {}
 
   async initiateTopUp(input: InitiateTopUpInput): Promise<InitiateTopUpResult> {
@@ -87,7 +89,10 @@ export class MtnPaymentInitiationService {
     // Validate phone number format (E.164 MSISDN for MTN)
     if (!/^\+?256[0-9]{9}$/.test(input.phoneNumber)) {
       throw new BadRequestException({
-        error: { code: 'invalid_phone_number', message: 'Enter a valid Ugandan MTN phone number (e.g. +256700000000).' },
+        error: {
+          code: 'invalid_phone_number',
+          message: 'Enter a valid Ugandan MTN phone number (e.g. +256700000000).',
+        },
       });
     }
 
@@ -98,15 +103,38 @@ export class MtnPaymentInitiationService {
       .update(`${input.amountMinor.toString()}\n${input.currency}\n${phoneNumber}`)
       .digest('hex');
 
+    // Resolve the active environment before creating a durable customer
+    // request. A production API must never create or settle a sandbox payment
+    // against an ordinary customer organization.
+    const activeBeforePersistence = await findActiveMtnConfiguration(this.providerStore);
+    if (
+      activeBeforePersistence?.environment === 'SANDBOX' &&
+      !isMtnSandboxOrganizationAllowed(this.config, input.organizationId)
+    ) {
+      throw new ServiceUnavailableException({
+        error: {
+          code: 'sandbox_isolation_required',
+          message: 'MTN sandbox payments are restricted to the designated test organization.',
+        },
+      });
+    }
+
     // Check idempotency before any provider lookup or outbound work. The
     // original request fingerprint is durable in payment_attempts.
-    const existing = await this.paymentIntents.findByIdempotencyKey(input.organizationId, input.idempotencyKey);
+    const existing = await this.paymentIntents.findByIdempotencyKey(
+      input.organizationId,
+      input.idempotencyKey,
+    );
     if (existing) {
       const originalFingerprint = await this.paymentIntents.findAttemptFingerprint?.(
         input.organizationId,
         existing.id,
       );
-      if (originalFingerprint !== null && originalFingerprint !== undefined && originalFingerprint !== requestFingerprint) {
+      if (
+        originalFingerprint !== null &&
+        originalFingerprint !== undefined &&
+        originalFingerprint !== requestFingerprint
+      ) {
         throw new ConflictException({
           error: {
             code: 'idempotency_conflict',
@@ -114,7 +142,12 @@ export class MtnPaymentInitiationService {
           },
         });
       }
-      if (existing.providerReference !== null || existing.status === 'SUCCEEDED' || existing.status === 'FAILED' || existing.status === 'EXPIRED') {
+      if (
+        existing.providerReference !== null ||
+        existing.status === 'SUCCEEDED' ||
+        existing.status === 'FAILED' ||
+        existing.status === 'EXPIRED'
+      ) {
         return {
           intent: existing,
           referenceId: existing.providerReference ?? existing.idempotencyKey,
@@ -148,7 +181,7 @@ export class MtnPaymentInitiationService {
       };
     }
 
-    const active = await findActiveMtnConfiguration(this.providerStore);
+    const active = activeBeforePersistence;
     const callbackUrl = active?.configuration.callbackUrl;
     if (
       !active ||
@@ -157,7 +190,11 @@ export class MtnPaymentInitiationService {
       !isUsableCallbackUrl(callbackUrl)
     ) {
       // Mark intent as requiring reconciliation since we can't initiate
-      await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
+      await this.paymentIntents.updateStatus(
+        input.organizationId,
+        intent.id,
+        'RECONCILIATION_REQUIRED',
+      );
       throw new ServiceUnavailableException({
         error: {
           code: 'provider_not_configured',
@@ -180,7 +217,11 @@ export class MtnPaymentInitiationService {
         apiKey: decrypted['apiKey'] ?? '',
       };
     } catch {
-      await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
+      await this.paymentIntents.updateStatus(
+        input.organizationId,
+        intent.id,
+        'RECONCILIATION_REQUIRED',
+      );
       throw new InternalServerErrorException({
         error: {
           code: 'credential_decryption_failed',
@@ -243,7 +284,11 @@ export class MtnPaymentInitiationService {
           'AUTH_FAILED',
         );
       }
-      await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
+      await this.paymentIntents.updateStatus(
+        input.organizationId,
+        intent.id,
+        'RECONCILIATION_REQUIRED',
+      );
       throw new ServiceUnavailableException({
         error: {
           code: 'provider_auth_failed',
@@ -277,11 +322,16 @@ export class MtnPaymentInitiationService {
           'PROVIDER_REQUEST_FAILED',
         );
       }
-      await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
+      await this.paymentIntents.updateStatus(
+        input.organizationId,
+        intent.id,
+        'RECONCILIATION_REQUIRED',
+      );
       throw new ServiceUnavailableException({
         error: {
           code: 'provider_request_failed',
-          message: 'MTN MoMo payment request could not be completed. The transaction is pending reconciliation.',
+          message:
+            'MTN MoMo payment request could not be completed. The transaction is pending reconciliation.',
         },
       });
     }
@@ -305,7 +355,10 @@ export class MtnPaymentInitiationService {
     };
   }
 
-  async getIntentStatus(organizationId: string, intentId: string): Promise<PaymentIntentRecord['status'] | null> {
+  async getIntentStatus(
+    organizationId: string,
+    intentId: string,
+  ): Promise<PaymentIntentRecord['status'] | null> {
     const intent = await this.paymentIntents.findById(organizationId, intentId);
     return intent ? intent.status : null;
   }

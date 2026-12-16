@@ -198,6 +198,15 @@ describe('MTN MoMo payment lifecycle HTTP', () => {
     expect(res.body.error.code).toBe('callback_authentication_unavailable');
   });
 
+  it('applies the same callback gate to PUT', async () => {
+    const res = await request(app.getHttpServer())
+      .put('/payments/mtn/callback')
+      .type('json')
+      .send({ status: 'SUCCESSFUL' });
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('callback_authentication_unavailable');
+  });
+
   it('returns unknown transaction for unknown reference', async () => {
     const res = await request(app.getHttpServer())
       .post('/payments/mtn/callback')

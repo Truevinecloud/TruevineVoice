@@ -63,6 +63,12 @@ export interface ApiConfig {
    * and production email delivery is verified. Existing sign-in is unaffected.
    */
   readonly publicRegistrationEnabled: boolean;
+  /**
+   * Explicit tenant boundary for MTN sandbox payment acceptance in a
+   * production process. It is intentionally not inferred from an organization
+   * name or from a customer-supplied request field.
+   */
+  readonly mtnSandboxOrganizationId?: string | null;
 }
 
 export const API_SERVICE_NAME = 'truevine-voice-api';
@@ -177,6 +183,19 @@ function assertExpectedDatabase(databaseName: string, env: NodeJS.ProcessEnv): v
   );
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function readMtnSandboxOrganizationId(env: NodeJS.ProcessEnv): string | null {
+  const value = optionalEnv('MTN_SANDBOX_ORGANIZATION_ID', '', env).trim();
+  if (value.length === 0) {
+    return null;
+  }
+  if (!UUID.test(value)) {
+    throw new Error('MTN_SANDBOX_ORGANIZATION_ID must be a valid UUID when configured.');
+  }
+  return value.toLowerCase();
+}
+
 /** Reads and validates configuration from `env`. */
 export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const environment = optionalEnv('NODE_ENV', 'development', env);
@@ -200,6 +219,7 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   }
 
   const paymentCredentialEncryptionKey = readPaymentCredentialEncryptionKey(environment, env);
+  const mtnSandboxOrganizationId = readMtnSandboxOrganizationId(env);
 
   return Object.freeze({
     host: optionalEnv('API_HOST', '0.0.0.0', env),
@@ -221,10 +241,14 @@ export function loadApiConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     audioTtsRegion: audioTtsRegion || null,
     localSyntheticCallback: null,
     paymentCredentialEncryptionKey,
-    emailCredentialEncryptionKey: readEmailCredentialEncryptionKey(env, paymentCredentialEncryptionKey),
+    emailCredentialEncryptionKey: readEmailCredentialEncryptionKey(
+      env,
+      paymentCredentialEncryptionKey,
+    ),
     legalDocumentsApproved:
       optionalEnv('LEGAL_DOCUMENTS_APPROVED', '', env).trim().toLowerCase() === 'true',
     publicRegistrationEnabled:
       optionalEnv('PUBLIC_REGISTRATION_ENABLED', '', env).trim().toLowerCase() === 'true',
+    mtnSandboxOrganizationId,
   });
 }

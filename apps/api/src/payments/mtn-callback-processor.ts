@@ -5,6 +5,7 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
@@ -20,7 +21,13 @@ import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
 import { hasUsableMtnCredentials } from './mtn-provider-resolution.js';
-import { isPaymentEnvironment, type PaymentProviderEnvironment } from './payment-provider.contracts.js';
+import {
+  isPaymentEnvironment,
+  type PaymentProviderEnvironment,
+} from './payment-provider.contracts.js';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
+import { isMtnSandboxOrganizationAllowed } from './mtn-sandbox-policy.js';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
 
@@ -41,6 +48,7 @@ export class MtnCallbackProcessor {
     @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
     @Inject(MtnMomoClient) private readonly mtnClient: MtnMomoClient,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: ApiConfig,
   ) {}
 
   /**
@@ -83,7 +91,29 @@ export class MtnCallbackProcessor {
         false,
       );
       throw new ServiceUnavailableException({
-        error: { code: 'provider_environment_invalid', message: 'Payment environment cannot be verified.' },
+        error: {
+          code: 'provider_environment_invalid',
+          message: 'Payment environment cannot be verified.',
+        },
+      });
+    }
+    if (
+      environment === 'SANDBOX' &&
+      !isMtnSandboxOrganizationAllowed(this.config, intent.organizationId)
+    ) {
+      await this.recordCallbackEvent(
+        externalId,
+        environment,
+        intent.organizationId,
+        intent.id,
+        'SANDBOX_ISOLATION_FAILED',
+        false,
+      );
+      throw new ServiceUnavailableException({
+        error: {
+          code: 'sandbox_isolation_required',
+          message: 'MTN sandbox settlement is restricted to the designated test organization.',
+        },
       });
     }
 
@@ -186,18 +216,30 @@ export class MtnCallbackProcessor {
         false,
       );
       throw new ServiceUnavailableException({
-        error: { code: 'provider_status_failed', message: 'Could not verify transaction status with MTN.' },
+        error: {
+          code: 'provider_status_failed',
+          message: 'Could not verify transaction status with MTN.',
+        },
       });
     }
 
     if (mtnStatus.externalId !== '' && mtnStatus.externalId !== externalId) {
-      await this.recordObservation(intent, environment, 'REFERENCE_MISMATCH', 'RECONCILIATION_REQUIRED', {
-        amount: mtnStatus.amount,
-        currency: mtnStatus.currency,
-        externalId: mtnStatus.externalId,
-      });
+      await this.recordObservation(
+        intent,
+        environment,
+        'REFERENCE_MISMATCH',
+        'RECONCILIATION_REQUIRED',
+        {
+          amount: mtnStatus.amount,
+          currency: mtnStatus.currency,
+          externalId: mtnStatus.externalId,
+        },
+      );
       throw new BadRequestException({
-        error: { code: 'verification_failed', message: 'Provider transaction reference does not match.' },
+        error: {
+          code: 'verification_failed',
+          message: 'Provider transaction reference does not match.',
+        },
       });
     }
 
@@ -214,7 +256,10 @@ export class MtnCallbackProcessor {
       providerReference: intent.providerReference ?? externalId,
     };
 
-    if (mtnStatus.amount !== intent.amountMinor.toString() || mtnStatus.currency !== intent.currency) {
+    if (
+      mtnStatus.amount !== intent.amountMinor.toString() ||
+      mtnStatus.currency !== intent.currency
+    ) {
       await this.recordObservation(
         intent,
         environment,
@@ -224,7 +269,10 @@ export class MtnCallbackProcessor {
         'AMOUNT_CURRENCY_MISMATCH',
       );
       throw new BadRequestException({
-        error: { code: 'verification_failed', message: 'Transaction amount or currency does not match.' },
+        error: {
+          code: 'verification_failed',
+          message: 'Transaction amount or currency does not match.',
+        },
       });
     }
 

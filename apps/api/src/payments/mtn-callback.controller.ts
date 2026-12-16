@@ -39,11 +39,26 @@ export class MtnCallbackController {
   }
 
   @Post('callback')
-  @Put('callback')
   @HttpCode(HttpStatus.OK)
-  async handleCallback(
+  async handlePostCallback(
     @Body() body: unknown,
     @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.processCallback(body, headers);
+  }
+
+  @Put('callback')
+  @HttpCode(HttpStatus.OK)
+  async handlePutCallback(
+    @Body() body: unknown,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.processCallback(body, headers);
+  }
+
+  private async processCallback(
+    body: unknown,
+    headers: Record<string, string | string[] | undefined>,
   ) {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) {
       throw new UnauthorizedException({
@@ -60,9 +75,6 @@ export class MtnCallbackController {
       });
     }
 
-    return this.processor.processCallback(
-      organizationId,
-      body,
-    );
+    return this.processor.processCallback(organizationId, body);
   }
 }

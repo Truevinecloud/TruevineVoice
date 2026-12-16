@@ -12,8 +12,8 @@ import { MtnCallbackProcessor } from './mtn-callback-processor.js';
 import { MtnReconciliationWorker } from './mtn-reconciliation.worker.js';
 import { MtnCallbackController } from './mtn-callback.controller.js';
 import {
-  DisabledMtnCallbackAuthenticator,
   MTN_CALLBACK_AUTHENTICATOR,
+  SandboxMtnCallbackAuthenticator,
 } from './mtn-callback-auth.js';
 
 @Module({
@@ -27,7 +27,7 @@ import {
     MtnReconciliationWorker,
     {
       provide: MTN_CALLBACK_AUTHENTICATOR,
-      useClass: DisabledMtnCallbackAuthenticator,
+      useClass: SandboxMtnCallbackAuthenticator,
     },
   ],
   exports: [MtnCallbackProcessor, MtnReconciliationWorker],
