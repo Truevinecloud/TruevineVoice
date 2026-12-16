@@ -1,8 +1,9 @@
 # MTN MoMo and Airtel Money verified contract plan
 
-Status: documentation only; implementation deferred pending payment-owner confirmation of the contracts below.
+Status: sandbox transport hardening documented; production implementation
+deferred pending payment-owner confirmation of the contracts below.
 
-Retrieval date: 2026-11-28 (UTC). All provider evidence below was retrieved on that date with `webfetch`. `websearch` returned no results for authoritative MTN/Airtel queries. No provider API, token endpoint, payment endpoint, callback listener or production system was contacted by this task.
+Retrieval date: 2026-12-16 (UTC). The static pages were retrieved with `webfetch`; the MTN interactive API reference was inspected in a browser because its operation details are rendered client-side. `websearch` was unavailable for the authoritative queries. No provider API, token endpoint, payment endpoint, callback listener or production system was contacted by this task.
 
 > **No live payment activation or authorization exists.** No payment provider is configured live, no environment is activated by this change, no credentials were read or printed, and no MTN or Airtel collection, token, status, callback, reconciliation or wallet-credit path was executed. This document is a contract-evidence and implementation-planning artifact only.
 
@@ -10,7 +11,7 @@ Retrieval date: 2026-11-28 (UTC). All provider evidence below was retrieved on t
 
 Only official provider documentation pages were treated as contract evidence. Where the official source was unreachable, credential-gated, internally inconsistent, or did not state a detail, the detail is marked **UNVERIFIED** and left for payment-owner confirmation. Repository files are used only to describe current Truevine implementation state; they are not evidence of a provider contract.
 
-The interactive MTN API reference at `https://momodeveloper.mtn.com/API-collections` was retrieved, but its operation detail is rendered client-side and was not exposed by the static `webfetch` result. Operation names were verified from MTN's own Use Cases page; operation-level request examples were verified from MTN's static Use Cases and API User/Key Management pages. Swagger definitions were referenced by MTN's Common Error Codes page but were not directly retrievable here.
+The interactive MTN API reference at `https://momodeveloper.mtn.com/API-collections` was retrieved and its Collection operation details were inspected in the browser. Operation names and use-case behavior were also verified from MTN's own static pages. The interactive reference exposed the Collection sandbox hostname, the `/collection/token/` token route, the `/v1_0/requesttopay` operation, the `X-Callback-Url` request header, and the 202/400/409/500 response contracts. It did not expose a production hostname or a Uganda production endpoint. Swagger schemas were referenced by MTN's Common Error Codes page but were not treated as a production contract.
 
 ## 2. Sources used
 
@@ -24,7 +25,7 @@ The interactive MTN API reference at `https://momodeveloper.mtn.com/API-collecti
 | MTN-ERRORS        | `https://momodeveloper.mtn.com/api-documentation/common-error`                             | Retrieved; duplicate reference, subscription-key, target-environment and callback-host error contracts.      |
 | MTN-CALLBACK      | `https://momodeveloper.mtn.com/api-documentation/callback`                                 | Retrieved; callback host/method/security guidance. Contains an internal method inconsistency recorded below. |
 | MTN-BEST          | `https://momodeveloper.mtn.com/best-practices`                                             | Retrieved; callback, status polling, idempotency, reconciliation and credential guidance.                    |
-| MTN-API-SANDBOX   | `https://momodeveloper.mtn.com/API-collections`                                            | Page retrieved; operation details rendered dynamically and not exposed to `webfetch`.                        |
+| MTN-API-SANDBOX   | `https://momodeveloper.mtn.com/API-collections`                                            | Browser-inspected Collection reference; sandbox hostname, token route, Request to Pay route/header/response details. No production hostname. |
 | AIRTEL-DOCS       | `https://developers.airtel.com/v1.0/docs/money`                                            | Transport error; inaccessible.                                                                               |
 | AIRTEL-INTRO      | `https://developers.airtel.com/v1.0/docs/introduction`                                     | Transport error; inaccessible.                                                                               |
 | AIRTEL-ROOT       | `https://developers.airtel.com/` and `http://developers.airtel.com/v1.0/docs/money`        | Transport error; inaccessible.                                                                               |
@@ -53,12 +54,13 @@ The interactive MTN API reference at `https://momodeveloper.mtn.com/API-collecti
 - The access token is a bearer token (RFC 6750), treated as a credential, cached only for its validity lifetime, and reused until expiry. A fresh token is requested through `POST /token` before expiry to avoid authentication failures. [MTN-AUTH, MTN-BEST]
 - The same access token is then used as `Authorization: Bearer ...` on wallet requests such as `POST /requesttopay`. [MTN-AUTH, MTN-USE-CASES]
 - Tokens must never be logged; logging only expiry timestamps is allowed. [MTN-BEST]
-- The exact product-scoped token URL (for example whether the Collection product prefixes the token path) was not exposed by the retrieved static pages and is **UNVERIFIED**; it must be taken from the authoritative onboarding contract or interactive operation record before implementation. [MTN-AUTH, MTN-API-SANDBOX]
+- The interactive Collection reference exposes the sandbox token route as `/collection/token/`; the production token URL remains **UNVERIFIED** because the production hostname and fully qualified production route were not published in the reviewed material. [MTN-AUTH, MTN-API-SANDBOX]
 
 ### 3.3 Collection initiation and status
 
 - MTN's Request to Pay use case is a customer-approved collection. The provider sends `POST /requesttopay` with the amount and payer account identifier; the customer approves or rejects it in their own MoMo client. [MTN-USE-CASES]
 - MTN's official Collection example uses `https://sandbox.momodeveloper.mtn.com/collection/v1_0/requesttopay` with these headers: `Ocp-Apim-Subscription-Key`, `Content-Type: application/json`, `X-Target-Environment`, `Authorization: Bearer ...`, and `X-Reference-Id`. [MTN-USE-CASES]
+- MTN's interactive Collection reference documents `X-Callback-Url` as the callback URL header on Request to Pay. The application now sends the configured callback URL in that header for the supported sandbox transport; production use remains gated until the production callback contract is confirmed. [MTN-API-SANDBOX]
 - The official example body fields are `amount`, `currency`, `externalId`, `payer` (with `partyIdType: "MSISDN"` and `partyId`), `payerMessage` and `payeeNote`. The same example adds `transferType` only for the Aggregator variant; MTN states that `transferType` is an additional required field for aggregators, not part of the standard endpoint. [MTN-USE-CASES]
 - `X-Reference-Id` must be a UUID v4 and unique; reusing a previous reference produces HTTP 409 with `RESOURCE_ALREADY_EXIST`. [MTN-ERRORS, MTN-BEST]
 - MTN recommends generating `X-Reference-Id` server-side, persisting transaction state before initiating the MoMo request, never reusing one across different operations, and making retry logic idempotent. [MTN-BEST]
@@ -76,7 +78,7 @@ The interactive MTN API reference at `https://momodeveloper.mtn.com/API-collecti
 - The callback host must be registered as `providerCallbackHost` for the API user (sandbox provisioning API; production Account/Partner Portal). The callback URL host must match the configured host and be a hostname, not an IP address. [MTN-AUTH, MTN-CALLBACK, MTN-ERRORS]
 - Only HTTPS callback URLs are allowed in sandbox and production. MTN's callback guidance also requires HTTPS on port 443, trusted CA certificates, and a prompt `200 OK`. [MTN-CALLBACK, MTN-BEST]
 - Callback listeners are told to allow both `PUT` and `POST`. [MTN-AUTH, MTN-CALLBACK]
-- **Conflict:** the API description says `PUT` is used by the Open API when sending callbacks, while the callback page's Deposit example says the callback will be a `POST` request and must be supplied in an `X-Callback-Url` header. The Collection-specific callback HTTP method and header name are therefore **UNVERIFIED** even though the general need to provide a callback URL is verified. [MTN-AUTH, MTN-CALLBACK]
+- **Conflict:** the API description says `PUT` is used by the Open API when sending callbacks, while the callback page's Deposit example says the callback will be a `POST` request and must be supplied in an `X-Callback-Url` header. The Collection-specific callback HTTP method remains **UNVERIFIED**; `X-Callback-Url` is documented by the interactive Request to Pay reference, but the production callback contract must still be confirmed. [MTN-AUTH, MTN-CALLBACK, MTN-API-SANDBOX]
 - No cryptographic callback signature, signing secret, timestamp/nonce scheme or signed-header contract appears in the retrieved official MTN pages. Callback authentication beyond HTTPS, approved source IP ranges, registered callback host and transaction-reference validation is **UNVERIFIED**. [MTN-CALLBACK, MTN-BEST]
 - MTN's best practice is to never blindly trust callback payloads, to validate source IPs from approved ranges, validate transaction reference identifiers, acknowledge quickly and process internally via a queue. It recommends a transaction-specific hash in a callback URL route parameter (not a query parameter). The approved IP ranges and the exact production callback contract were not published in the retrieved pages and are **UNVERIFIED**. [MTN-BEST]
 - The existing synthetic HMAC in this repository is a test-namespace device and is **not** an MTN callback contract. It must never be reused as if it were provider verification. [Repository: `apps/api/src/payments/top-up-reconciliation.ts`]
@@ -98,8 +100,8 @@ The repository's `apps/api/src/payments/payment-provider.contracts.ts` lists `cl
 
 ## 5. Gaps requiring payment owner confirmation
 
-1. **MTN production API base URL and exact token URL.** MTN published the sandbox Collection example URL and the production profile host, but not a production Collection API base URL or a fully qualified token URL in the retrieved static pages.
-2. **MTN callback method and callback URL header.** Resolve the `PUT` versus `POST` contradiction and confirm the Collection-specific callback URL field/header.
+1. **MTN production API base URL and exact token URL.** MTN published the sandbox Collection example URL and the production profile host, but not a production Collection API base URL or a fully qualified production token URL in the retrieved pages/reference.
+2. **MTN callback method and production callback contract.** Resolve the `PUT` versus `POST` contradiction for Collection and confirm that production uses the documented `X-Callback-Url` header.
 3. **MTN callback authentication.** Confirm whether the contracted integration supplies a cryptographic signature/header, or whether verification is limited to HTTPS, registered callback host, approved source IP ranges and transaction-reference checks. Obtain the approved source IP ranges if IP validation is required.
 4. **MTN production target environment and currency.** Uganda `mtnuganda` is verified; confirm that UGX is enabled for the contracted merchant account and whether any environment-specific value differs from the public table.
 5. **MTN account/onboarding specifics.** Confirm subscription key, API user, API key, callback hostname, IP whitelist and whether the merchant is an aggregator (the `transferType` field is only verified as an aggregator extension).
@@ -108,7 +110,7 @@ The repository's `apps/api/src/payments/payment-provider.contracts.ts` lists `cl
 8. **Repository documentation conflict.** `docs/adr/0024-payment-provider-credential-configuration.md` states the payment-provider configuration migration is absent from `infrastructure/migrations-reviewed.json`, but the current manifest lists `20261030120000_payment_provider_configuration` at line 40. Do not infer deployment approval from that conflict; resolve it explicitly. The same manifest lists `20261107120000_payment_intent_foundation`, which is likewise not permission to execute a production migration.
 9. **Activation authority.** Confirm who may activate a provider environment after contracts, credentials, migration review and tests are complete. No activation is authorized by this document.
 
-## 6. Current repository implementation state
+## 6. Historical repository snapshot
 
 Inspected at commit `b0641cec63033748990f48d28d0c04b531be3081`:
 
@@ -117,6 +119,18 @@ Inspected at commit `b0641cec63033748990f48d28d0c04b531be3081`:
 - Payment intent creation is organization-scoped and checks billing permission, with a unique `(organizationId, idempotencyKey)` constraint. [`apps/api/src/payments/prisma-payment-intents.store.ts`]
 - The only settlement implementation is explicitly synthetic, unwired as a provider adapter, and reachable through a local-only `_test/payments/synthetic/*` controller guarded by test environment and test-operator checks. It uses a synthetic `HMAC-SHA256` callback signature namespace, not a provider contract. [`apps/api/src/payments/top-up-reconciliation.ts`; `top-up-integration.controller.ts`]
 - No real MTN/Airtel client, HTTP adapter, token cache, callback listener, status poller, live reconciliation job or real wallet-credit path exists. [README; ADR 0024]
+
+### Current state as of 2026-12-16
+
+- MTN has a sandbox-only client for token exchange, Request to Pay, status
+  lookup and the documented `X-Callback-Url` request header. The callback URL
+  is passed from the saved provider configuration and an unsafe or missing
+  callback URL fails closed before provider authentication.
+- The callback controller accepts the documented `PUT` and `POST` method
+  shapes, but its authenticator remains disabled because MTN's production
+  callback authentication/source-control contract is unverified.
+- MTN production base/token URLs remain unverified, so no production adapter
+  or activation is implemented. Airtel remains configuration-only.
 
 ## 7. Proposed implementation sequence (all gated)
 
@@ -140,4 +154,10 @@ Inspected at commit `b0641cec63033748990f48d28d0c04b531be3081`:
 
 ## 9. Explicit non-actions
 
-This change creates only this document. It does not add runtime code, migrations, dependencies, endpoints, credentials, activation state, provider SDKs, callback signatures, idempotency implementations, tests, deployments, merges or PRs to `main`. It does not call any live provider API or touch production data. All unverified details remain deferred.
+The contract-plan documentation does not authorize production activation,
+credentials, migrations, provider API calls, or production data changes. The
+current phase adds only the independently documented sandbox callback-header
+support and read-only diagnostic coverage; it does not add a production
+endpoint, callback authenticator, provider signature implementation, Airtel
+adapter, commercial terms, or activation state. All unverified details remain
+deferred.

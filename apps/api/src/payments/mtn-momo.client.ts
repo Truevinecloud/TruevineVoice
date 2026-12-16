@@ -20,6 +20,8 @@ export interface MtnRequestToPayParams {
   readonly externalId: string;
   /** Persisted before the outbound call and reused on every retry. */
   readonly referenceId?: string;
+  /** Registered application callback URL sent in MTN's X-Callback-Url header. */
+  readonly callbackUrl?: string;
   readonly payer: { readonly partyIdType: string; readonly partyId: string };
   readonly payerMessage: string;
   readonly payeeNote: string;
@@ -58,7 +60,8 @@ export class MtnProviderUnavailableError extends Error {
  * POST /collection/token/ with Basic auth (apiUser:apiKey) and
  * Ocp-Apim-Subscription-Key header.
  *
- * The sandbox endpoint is documented and is available to disposable tests.
+ * The sandbox endpoint and X-Callback-Url request header are documented and
+ * available to disposable tests.
  * The production Collection base/token contract is intentionally not guessed:
  * calls for that environment fail closed until the payment owner supplies and
  * reviews the endpoint.
@@ -155,6 +158,7 @@ export class MtnMomoClient {
         Authorization: `Bearer ${accessToken}`,
         'X-Reference-Id': referenceId,
         'X-Target-Environment': this.targetEnvironment(environment),
+        ...(params.callbackUrl ? { 'X-Callback-Url': params.callbackUrl } : {}),
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

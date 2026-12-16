@@ -146,6 +146,7 @@ describe('MtnPaymentInitiationService', () => {
         currency: 'UGX',
         externalId: expect.any(String),
         referenceId: result.referenceId,
+        callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
       }),
       'SANDBOX',
     );
@@ -223,6 +224,50 @@ describe('MtnPaymentInitiationService', () => {
       credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
       credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
       callbackUrl: 'https://voice.example.test/api/payments/mtn/callback',
+      active: true,
+    };
+
+    await expect(
+      service.initiateTopUp({
+        organizationId: 'org-1',
+        actorUserId: 'user-1',
+        amountMinor: 10000n,
+        currency: 'UGX',
+        idempotencyKey: randomUUID(),
+        phoneNumber: '+256700000000',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(tokenSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when an active configuration has no callback URL', async () => {
+    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken');
+    providerStore.configs['MTN_MOMO:SANDBOX'] = {
+      credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
+      credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
+      callbackUrl: null,
+      active: true,
+    };
+
+    await expect(
+      service.initiateTopUp({
+        organizationId: 'org-1',
+        actorUserId: 'user-1',
+        amountMinor: 10000n,
+        currency: 'UGX',
+        idempotencyKey: randomUUID(),
+        phoneNumber: '+256700000000',
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(tokenSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when an active configuration points at an MTN endpoint', async () => {
+    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken');
+    providerStore.configs['MTN_MOMO:SANDBOX'] = {
+      credentialsCiphertext: JSON.stringify({ subscriptionKey: 'sk', apiUser: 'au', apiKey: 'ak' }),
+      credentialFields: ['subscriptionKey', 'apiUser', 'apiKey'],
+      callbackUrl: 'https://sandbox.momodeveloper.mtn.com/v1_0/apiuser',
       active: true,
     };
 

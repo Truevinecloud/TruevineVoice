@@ -20,8 +20,30 @@ import {
   findActiveMtnConfiguration,
   hasUsableMtnCredentials,
 } from './mtn-provider-resolution.js';
+import { isProviderOwnedCallbackHost } from './payment-callback-url.js';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
+
+function isUsableCallbackUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return (
+      url.protocol === 'https:' &&
+      url.username.length === 0 &&
+      url.password.length === 0 &&
+      url.search.length === 0 &&
+      url.hash.length === 0 &&
+      !value.includes('?') &&
+      !value.includes('#') &&
+      url.hostname.length > 0 &&
+      !isProviderOwnedCallbackHost(host)
+    );
+  } catch {
+    return false;
+  }
+}
 
 interface MtnCredentialsResolved {
   subscriptionKey: string;
@@ -127,10 +149,12 @@ export class MtnPaymentInitiationService {
     }
 
     const active = await findActiveMtnConfiguration(this.providerStore);
+    const callbackUrl = active?.configuration.callbackUrl;
     if (
       !active ||
       !hasUsableMtnCredentials(active.configuration) ||
-      !this.mtnClient.supportsEnvironment(active.environment)
+      !this.mtnClient.supportsEnvironment(active.environment) ||
+      !isUsableCallbackUrl(callbackUrl)
     ) {
       // Mark intent as requiring reconciliation since we can't initiate
       await this.paymentIntents.updateStatus(input.organizationId, intent.id, 'RECONCILIATION_REQUIRED');
@@ -234,6 +258,7 @@ export class MtnPaymentInitiationService {
       currency: input.currency,
       externalId: input.idempotencyKey,
       referenceId,
+      callbackUrl,
       payer: { partyIdType: 'MSISDN', partyId: phoneNumber },
       payerMessage: 'Wallet top-up',
       payeeNote: 'TruevineVoice wallet funding',

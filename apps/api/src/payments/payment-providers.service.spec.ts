@@ -146,6 +146,7 @@ describe('PaymentProvidersService', () => {
   it('rejects provider API/provisioning URLs as callback destinations', async () => {
     for (const callbackUrl of [
       'https://sandbox.momodeveloper.mtn.com/v1_0/apiuser',
+      'https://momoapi.mtn.com/profile',
       'https://proxy.momoapi.mtn.com/collection/v1_0/requesttopay',
       'https://openapiuat.airtel.africa/merchant/v1/payments/',
     ]) {

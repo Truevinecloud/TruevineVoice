@@ -51,3 +51,32 @@ The remaining compatibility requirement is unchanged: a previous application
 release must be compatible with the schema after all forward migrations,
 because code rollback skips migrations and does not reverse SQL. A production
 rollback rehearsal was intentionally not performed during BILL-002 closure.
+
+## BILL-003 exact-SHA deployment evidence — 2026-12-16
+
+- Active production SHA:
+  `0ac460fab1b03d9fdc5943e3210b191714480b3a`.
+- Immediately preceding successful deployment SHA:
+  `9dad68fd6ec57101f50f74148b38e051b371ae63`
+  ([run 49705402396](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49705402396)).
+- Exact-SHA deployment:
+  [run 49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653).
+  The deployment passed all hosted gates, capacity checks, reviewed migration
+  step, activation, health/version verification and PM2 state save.
+- A repository comparison found no Prisma migration-directory delta between the
+  active SHA and the preceding SHA, so the preceding application has the same
+  migration-directory set for a code-only rollback assessment.
+- Read-only storage diagnostics
+  [run 49709858774](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49709858774)
+  confirmed the current symlink points to the active release and reported 29%
+  disk usage, 69 GB available, and 9% inode usage. The workflow listed release
+  directories but did not inspect each `READY` marker, so exact uniqueness of
+  the `9dad68` rollback candidate remains unverified.
+- The storage diagnostics workflow now has a read-only `rollback_sha` input
+  (defaulting to `9dad68fd6ec57101f50f74148b38e051b371ae63`) and enumerates every
+  `READY` marker, requiring exactly one matching release directory whose marker
+  contains the candidate SHA. A new hosted run is required before this evidence
+  can be claimed.
+- No release was deleted, no PM2 service was restarted, no migration was
+  reversed, and no rollback was executed. The application-only rollback limit
+  remains: SQL and financial history are not undone.

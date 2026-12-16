@@ -8,6 +8,11 @@ on:
         required: true
         type: boolean
         default: true
+      rollback_sha:
+        description: Full SHA whose READY release-directory uniqueness must be checked
+        required: true
+        type: string
+        default: 9dad68fd6ec57101f50f74148b38e051b371ae63
 
 permissions:
   contents: read
@@ -34,6 +39,7 @@ jobs:
           test "$SSH_HOST" = '77.216.129.196'
           [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
           [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "${{ inputs.rollback_sha }}" =~ ^[a-f0-9]{40}$ ]]
           test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
           umask 077
           mkdir -p "$RUNNER_TEMP/diag-ssh"
@@ -59,6 +65,26 @@ jobs:
           echo ""
           echo "=== ALL RELEASES ==="
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "ls -la /var/www/TruevineVoice/releases/ 2>/dev/null || echo 'No releases directory'" || echo "SSH failed"
+          echo ""
+          echo "=== READY MARKERS AND ROLLBACK SHA UNIQUENESS ==="
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "
+            set -eu
+            root=/var/www/TruevineVoice
+            candidate='${{ inputs.rollback_sha }}'
+            matches=0
+            for release in \"\$root\"/releases/*; do
+              [ -d \"\$release\" ] || continue
+              [ -f \"\$release/READY\" ] || continue
+              sha=\$(basename \"\$release\" | cut -c1-40)
+              ready=\$(tr -d '\r\n' < \"\$release/READY\")
+              printf '%s READY=%s\n' \"\$(basename \"\$release\")\" \"\$ready\"
+              if [ \"\$sha\" = \"\$candidate\" ]; then
+                matches=\$((matches + 1))
+                test \"\$ready\" = \"\$candidate\"
+              fi
+            done
+            test \"\$matches\" -eq 1
+          "
           echo ""
           echo "=== RELEASE SIZES ==="
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" "du -sh /var/www/TruevineVoice/releases/* 2>/dev/null | sort -hr || echo 'No releases found'" || echo "SSH failed"
