@@ -1359,7 +1359,7 @@ export function AudioLibrary({
       )}
 
       {deleteConfirmOpen && assetToDelete && (
-        <div className={styles.modalOverlay} onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); }}>
+        <div className={styles.modalOverlay} onClick={() => { if (!busy) { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); } }}>
           <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
               <h2 id="delete-confirm-title" className={styles.modalTitle}>Delete audio</h2>
@@ -1390,8 +1390,7 @@ export function AudioLibrary({
                     <div className={styles.modalWarning}>
                       <ContactIcon name="alert" size={13} />
                       <span>
-                        This audio is used by {assetToDelete.campaignCount} campaign{assetToDelete.campaignCount > 1 ? 's' : ''}.
-                        Removing it will break those campaigns.
+                        This audio is used by {assetToDelete.campaignCount} campaign{assetToDelete.campaignCount > 1 ? 's' : ''} and cannot be deleted. Remove it from those campaigns first.
                       </span>
                     </div>
                   )}
@@ -1416,7 +1415,7 @@ export function AudioLibrary({
                     <strong>&quot;{assetToDelete.name}&quot;</strong> has been deleted.
                   </p>
                   <p className={styles.modalText}>
-                    Storage has been reconciled. Refresh the library to confirm removal.
+                    Refresh the library to confirm removal.
                   </p>
                 </>
               )}

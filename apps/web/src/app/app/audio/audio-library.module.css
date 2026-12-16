@@ -323,8 +323,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.5rem;
@@ -340,6 +340,38 @@
 }
 
 .volumeButton:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.replay {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--app-text, #1e2d2b);
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.replay:hover {
+  background: #f5faf7;
+  border-color: #8baa9b;
+}
+
+.replay:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.replay:focus-visible {
   outline: 2px solid var(--app-accent, #14764f);
   outline-offset: 2px;
 }
@@ -362,7 +394,7 @@
     padding-inline: 0.25rem;
   }
   .play {
-    min-width: 36px;
+    min-width: 44px;
   }
   .timeline {
     gap: 0.25rem;
@@ -371,7 +403,7 @@
 
 @media (max-width: 320px) {
   .play {
-    min-width: 32px;
+    min-width: 44px;
   }
   .transport button {
     padding-inline: 0.2rem;

@@ -110,8 +110,8 @@ const PATHS: Readonly<Record<string, ReactNode>> = {
   ),
   alert: (
     <>
-      <path d="M2 12h20" />
-      <path d="M12 2v20" />
+      <path d="M12 2l-4 16h8z" />
+      <circle cx="12" cy="13" r="1" fill="currentColor" stroke="none" />
     </>
   ),
   volume: (
