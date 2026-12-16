@@ -46,6 +46,26 @@ Before production enablement, the payment owner must supply and approve:
 Airtel remains deferred. Do not infer its contract from MTN or from the
 repository's configuration field names.
 
+## Readiness hardening follow-up
+
+The configuration boundary now fails closed consistently with the execution
+boundary:
+
+- MTN production reports its provider transport as unavailable while
+  `MtnMomoClient` supports only the reviewed sandbox transport.
+- An MTN production configuration cannot be activated until the verified
+  production transport exists; a saved configuration remains inactive.
+- The Super Admin view reports production as not ready and disables production
+  connection testing. Sandbox MTN connection testing remains distinct and does
+  not authorize collection.
+- The customer collection gate remains unchanged: no production-ready view means
+  no customer payment form and no provider request.
+
+This hardening does not supply MTN endpoints, callback authentication, source
+controls, reconciliation, credentials or owner authorization. It requires a
+separate hosted-verified production deployment before it can affect the live
+release.
+
 ## MTN owner configuration instructions — not an activation authorization
 
 These instructions distinguish repository configuration vocabulary from provider

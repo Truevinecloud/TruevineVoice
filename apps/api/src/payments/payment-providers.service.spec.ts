@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { FakeAuditStore } from '../../test/fakes/auth.fakes.js';
 import { FakePaymentProviderStore } from '../../test/fakes/payment-providers.fakes.js';
 import { AesPaymentCredentialCipher } from './credential-cipher.js';
+import { MtnMomoClient } from './mtn-momo.client.js';
 import { PaymentProvidersService } from './payment-providers.service.js';
 
 const KEY = Buffer.alloc(32, 3).toString('base64');
@@ -15,10 +16,13 @@ const MTN = {
 const AIRTEL = { clientId: 'client-id-value', clientSecret: 'client-secret-value' };
 const CALLBACK = 'https://voice.example.test/webhooks/mtn';
 
-function setup(cipher: AesPaymentCredentialCipher = new AesPaymentCredentialCipher(KEY)) {
+function setup(
+  cipher: AesPaymentCredentialCipher = new AesPaymentCredentialCipher(KEY),
+  mtnClient: MtnMomoClient = new MtnMomoClient(),
+) {
   const store = new FakePaymentProviderStore();
   const audit = new FakeAuditStore();
-  const service = new PaymentProvidersService(store, cipher, audit);
+  const service = new PaymentProvidersService(store, cipher, audit, mtnClient);
   return { store, audit, service };
 }
 
@@ -139,7 +143,6 @@ describe('PaymentProvidersService', () => {
     }
   });
 
-
   it('rejects provider API/provisioning URLs as callback destinations', async () => {
     for (const callbackUrl of [
       'https://sandbox.momodeveloper.mtn.com/v1_0/apiuser',
@@ -191,6 +194,26 @@ describe('PaymentProvidersService', () => {
     expect(result.configuration.active).toBe(false);
     expect(result.configuration.activatedAt).toBeNull();
     expect(audit.identityEvents).toEqual([]);
+  });
+
+  it('does not present unsupported MTN production as ready or allow activation', async () => {
+    const { service } = setup();
+    const result = await service.save('actor-1', 'MTN_MOMO', 'PRODUCTION', {
+      credentials: MTN,
+      callbackUrl: CALLBACK,
+    });
+
+    expect(result.configuration).toMatchObject({
+      providerTransportAvailable: false,
+      productionReady: false,
+      activationBlockedReason: 'provider_transport_unavailable',
+    });
+
+    await expectHttpError(
+      () => service.setActive('actor-1', 'MTN_MOMO', 'PRODUCTION', { active: true }),
+      409,
+      'provider_transport_unavailable',
+    );
   });
 
   it('keeps sandbox and production credentials independent', async () => {
@@ -249,7 +272,10 @@ describe('PaymentProvidersService', () => {
   });
 
   it('allows only one active environment per provider', async () => {
-    const { service } = setup();
+    const transport = {
+      supportsEnvironment: vi.fn().mockReturnValue(true),
+    } as unknown as MtnMomoClient;
+    const { service } = setup(new AesPaymentCredentialCipher(KEY), transport);
     await service.save('actor-1', 'MTN_MOMO', 'SANDBOX', {
       credentials: MTN,
       callbackUrl: CALLBACK,

@@ -30,10 +30,10 @@ import { PaymentProvidersService } from './payment-providers.service.js';
  * Reads record an audit event. Writes are `PUT` so they are idempotent per
  * version, and carry `CsrfGuard` because they replace credentials.
  *
- * There is deliberately no `test-connection` route: no reviewed provider client
- * exists in this build, and a route that returns a canned success would be a
- * false statement about whether payments can be taken. The list response states
- * that connection testing is unavailable and why.
+ * The MTN connection-test route is sandbox-only while the production transport
+ * contract remains unverified. It never activates an environment and returns a
+ * failure without network traffic for unsupported environments. Airtel
+ * connection testing remains unavailable.
  */
 @Controller('platform/payments')
 export class PaymentProvidersController {
@@ -101,8 +101,5 @@ export class PaymentProvidersController {
     @CurrentPrincipal() principal: Principal,
   ) {
     return this.payments.testConnection(principal.userId, provider, environment);
-  }}
-
-
-
-
+  }
+}
