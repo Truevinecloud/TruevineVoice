@@ -54,6 +54,7 @@ export const AUDIT_ACTIONS = [
   // Audio content; script text, bytes, object keys and credentials stay out of
   // this long-retained event stream.
   'audio.asset.created',
+  'audio.asset.deleted',
   'audio.asset.playback_link_issued',
   'audio.tts.synthesized',
   'audio.operation.started',
