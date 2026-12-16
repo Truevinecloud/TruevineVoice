@@ -67,6 +67,22 @@ const routes = [
     status: 200,
     result: { organizationId: 'tenant-a', spendingCapMinor: '100000', currency: 'UGX' },
   },
+  {
+    method: 'POST',
+    path: '/payments/mtn/callback',
+    handler: POST,
+    body: { externalId: '33333333-3333-4333-8333-333333333333', status: 'SUCCESSFUL' },
+    status: 401,
+    result: { error: { code: 'callback_authentication_unavailable' } },
+  },
+  {
+    method: 'PUT',
+    path: '/payments/mtn/callback',
+    handler: PUT,
+    body: { externalId: '33333333-3333-4333-8333-333333333333', status: 'SUCCESSFUL' },
+    status: 401,
+    result: { error: { code: 'callback_authentication_unavailable' } },
+  },
 ];
 
 function incoming(method: string, path: string, body?: unknown, csrf = true): NextRequest {
@@ -161,7 +177,9 @@ describe('billing browser proxy', () => {
     );
 
     it(`does not invent a CSRF header for ${route.method} ${route.path}`, async () => {
-      upstream.mockResolvedValue(Response.json({ error: { code: 'csrf_invalid' } }, { status: 403 }));
+      upstream.mockResolvedValue(
+        Response.json({ error: { code: 'csrf_invalid' } }, { status: 403 }),
+      );
       const response = await route.handler(incoming(route.method, route.path, route.body, false));
       const headers = new Headers(upstream.mock.calls[0]?.[1]?.headers);
       expect(headers.has('x-truevine-csrf')).toBe(false);

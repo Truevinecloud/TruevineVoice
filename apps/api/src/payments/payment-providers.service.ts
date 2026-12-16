@@ -11,6 +11,8 @@ import { assertKnownAuditAction, isSafeAuditMetadata, type AuditAction } from '@
 
 import type { AuditStore } from '../auth/auth.store.js';
 import { AUDIT_STORE } from '../auth/tokens.js';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
 import {
   environmentLabel,
   isPaymentEnvironment,
@@ -29,6 +31,7 @@ import type {
   PaymentProviderStore,
 } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
+import { isMtnSandboxIsolationConfigured } from './mtn-sandbox-policy.js';
 
 const MAX_CALLBACK_URL_LENGTH = 512;
 
@@ -46,7 +49,10 @@ const READ_ACTIONS = {
 
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
 export type ActivationBlockedReason =
-  'credentials_required' | 'callback_url_required' | 'provider_transport_unavailable';
+  | 'credentials_required'
+  | 'callback_url_required'
+  | 'provider_transport_unavailable'
+  | 'sandbox_isolation_required';
 
 export interface PaymentCredentialFieldView {
   readonly name: string;
@@ -212,6 +218,7 @@ function viewFor(
   environment: PaymentProviderEnvironment,
   row: PaymentProviderConfigurationRecord | undefined,
   providerTransportAvailable: boolean,
+  sandboxIsolationConfigured: boolean,
 ): PaymentEnvironmentView {
   const contract = PAYMENT_PROVIDER_CONTRACTS[provider];
   const configured =
@@ -236,7 +243,11 @@ function viewFor(
       : false;
   const callbackRouteAvailable = provider === 'MTN_MOMO';
   const transactionVerificationOperational =
-    configured && callbackRouteAvailable && callbackUrlSafe && providerTransportAvailable;
+    configured &&
+    callbackRouteAvailable &&
+    callbackUrlSafe &&
+    providerTransportAvailable &&
+    (provider !== 'MTN_MOMO' || environment !== 'SANDBOX' || sandboxIsolationConfigured);
   const walletReconciliationOperational = true;
   const sandboxReady =
     environment === 'SANDBOX' &&
@@ -244,7 +255,8 @@ function viewFor(
     callbackUrlConfigured &&
     callbackUrlSafe &&
     providerTransportAvailable &&
-    active;
+    active &&
+    (provider !== 'MTN_MOMO' || sandboxIsolationConfigured);
   const productionReady =
     environment === 'PRODUCTION' &&
     configured &&
@@ -290,7 +302,9 @@ function viewFor(
           ? 'callback_url_required'
           : !providerTransportAvailable
             ? 'provider_transport_unavailable'
-            : null,
+            : environment === 'SANDBOX' && !sandboxIsolationConfigured
+              ? 'sandbox_isolation_required'
+              : null,
   };
 }
 
@@ -303,9 +317,13 @@ export class PaymentProvidersService {
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(AUDIT_STORE) private readonly audit: AuditStore,
     @Optional() @Inject(MtnMomoClient) mtnClient?: MtnMomoClient,
+    @Optional() @Inject(APP_CONFIG) config?: ApiConfig,
   ) {
     this.mtnClient = mtnClient ?? new MtnMomoClient();
+    this.config = config;
   }
+
+  private readonly config?: ApiConfig;
 
   private providerTransportAvailable(
     provider: PaymentProvider,
@@ -324,6 +342,7 @@ export class PaymentProvidersService {
       environment,
       row,
       this.providerTransportAvailable(provider, environment),
+      isMtnSandboxIsolationConfigured(this.config),
     );
   }
 
@@ -578,6 +597,17 @@ export class PaymentProvidersService {
       conflict(
         'provider_transport_unavailable',
         'This provider environment cannot be activated until its verified transport is available.',
+      );
+    }
+    if (
+      active &&
+      provider === 'MTN_MOMO' &&
+      environment === 'SANDBOX' &&
+      !isMtnSandboxIsolationConfigured(this.config)
+    ) {
+      conflict(
+        'sandbox_isolation_required',
+        'Configure the dedicated MTN sandbox test organization before activating sandbox collection.',
       );
     }
     if (existing.active === active) {

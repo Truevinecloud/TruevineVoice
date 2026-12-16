@@ -7,6 +7,7 @@ import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentIntentStore, PaymentIntentStatus } from './payment-intents.store.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import type { CredentialCipher } from './credential-cipher.js';
+import type { ApiConfig } from '../config/api.config.js';
 
 type TxClient = {
   paymentIntent: { findFirst: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
@@ -106,6 +107,45 @@ describe('MtnReconciliationWorker', () => {
 
     await worker.reconcilePending();
     // Should not throw
+  });
+
+  it('does not reconcile a sandbox intent outside the designated production organization', async () => {
+    const intentId = randomUUID();
+    store.intents['isolated-intent'] = {
+      id: intentId,
+      organizationId: 'customer-org',
+      purpose: 'WALLET_TOP_UP',
+      amountMinor: 10000n,
+      currency: 'UGX',
+      status: 'INITIATED',
+      providerReference: 'ref-isolated',
+      provider: 'MTN_MOMO',
+      environment: 'SANDBOX',
+      idempotencyKey: 'key-isolated',
+      attemptCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    worker = new MtnReconciliationWorker(
+      store as unknown as PaymentIntentStore,
+      providerStore as unknown as PaymentProviderStore,
+      cipher as unknown as CredentialCipher,
+      makePrismaMock() as unknown as PrismaClient,
+      mtnClient,
+      {
+        environment: 'production',
+        mtnSandboxOrganizationId: 'sandbox-org',
+      } as unknown as ApiConfig,
+    );
+    vi.spyOn(worker as unknown as MtnReconciliationWorker, 'findReconcilableIntents').mockResolvedValue([
+      store.intents['isolated-intent'],
+    ]);
+    const tokenSpy = vi.spyOn(mtnClient, 'getAccessToken');
+
+    await worker.reconcilePending();
+
+    expect(store.intents['isolated-intent']!.status).toBe('INITIATED');
+    expect(tokenSpy).not.toHaveBeenCalled();
   });
 
   it('marks intent as FAILED when MTN status is FAILED', async () => {

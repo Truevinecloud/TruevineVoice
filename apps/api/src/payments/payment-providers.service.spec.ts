@@ -6,6 +6,7 @@ import { FakePaymentProviderStore } from '../../test/fakes/payment-providers.fak
 import { AesPaymentCredentialCipher } from './credential-cipher.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
 import { PaymentProvidersService } from './payment-providers.service.js';
+import type { ApiConfig } from '../config/api.config.js';
 
 const KEY = Buffer.alloc(32, 3).toString('base64');
 const MTN = {
@@ -195,6 +196,34 @@ describe('PaymentProvidersService', () => {
     expect(result.configuration.active).toBe(false);
     expect(result.configuration.activatedAt).toBeNull();
     expect(audit.identityEvents).toEqual([]);
+  });
+
+  it('does not report or activate production sandbox traffic without its tenant binding', async () => {
+    const store = new FakePaymentProviderStore();
+    const audit = new FakeAuditStore();
+    const service = new PaymentProvidersService(
+      store,
+      new AesPaymentCredentialCipher(KEY),
+      audit,
+      new MtnMomoClient(),
+      {
+        environment: 'production',
+        mtnSandboxOrganizationId: null,
+      } as ApiConfig,
+    );
+
+    const saved = await service.save('actor-1', 'MTN_MOMO', 'SANDBOX', {
+      credentials: MTN,
+      callbackUrl: CALLBACK,
+    });
+    expect(saved.configuration.sandboxReady).toBe(false);
+    expect(saved.configuration.transactionVerificationOperational).toBe(false);
+
+    await expectHttpError(
+      () => service.setActive('actor-1', 'MTN_MOMO', 'SANDBOX', { active: true }),
+      409,
+      'sandbox_isolation_required',
+    );
   });
 
   it('does not present unsupported MTN production as ready or allow activation', async () => {

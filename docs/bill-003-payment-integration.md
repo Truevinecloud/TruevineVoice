@@ -37,8 +37,13 @@ record is current as of 2026-12-16.
 The MTN production Collection base URL and exact token URL, Uganda account and
 currency contract, callback method/routing/authentication, approved source
 constraints, and reconciliation source are not verified in the repository's
-contract evidence. The production adapter therefore rejects `PRODUCTION`, and
-the default callback authenticator rejects public ingress.
+contract evidence. The production adapter therefore rejects `PRODUCTION`.
+Public MTN callback ingress is limited to the sandbox boundary: the configured
+`MTN_SANDBOX_ORGANIZATION_ID` must identify the dedicated disposable test
+organization, and a callback must name a durable MTN sandbox intent in that
+organization. The callback body remains an untrusted prompt; the processor
+performs an independent MTN status lookup before settlement. Without the
+production sandbox binding, callback ingress and sandbox initiation fail closed.
 
 Before production enablement, the payment owner must supply and approve:
 
@@ -128,14 +133,25 @@ artifact confirming all of the following:
    discrepancy escalation procedure.
 
 The current code supports only the documented sandbox transport:
-`MtnMomoClient.supportsEnvironment('PRODUCTION')` is false, the production
-base/token URL is not configured, and `DisabledMtnCallbackAuthenticator`
-rejects public callback ingress. The API controller accepts
-`POST`/`PUT /payments/mtn/callback`, but the customer BFF allowlist and current
-Nginx routing do not yet establish that public callback path. Therefore the
-illustrative callback URL shown in the UI is not evidence that production
-callbacks are routable. A reviewed provider-contract and routing/authentication
-change is required before activation.
+`MtnMomoClient.supportsEnvironment('PRODUCTION')` is false and the production
+base/token URL is not configured. The sandbox callback gate admits only a
+durable MTN sandbox intent in the designated test organization; it does not
+treat the callback body as payment proof. The customer BFF forwards
+`POST`/`PUT /payments/mtn/callback`, so the configured public URL
+`https://voice.truevinecloud.online/api/payments/mtn/callback` reaches the API
+through the existing Nginx `/api/` route. This is application routing evidence,
+not provider delivery evidence. The production contract still requires a
+reviewed provider authentication/source-control change before activation.
+
+### Sandbox isolation boundary
+
+The production API refuses MTN sandbox initiation unless
+`MTN_SANDBOX_ORGANIZATION_ID` is configured to the approved disposable test
+organization. The same boundary is enforced again by callback processing and
+reconciliation, so a stale or forged sandbox intent cannot credit an ordinary
+customer wallet. The variable is an identifier only, never a credential; its
+database and wallet must be provisioned separately and verified before any
+external sandbox transaction is authorized.
 
 ### Verification sequence after the reviewed provider change
 
@@ -172,7 +188,7 @@ payment, mutate a wallet, or query the production database.
 | Post-merge browser regression workflows                             | PASS   | [Audio](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834710), [role switch](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834654), and [auth UI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49610834883) passed                                        |
 | Readiness hardening PR verification                                 | PASS   | [PR #306](https://github.com/Truevinecloud/TruevineVoice/pull/306), commit `e727079`; [CI run 49702716170](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49702716170) passed quality, unit, E2E, billing browser and production build; audio, auth UI and role-switch browser checks also passed |
 | Pre-BILL-003 baseline production deployment                         | PASS   | [deployment run 49568121702](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49568121702), exact SHA `888e5688d19f3f39016884e114ce37c96f3572e8`                                                                                                                                                    |
-| Exact-SHA readiness production deployment                           | PASS   | [deployment run 49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653), exact merged SHA `0ac460fab1b03d9fdc5943e3210b191714480b3a`                                                                                                                                                |
+| Exact-SHA readiness production deployment                           | PASS   | [deployment run 49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653), exact merged SHA `0ac460fab1b03d9fdc5943e3210b191714480b3a`                                                                                                                                             |
 
 The payment-intents suite covered organization mismatch rejection, concurrent
 idempotency creation, replay/concurrency settlement, failed and pending
@@ -235,7 +251,7 @@ financial state:
 - The customer Billing screen displayed UGX 8,000 available, UGX 0 reserved,
   two pending top-up requests totalling UGX 60,900, and the production
   collection gate: `MTN Mobile Money is not configured for production. No
-  payment can be submitted.` Opening and cancelling the top-up dialog made no
+payment can be submitted.` Opening and cancelling the top-up dialog made no
   financial request.
 - The Admin payment-integrations screen showed MTN sandbox transport available
   and MTN production transport unavailable, with production connection testing
@@ -850,20 +866,20 @@ payment attempt or wallet entry. Recheck duplicate provider-event IDs,
 
 ## Acceptance status
 
-| Criterion                                     | Status  | Reason                                                                                                                                                                                     |
-| --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| BILL-003 implementation and sandbox lifecycle | PASS    | Hosted unit, HTTP, PostgreSQL, and browser evidence passed                                                                                                                                 |
-| Exact-SHA production deployment               | PASS    | Protected deployment run [49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653) verified merged SHA `0ac460fa...`                                                                 |
-| Live API/infrastructure health                | PASS    | Health endpoint reported production, PostgreSQL up, Redis up, and exact version                                                                                                            |
-| Live public navigation/authentication gates   | PASS    | Homepage, terms, customer gate, and Admin gate reached without browser errors                                                                                                              |
-| Live authenticated customer/Admin billing UX  | PASS    | Existing authenticated owner sessions verified customer and Super Admin read-only billing surfaces                                                                                         |
-| Live payment-unavailable behavior             | PASS    | Customer UI remained fail-closed and exposed no production collection controls                                                                                                             |
-| Readiness boundary hardening                  | PASS    | PR #306 hosted checks and exact-SHA deployment prove unsupported MTN production cannot be marked ready or activated; sandbox connection testing remains environment-specific.                 |
-| Production financial UI baseline              | PASS    | Customer and Admin read-only views agreed on UGX 8,000 ledger/available, UGX 0 reserved, and two pending requests totalling UGX 60,900                                                     |
-| Production SQL financial/release invariants   | PASS    | Owner-provided pre-deployment native-PostgreSQL baseline reported 46 migrations clean, financial invariants zero, 53 constraints and 11 unique indexes present, and immutable triggers enabled |
-| MTN production collection readiness           | BLOCKED | Provider contracts, credentials, callbacks, reconciliation source, and activation approval are missing                                                                                     |
-| Real payment acceptance                       | BLOCKED | Deliberately not run while the production contract, callback route/authentication and activation gates remain incomplete                                                                   |
-| Authenticated live regression coverage        | PASS    | Dashboard, Audio Library, Campaigns, campaign review, account/profile, Admin financial screens, tariffs and responsive views were read-only checked                                        |
+| Criterion                                     | Status  | Reason                                                                                                                                                                                                |
+| --------------------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BILL-003 implementation and sandbox lifecycle | PASS    | Hosted unit, HTTP, PostgreSQL, and browser evidence passed                                                                                                                                            |
+| Exact-SHA production deployment               | PASS    | Protected deployment run [49707567653](https://github.com/Truevinecloud/TruevineVoice/actions/runs/49707567653) verified merged SHA `0ac460fa...`                                                     |
+| Live API/infrastructure health                | PASS    | Health endpoint reported production, PostgreSQL up, Redis up, and exact version                                                                                                                       |
+| Live public navigation/authentication gates   | PASS    | Homepage, terms, customer gate, and Admin gate reached without browser errors                                                                                                                         |
+| Live authenticated customer/Admin billing UX  | PASS    | Existing authenticated owner sessions verified customer and Super Admin read-only billing surfaces                                                                                                    |
+| Live payment-unavailable behavior             | PASS    | Customer UI remained fail-closed and exposed no production collection controls                                                                                                                        |
+| Readiness boundary hardening                  | PASS    | PR #306 hosted checks and exact-SHA deployment prove unsupported MTN production cannot be marked ready or activated; sandbox connection testing remains environment-specific.                         |
+| Production financial UI baseline              | PASS    | Customer and Admin read-only views agreed on UGX 8,000 ledger/available, UGX 0 reserved, and two pending requests totalling UGX 60,900                                                                |
+| Production SQL financial/release invariants   | PASS    | Owner-provided pre-deployment native-PostgreSQL baseline reported 46 migrations clean, financial invariants zero, 53 constraints and 11 unique indexes present, and immutable triggers enabled        |
+| MTN production collection readiness           | BLOCKED | Provider contracts, credentials, callbacks, reconciliation source, and activation approval are missing                                                                                                |
+| Real payment acceptance                       | BLOCKED | Deliberately not run while the production contract, callback route/authentication and activation gates remain incomplete                                                                              |
+| Authenticated live regression coverage        | PASS    | Dashboard, Audio Library, Campaigns, campaign review, account/profile, Admin financial screens, tariffs and responsive views were read-only checked                                                   |
 | Rollback readiness                            | BLOCKED | Code-path readiness is documented and `9dad68...` has no migration-directory delta from `0ac460...`, but the current unique READY-directory selection was not proven by the read-only storage listing |
 
 ## Required follow-up before MTN activation

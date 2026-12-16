@@ -2,6 +2,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
@@ -9,17 +10,20 @@ import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
-import type {
-  PaymentIntentRecord,
-  PaymentIntentStore,
-} from './payment-intents.store.js';
+import type { PaymentIntentRecord, PaymentIntentStore } from './payment-intents.store.js';
 import { PAYMENT_INTENT_STORE } from './payment-intents.tokens.js';
 import type { CredentialCipher } from './credential-cipher.js';
 import { MtnMomoClient } from './mtn-momo.client.js';
 import type { PaymentProviderStore } from './payment-providers.store.js';
 import { PAYMENT_CREDENTIAL_CIPHER, PAYMENT_PROVIDER_STORE } from './tokens.js';
 import { hasUsableMtnCredentials } from './mtn-provider-resolution.js';
-import { isPaymentEnvironment, type PaymentProviderEnvironment } from './payment-provider.contracts.js';
+import {
+  isPaymentEnvironment,
+  type PaymentProviderEnvironment,
+} from './payment-provider.contracts.js';
+import { APP_CONFIG } from '../config/app-config.module.js';
+import type { ApiConfig } from '../config/api.config.js';
+import { isMtnSandboxOrganizationAllowed } from './mtn-sandbox-policy.js';
 
 const MTN_PROVIDER = 'MTN_MOMO' as const;
 const MAX_RECONCILIATION_ATTEMPTS = 5;
@@ -47,6 +51,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
     @Inject(PAYMENT_CREDENTIAL_CIPHER) private readonly cipher: CredentialCipher,
     @Inject(DATABASE_CLIENT) private readonly prisma: PrismaClient,
     @Inject(MtnMomoClient) private readonly mtnClient: MtnMomoClient,
+    @Optional() @Inject(APP_CONFIG) private readonly config?: ApiConfig,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -98,10 +103,7 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
 
   private notDue(intent: ReconcilableIntent): boolean {
     if (intent.attemptCount === 0) return false;
-    const delay = Math.min(
-      4 * 60_000,
-      30_000 * 2 ** Math.max(0, intent.attemptCount - 1),
-    );
+    const delay = Math.min(4 * 60_000, 30_000 * 2 ** Math.max(0, intent.attemptCount - 1));
     return Date.now() - intent.updatedAt.getTime() < delay;
   }
 
@@ -142,6 +144,16 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
   }
 
   private async reconcileOne(intent: ReconcilableIntent): Promise<void> {
+    if (
+      intent.environment === 'SANDBOX' &&
+      !isMtnSandboxOrganizationAllowed(this.config, intent.organizationId)
+    ) {
+      this.logger.error('mtn_reconciliation_isolation_refused', {
+        intentId: intent.id,
+        organizationId: intent.organizationId,
+      });
+      return;
+    }
     if (!intent.provider || !isPaymentEnvironment(intent.environment)) {
       await this.paymentIntents.updateStatus(
         intent.organizationId,
@@ -156,7 +168,10 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
     }
 
     const config = await this.providerStore.find(MTN_PROVIDER, intent.environment);
-    if (!hasUsableMtnCredentials(config) || !this.mtnClient.supportsEnvironment(intent.environment)) {
+    if (
+      !hasUsableMtnCredentials(config) ||
+      !this.mtnClient.supportsEnvironment(intent.environment)
+    ) {
       return;
     }
 
@@ -201,9 +216,8 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
 
     let accessToken: string;
     try {
-      accessToken = (
-        await this.mtnClient.getAccessToken(credentials, intent.environment)
-      ).accessToken;
+      accessToken = (await this.mtnClient.getAccessToken(credentials, intent.environment))
+        .accessToken;
     } catch {
       await this.completeAttempt(intent, attemptNo, 'AUTH_FAILED');
       return;
@@ -252,7 +266,10 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
       return;
     }
 
-    if (mtnStatus.amount !== intent.amountMinor.toString() || mtnStatus.currency !== intent.currency) {
+    if (
+      mtnStatus.amount !== intent.amountMinor.toString() ||
+      mtnStatus.currency !== intent.currency
+    ) {
       await this.recordObservation(
         intent,
         intent.environment,
@@ -337,7 +354,11 @@ export class MtnReconciliationWorker implements OnApplicationBootstrap, OnApplic
       return;
     }
     await this.paymentIntents.updateStatus(intent.organizationId, intent.id, nextIntentStatus);
-    await this.completeAttempt(intent, attemptNo, nextIntentStatus === 'FAILED' ? 'FAILED' : 'RECONCILIATION_ATTEMPT');
+    await this.completeAttempt(
+      intent,
+      attemptNo,
+      nextIntentStatus === 'FAILED' ? 'FAILED' : 'RECONCILIATION_ATTEMPT',
+    );
   }
 
   private async recordExhaustion(

@@ -28,6 +28,7 @@ describe('loadApiConfig', () => {
     expect(config.audioTtsRegion).toBeNull();
     expect(config.paymentCredentialEncryptionKey).toBeNull();
     expect(config.publicRegistrationEnabled).toBe(false);
+    expect(config.mtnSandboxOrganizationId).toBeNull();
   });
 
   it('enables public registration only for the explicit true value', () => {
@@ -82,6 +83,23 @@ describe('loadApiConfig', () => {
         PAYMENT_CREDENTIAL_ENCRYPTION_KEY: Buffer.alloc(16, 1).toString('base64'),
       }),
     ).toThrow(/base64-encoded 32-byte key/);
+  });
+
+  it('validates and normalizes the dedicated MTN sandbox organization', () => {
+    const config = loadApiConfig({
+      DATABASE_URL: 'postgresql://localhost/db',
+      REDIS_URL: 'redis://localhost:6379',
+      MTN_SANDBOX_ORGANIZATION_ID: 'A0000000-0000-4000-8000-000000000001',
+    });
+    expect(config.mtnSandboxOrganizationId).toBe('a0000000-0000-4000-8000-000000000001');
+
+    expect(() =>
+      loadApiConfig({
+        DATABASE_URL: 'postgresql://localhost/db',
+        REDIS_URL: 'redis://localhost:6379',
+        MTN_SANDBOX_ORGANIZATION_ID: 'not-a-uuid',
+      }),
+    ).toThrow(/MTN_SANDBOX_ORGANIZATION_ID/);
   });
 
   it('enables only the audio capabilities with complete provider configuration', () => {

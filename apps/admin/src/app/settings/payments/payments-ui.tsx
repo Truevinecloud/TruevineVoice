@@ -21,7 +21,10 @@ export type PaymentProviderName = 'MTN_MOMO' | 'AIRTEL_MONEY';
 export type PaymentEnvironmentName = 'SANDBOX' | 'PRODUCTION';
 export type PaymentProviderStatus = 'NOT_CONFIGURED' | 'CONFIGURED' | 'ACTIVE';
 export type ActivationBlockedReason =
-  'credentials_required' | 'callback_url_required' | 'provider_transport_unavailable';
+  | 'credentials_required'
+  | 'callback_url_required'
+  | 'provider_transport_unavailable'
+  | 'sandbox_isolation_required';
 
 export type CredentialFieldView = {
   name: string;
@@ -302,7 +305,9 @@ export function ActivationControls({
         ? 'Save a callback URL before activating.'
         : environment.activationBlockedReason === 'provider_transport_unavailable'
           ? 'This provider transport is unavailable until its verified contract is configured.'
-          : null;
+          : environment.activationBlockedReason === 'sandbox_isolation_required'
+            ? 'Configure the dedicated sandbox test organization before activating.'
+            : null;
 
   return (
     <div className="button-row">
@@ -444,7 +449,9 @@ export function EnvironmentPanel({
           <p className="readiness-hint">
             {environment.activationBlockedReason === 'provider_transport_unavailable'
               ? 'The provider transport is unavailable until its verified contract is configured.'
-              : 'Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.'}
+              : environment.activationBlockedReason === 'sandbox_isolation_required'
+                ? 'The dedicated sandbox test organization is not configured.'
+                : 'Complete credential configuration, a valid public application callback URL, and activation before treating this environment as ready.'}
           </p>
         )}
       </div>

@@ -458,7 +458,7 @@ describe('proxy allowlist', () => {
 
     it('lists only methods the application uses', () => {
       for (const route of allowedRoutes()) {
-        expect(route.split(' ')[0]).toMatch(/^(GET|POST|PATCH|DELETE)$/);
+        expect(route.split(' ')[0]).toMatch(/^(GET|POST|PATCH|PUT|DELETE)$/);
       }
     });
   });
