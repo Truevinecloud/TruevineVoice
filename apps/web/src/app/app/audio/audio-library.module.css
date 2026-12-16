@@ -268,10 +268,10 @@
 }
 
 .transport {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 0.5rem;
+  display: flex;
   align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
 }
 
 .transport button {
@@ -282,21 +282,72 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 0.65rem;
+  flex-shrink: 0;
 }
 
 .timeline {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 0.5rem;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+  flex: 1;
 }
 
 .timeline input {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
   min-height: 28px;
+  margin: 0;
+  padding: 0;
+  accent-color: #176746;
+  cursor: pointer;
+}
+
+.durationText {
+  min-width: 9ch;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: var(--app-muted, #54645b);
+  flex-shrink: 0;
+}
+
+.volumeControl {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.volumeButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--app-line, #dce5df);
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--app-text, #1e2d2b);
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.volumeButton:hover {
+  background: #f5faf7;
+  border-color: #8baa9b;
+}
+
+.volumeButton:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.volumeControl input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 20px;
   margin: 0;
   padding: 0;
   accent-color: #176746;
@@ -396,12 +447,17 @@
 
 @media (max-width: 699px) {
   .actionButton {
-    padding: 0.3rem 0.5rem;
-    font-size: 0.75rem;
-    min-height: 34px;
+    padding: 0.35rem 0.6rem;
+    font-size: 0.78rem;
+    min-height: 44px;
   }
   .actionButton span:last-child {
-    display: none;
+    display: inline;
+  }
+  .assetActions {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
   }
 }
 

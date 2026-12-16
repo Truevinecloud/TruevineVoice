@@ -96,6 +96,37 @@ const PATHS: Readonly<Record<string, ReactNode>> = {
       <path d="M8 16H3v5" />
     </>
   ),
+  audio: (
+    <>
+      <circle cx="12" cy="14" r="7" />
+      <path d="M16 12a4 4 0 0 0-8 0" />
+    </>
+  ),
+  mic: (
+    <>
+      <circle cx="12" cy="10" r="2.5" fill="currentColor" stroke="none" />
+      <path d="M12 14v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-4z" />
+    </>
+  ),
+  alert: (
+    <>
+      <path d="M2 12h20" />
+      <path d="M12 2v20" />
+    </>
+  ),
+  volume: (
+    <>
+      <path d="M3 9v6h4l5 5V4L7 9H3" />
+      <circle cx="11" cy="11" r="1" fill="currentColor" stroke="none" />
+    </>
+  ),
+  volumeOff: (
+    <>
+      <path d="M3 9v6h4l5 5V4L7 9H3" />
+      <circle cx="11" cy="11" r="1" fill="currentColor" stroke="none" />
+      <path d="M9.5 5.5l11 11" />
+    </>
+  ),
 };
 
 export type ContactIconName = keyof typeof PATHS;
