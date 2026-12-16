@@ -14,7 +14,7 @@
 .statsGrid {
   display: grid;
   gap: 0.75rem;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   min-width: 0;
 }
 
@@ -216,6 +216,11 @@
   min-width: 0;
 }
 
+.assetHeader strong {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 .assetIcon {
   display: inline-flex;
   align-items: center;
@@ -401,18 +406,42 @@
   cursor: pointer;
 }
 
-@media (max-width: 1920px) {
+@media (max-width: 640px) {
   .transport {
-    gap: 0.25rem;
-  }
-  .transport button {
-    padding-inline: 0.25rem;
+    flex-direction: column;
+    gap: 0.75rem;
+    align-items: stretch;
   }
   .play {
-    min-width: 44px;
+    flex-shrink: 0;
   }
   .timeline {
-    gap: 0.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    align-items: stretch;
+    flex: 1;
+  }
+  .timeline input {
+    width: 100%;
+    flex: 1;
+  }
+  .durationText {
+    text-align: center;
+    min-width: auto;
+    width: 100%;
+    flex-shrink: 0;
+  }
+  .volumeControl {
+    flex-direction: row;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+  }
+  .volumeControl input[type="range"] {
+    flex: 1;
+    min-width: 0;
   }
 }
 
@@ -494,14 +523,17 @@
 
 @media (max-width: 699px) {
   .crudRow {
-    flex-direction: column;
-    align-items: flex-start;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
     gap: 0.5rem;
+    align-items: stretch;
   }
   .actionButton {
-    padding: 0.35rem 0.6rem;
+    padding: 0.5rem 0.75rem;
     font-size: 0.78rem;
-    min-height: 44px;
+    min-height: 48px;
+    justify-content: center;
+    text-align: center;
   }
   .actionButton span:last-child {
     display: inline;
@@ -552,10 +584,14 @@
   .search {
     width: 100%;
     min-width: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
   }
 
   .search input {
     min-width: 0;
+    width: 100%;
   }
 }
 
@@ -655,9 +691,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 1rem;
   background: rgba(16, 24, 40, 0.45);
   backdrop-filter: blur(2px);
+  overflow: hidden;
+  touch-action: none;
 }
 
 .modal {
@@ -720,6 +758,34 @@
   box-shadow: 0 -4px 8px -2px rgba(16, 24, 40, 0.06);
 }
 
+.modalFooter button {
+  min-height: 44px;
+  min-width: 88px;
+}
+
+.button-primary.is-danger {
+  background: #c4281c;
+  border-color: #c4281c;
+  color: #fff;
+}
+
+.button-primary.is-danger:hover:not(:disabled) {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.button-primary.is-danger:focus-visible {
+  outline: 2px solid var(--app-accent, #14764f);
+  outline-offset: 2px;
+}
+
+.button-primary.is-danger:disabled {
+  background: #fecaca;
+  border-color: #fecaca;
+  color: #fca5a5;
+  cursor: not-allowed;
+}
+
 .modalActions {
   display: flex;
   justify-content: flex-end;
@@ -730,6 +796,7 @@
   margin: 0 0 1rem;
   color: var(--app-text, #1e2d2b);
   line-height: 1.5;
+  word-break: break-word;
 }
 
 .modalWarning {
@@ -740,6 +807,40 @@
   border: 1px solid #fecaca;
   color: #b91c1c;
   font-size: 0.875rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.deleteConfirmIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #fef3e2;
+  color: #b45309;
+  margin-bottom: 0.75rem;
+}
+
+.deleteConfirmMeta {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.8125rem;
+  color: var(--app-muted, #54645b);
+  margin-top: 0.5rem;
+}
+
+.metaLabel {
+  font-weight: 500;
+  color: var(--app-text, #1e2d2b);
+}
+
+.metaValue {
+  color: var(--app-text, #1e2d2b);
+  word-break: break-word;
 }
 
 .modalError {
