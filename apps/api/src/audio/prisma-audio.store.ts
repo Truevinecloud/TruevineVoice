@@ -431,10 +431,6 @@ export class PrismaAudioStore implements AudioStore {
         const byteSize = Number(asset.byteSize);
         const storageKey = asset.storageKey;
 
-        await tx.audioAssetOperation.deleteMany({
-          where: { organizationId: input.organizationId, assetId: input.assetId },
-        });
-
         await tx.audioBlob.delete({
           where: { organizationId_assetId: { organizationId: input.organizationId, assetId: input.assetId } },
         });
