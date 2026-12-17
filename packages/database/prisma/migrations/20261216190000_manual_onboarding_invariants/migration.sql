@@ -68,22 +68,20 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION enforce_invitation_origin() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  organization_status "OrganizationStatus";
+  platform_owner_author boolean;
 BEGIN
   -- Leave unknown-organization errors to the existing organization FK.
   IF NOT EXISTS (SELECT 1 FROM organizations WHERE id = NEW.organization_id) THEN
     RETURN NEW;
   END IF;
 
-  -- Tenant invitations must be authored by a member of that tenant. Manual
-  -- onboarding is the explicit platform-scoped exception: an active Platform
-  -- Owner may issue the initial owner invitation before the first membership
-  -- exists. The HTTP permission guard remains the authority boundary.
-  IF EXISTS (
-    SELECT 1
-      FROM memberships
-      WHERE organization_id = NEW.organization_id
-        AND user_id = NEW.invited_by_user_id
-  ) OR EXISTS (
+  SELECT status INTO organization_status
+    FROM organizations
+    WHERE id = NEW.organization_id;
+
+  SELECT EXISTS (
     SELECT 1
       FROM platform_role_assignments p
       JOIN users u ON u.id = p.user_id
@@ -91,7 +89,41 @@ BEGIN
         AND p.role = 'PLATFORM_OWNER'
         AND p.revoked_at IS NULL
         AND u.status = 'ACTIVE'
-  ) THEN
+  ) INTO platform_owner_author;
+
+  -- OWNER is not a delegable tenant role. It is reserved for the one
+  -- outstanding initial invitation for a pending onboarding organization.
+  -- Resend revokes the previous row before inserting its replacement.
+  IF NEW.role = 'OWNER' THEN
+    IF organization_status <> 'PENDING_ACTIVATION' OR NOT platform_owner_author THEN
+      RAISE EXCEPTION 'Only an active platform owner may issue the initial OWNER invitation for a pending organization.'
+        USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+      SELECT 1
+        FROM invitations
+        WHERE organization_id = NEW.organization_id
+          AND role = 'OWNER'
+          AND accepted_at IS NULL
+          AND revoked_at IS NULL
+          AND id <> NEW.id
+    ) THEN
+      RAISE EXCEPTION 'A pending organization may have only one outstanding OWNER invitation.'
+        USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Tenant invitations must be authored by a member of that tenant. Manual
+  -- onboarding is also allowed to issue non-owner invitations through the
+  -- platform-scoped path. The HTTP permission guard remains the authority
+  -- boundary.
+  IF EXISTS (
+    SELECT 1
+      FROM memberships
+      WHERE organization_id = NEW.organization_id
+        AND user_id = NEW.invited_by_user_id
+  ) OR platform_owner_author THEN
     RETURN NEW;
   END IF;
 
