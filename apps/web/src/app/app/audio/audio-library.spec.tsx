@@ -27,7 +27,9 @@ class FakeMediaRecorder {
   constructor(
     readonly stream: MediaStream,
     _options?: MediaRecorderOptions,
-  ) {}
+  ) {
+    this.empty = FakeMediaRecorder.emptyNext;
+  }
   start(): void {
     this.state = 'recording';
   }
@@ -317,6 +319,7 @@ describe('audio library UI', () => {
       expect.any(String),
       expect.objectContaining({ onProgress: expect.any(Function) }),
     );
+    expect(container.textContent).toContain('Audio saved to this organization.');
     expect(container.querySelector('audio[aria-label="Upload preview"]')).toBeNull();
   });
 
@@ -448,7 +451,7 @@ describe('audio library UI', () => {
       button('Stop recording').click();
     });
 
-    api.upload.mockRejectedOnce(new Error('network down'));
+    api.upload.mockRejectedValueOnce(new Error('network down'));
     await act(async () => {
       button('Save recording').click();
     });

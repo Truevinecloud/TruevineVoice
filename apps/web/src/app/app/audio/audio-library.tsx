@@ -626,7 +626,7 @@ export function AudioLibrary({
       if (!mounted.current) return;
       setSavePhase('ready');
       setUploadProgress(null);
-      setNotice('Recording saved to this organization.');
+       setNotice(fileKey ? 'Audio saved to this organization.' : 'Recording saved to this organization.');
       if (fileKey) setSelectedFile(null);
       else {
         setName('');
@@ -707,7 +707,6 @@ export function AudioLibrary({
     } catch (cause: unknown) {
       const domError = cause as DOMException | undefined;
       setRequestingMic(false);
-      stream?.getTracks().forEach((track) => track.stop());
       const name = domError?.name;
       let message = 'Microphone access was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.';
       if (name === 'NotAllowedError') {
@@ -1696,7 +1695,7 @@ export function AudioLibrary({
                     </div>
                   )}
                   {quota && (
-                    <div className={styles.quotaCard} style={{ marginTop: 0.75rem }}>
+                    <div className={styles.quotaCard} style={{ marginTop: '0.75rem' }}>
                       <span className="field-hint">Storage quota</span>
                       <div className={styles.quotaBar}>
                         <div
@@ -1717,20 +1716,22 @@ export function AudioLibrary({
                     </div>
                   )}
                   {uploadProgress && (
-                    <div className={styles.quotaBar} style={{ marginTop: 0.5rem }}>
-                      <div
-                        className={styles.quotaFill}
-                        style={{ width: `${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%` }}
-                        role="progressbar"
-                        aria-valuenow={Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-label={`Upload ${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%`}
-                      />
-                    </div>
-                    <p className="field-hint" style={{ marginTop: 0.25rem }}>
-                      Uploading {Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100).toFixed(0)}%…
-                    </p>
+                    <>
+                      <div className={styles.quotaBar} style={{ marginTop: '0.5rem' }}>
+                        <div
+                          className={styles.quotaFill}
+                          style={{ width: `${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%` }}
+                          role="progressbar"
+                          aria-valuenow={Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`Upload ${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%`}
+                        />
+                      </div>
+                      <p className="field-hint" style={{ marginTop: '0.25rem' }}>
+                        Uploading {Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100).toFixed(0)}%…
+                      </p>
+                    </>
                   )}
                   <div className={styles.actions}>
                     <button
@@ -1744,7 +1745,11 @@ export function AudioLibrary({
                         )
                       }
                     >
-                      {busyAction === 'recording' ? (savePhase === 'failed' ? 'Retry save' : 'Saving…') : 'Save recording'}
+                      {savePhase === 'failed'
+                        ? 'Retry save'
+                        : busyAction === 'recording'
+                          ? 'Saving…'
+                          : 'Save recording'}
                     </button>
                     <button
                       className="button-secondary"
@@ -1773,9 +1778,18 @@ export function AudioLibrary({
                 </>
               ) : null}
               {discardConfirmOpen && recordedBlob && (
-                <div className={styles.deleteConfirmMeta} style={{ marginTop: 1rem, padding: 0.75rem, background: '#fff6f4', border: '1px solid #fecaca', borderRadius: 0.65rem }}>
+                <div
+                  className={styles.deleteConfirmMeta}
+                  style={{
+                    marginTop: '1rem',
+                    padding: '0.75rem',
+                    background: '#fff6f4',
+                    border: '1px solid #fecaca',
+                    borderRadius: '0.65rem',
+                  }}
+                >
                   <p className={styles.modalText}>You have an unsaved recording. Discard it?</p>
-                  <div className={styles.actions} style={{ marginTop: 0.75rem, justifyContent: 'flex-end' }}>
+                  <div className={styles.actions} style={{ marginTop: '0.75rem', justifyContent: 'flex-end' }}>
                     <button className="button-secondary" type="button" onClick={cancelDiscardRecording}>
                       Keep recording
                     </button>
