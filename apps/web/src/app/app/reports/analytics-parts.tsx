@@ -6,6 +6,8 @@ import {
   callStateTone,
   describeAnalyticsError,
   formatAnalyticsMoney,
+  analyticsMoneyDifference,
+  type AnalyticsMoney,
   type AnalyticsStatusCounts,
   type AnalyticsTotals,
 } from '../../../lib/analytics';
@@ -59,6 +61,46 @@ export function AnalyticsMetrics({ totals }: { readonly totals: AnalyticsTotals 
         rate; no answer-rate denominator is defined by the available contract.
       </p>
     </>
+  );
+}
+
+export function AnalyticsExpenditure({
+  estimated,
+  actual,
+}: {
+  readonly estimated?: AnalyticsMoney | null;
+  readonly actual: AnalyticsMoney;
+}): React.JSX.Element {
+  const difference = estimated ? analyticsMoneyDifference(estimated, actual) : null;
+  return (
+    <section className="analytics-expenditure" aria-label="Campaign expenditure comparison">
+      <h4>Expenditure</h4>
+      {estimated === undefined || estimated === null ? (
+        <p className="field-hint">
+          The execution authorization estimate is unavailable. Actual customer spend is shown only
+          from reconciled ledger debits.
+        </p>
+      ) : (
+        <dl className="report-metrics">
+          <div>
+            <dt>Authorized estimate</dt>
+            <dd>{formatAnalyticsMoney(estimated)}</dd>
+          </div>
+          <div>
+            <dt>Actual customer spend</dt>
+            <dd>{formatAnalyticsMoney(actual)}</dd>
+          </div>
+          <div>
+            <dt>Actual minus estimate</dt>
+            <dd>{difference ? formatAnalyticsMoney(difference) : 'Unavailable'}</dd>
+          </div>
+        </dl>
+      )}
+      <p className="field-hint">
+        Actual spend excludes reversed usage. A difference is evidence for review, not a provider
+        cost estimate.
+      </p>
+    </section>
   );
 }
 

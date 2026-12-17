@@ -46,6 +46,12 @@ export interface AnalyticsCampaignRecord {
   readonly createdAt: Date;
 }
 
+export interface AnalyticsCampaignEstimateRecord {
+  readonly campaignId: string;
+  readonly amountMinor: bigint;
+  readonly currency: 'UGX';
+}
+
 export interface AnalyticsCallEventRecord {
   readonly eventId: string;
   readonly attemptId: string;
@@ -66,12 +72,14 @@ export interface AnalyticsAdapterResult {
   readonly campaigns: readonly AnalyticsCampaignRecord[];
   readonly callEvents: readonly AnalyticsCallEventRecord[];
   readonly providerCostEvidence: readonly AnalyticsProviderCostEvidence[];
+  readonly campaignEstimates: readonly AnalyticsCampaignEstimateRecord[];
 }
 
 export interface AnalyticsIntegrationReport extends AnalyticsReport {
   readonly campaignMetadata: readonly AnalyticsCampaignRecord[];
   readonly callEvents: readonly AnalyticsCallEventRecord[];
   readonly providerCostEvidence: readonly AnalyticsProviderCostEvidence[];
+  readonly campaignEstimates: readonly AnalyticsCampaignEstimateRecord[];
 }
 
 interface NormalizedFilters {
@@ -115,7 +123,18 @@ interface UsageEventRow {
   readonly currency: string;
   readonly provider_cost_minor: string | null;
   readonly provider_cost_currency: string | null;
+  readonly billed_seconds: number;
+  readonly rate_per_second_minor: string;
+  readonly fixed_charge_minor: string;
+  readonly pricing_version: string;
   readonly created_at: Date;
+}
+
+interface CampaignEstimateRow {
+  readonly organization_id: string;
+  readonly campaign_id: string;
+  readonly per_attempt_minor: string;
+  readonly recipient_count: string;
 }
 
 interface ReversalRow {
@@ -256,7 +275,8 @@ export class PrismaAnalyticsReadAdapter {
         const usageRows = await tx.$queryRaw<UsageEventRow[]>`
         SELECT e.organization_id::text, e.id::text, e.attempt_id::text, e.debit_entry_id::text,
           e.customer_charge_minor::text, e.currency, e.provider_cost_minor::text,
-          e.provider_cost_currency, e.created_at
+          e.provider_cost_currency, e.billed_seconds, e.rate_per_second_minor::text,
+          e.fixed_charge_minor::text, e.pricing_version, e.created_at
         FROM voice_usage_events e
         WHERE e.organization_id = ${organization}::uuid
           AND EXISTS (
@@ -268,6 +288,20 @@ export class PrismaAnalyticsReadAdapter {
               AND (${hasTo}::boolean IS FALSE OR a.created_at < ${to}::timestamptz)
           )
         ORDER BY e.attempt_id, e.created_at, e.id`;
+
+        const campaignEstimateRows = await tx.$queryRaw<CampaignEstimateRow[]>`
+        SELECT ce.organization_id::text, ce.campaign_id::text,
+          ce.per_attempt_minor::text, COUNT(cr.id)::text AS recipient_count
+        FROM campaign_executions ce
+        LEFT JOIN campaign_recipients cr
+          ON cr.organization_id = ce.organization_id
+          AND cr.campaign_id = ce.campaign_id
+        WHERE ce.organization_id = ${organization}::uuid
+          AND (${hasCampaignIds}::boolean IS FALSE OR ce.campaign_id = ANY(${campaignIds}::uuid[]))
+          AND ce.tariff_currency = 'UGX'
+          AND ce.policy_version <> 'legacy-backfill'
+        GROUP BY ce.organization_id, ce.campaign_id, ce.per_attempt_minor
+        ORDER BY ce.campaign_id`;
 
         const reversalRows = await tx.$queryRaw<ReversalRow[]>`
         SELECT r.organization_id::text, r.id::text, r.usage_event_id::text, r.credit_entry_id::text
@@ -405,6 +439,31 @@ export class PrismaAnalyticsReadAdapter {
         const usedCreditEntryIds = new Set<string>();
         const providerCostEvidence: AnalyticsProviderCostEvidence[] = [];
         const usageEvents: AnalyticsInput['usageEvents'][number][] = [];
+        const campaignEstimates: AnalyticsCampaignEstimateRecord[] = [];
+
+        for (const row of campaignEstimateRows) {
+          assertTenant(row, organization);
+          const perAttempt = bigintMinor(row.per_attempt_minor, 'campaignEstimate.perAttemptMinor');
+          const recipientCount = bigintMinor(row.recipient_count, 'campaignEstimate.recipientCount');
+          if (perAttempt < 0n || recipientCount < 0n) {
+            throw new AnalyticsMetricsError(
+              'LEDGER_MISMATCH',
+              'Campaign authorization estimate cannot be negative.',
+            );
+          }
+          const amountMinor = perAttempt * recipientCount;
+          if (amountMinor < 0n || amountMinor > 9_223_372_036_854_775_807n) {
+            throw new AnalyticsMetricsError(
+              'LEDGER_MISMATCH',
+              'Campaign authorization estimate exceeds the supported range.',
+            );
+          }
+          campaignEstimates.push({
+            campaignId: uuid(row.campaign_id, 'campaignEstimate.campaignId'),
+            amountMinor,
+            currency: 'UGX',
+          });
+        }
 
         for (const row of usageRows) {
           assertTenant(row, organization);
@@ -453,6 +512,13 @@ export class PrismaAnalyticsReadAdapter {
             customerChargeMinor: bigintMinor(row.customer_charge_minor, 'customerChargeMinor'),
             currency: row.currency,
             reversalCreditEntryId,
+            billedSeconds: row.billed_seconds,
+            ratePerSecondMinor: bigintMinor(
+              row.rate_per_second_minor,
+              'usageEvent.ratePerSecondMinor',
+            ),
+            fixedChargeMinor: bigintMinor(row.fixed_charge_minor, 'usageEvent.fixedChargeMinor'),
+            pricingVersion: row.pricing_version,
           });
 
           providerCostEvidence.push({
@@ -510,7 +576,7 @@ export class PrismaAnalyticsReadAdapter {
           ledgerEntries,
         };
 
-        return { input, campaigns, callEvents, providerCostEvidence };
+        return { input, campaigns, callEvents, providerCostEvidence, campaignEstimates };
       },
       { isolationLevel: 'RepeatableRead' },
     );
@@ -526,6 +592,7 @@ export class PrismaAnalyticsReadAdapter {
       campaignMetadata: data.campaigns,
       callEvents: data.callEvents,
       providerCostEvidence: data.providerCostEvidence,
+      campaignEstimates: data.campaignEstimates,
     };
   }
 }

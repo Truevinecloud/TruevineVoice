@@ -185,6 +185,19 @@ describe('CampaignActivationService', () => {
     expect(result.activation.status).toBe('ENQUEUED');
     expect(result.recipientCount).toBe(1);
     expect(store.calls).toContain(`createActivation:${ORG}`);
+    expect(store.createActivation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        perAttemptMinor: 1000n,
+        policyVersion: 'tariff-1',
+        tariffId: 'tariff-1',
+        tariffCurrency: 'UGX',
+        tariffRatePerSecondMinor: 2n,
+        tariffFixedChargeMinor: 50n,
+        billingIncrementSeconds: 1,
+        roundingMode: 'CEIL',
+        tariffProvider: 'africas-talking',
+      }),
+    );
     expect(queueAdd).toHaveBeenCalledTimes(1);
   });
 

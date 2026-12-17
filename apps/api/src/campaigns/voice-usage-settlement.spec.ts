@@ -21,7 +21,8 @@ function fixture() {
     if (statement.includes('FROM voice_settlement_reconciliations')) return [];
     if (statement.includes('FROM voice_usage_events')) return [];
     if (statement.includes('FROM voice_usage_quotes')) return [];
-    if (statement.includes('AS blocked')) return [{ blocked: false }];
+    if (statement.includes('reservation_ceiling'))
+      return [{ blocked: false, reservation_ceiling: '100000' }];
     if (statement.includes('FROM call_attempts')) {
       return [
         {

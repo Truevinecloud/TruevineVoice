@@ -48,6 +48,7 @@ describe('proxy allowlist', () => {
       'GET /organizations/abc/wallet',
       'GET /organizations/abc/wallet/transactions',
       'GET /organizations/abc/wallet/transactions/entry-1',
+      'GET /organizations/abc/voice-usage',
       'GET /organizations/abc/billing',
       'PATCH /organizations/abc/billing',
       'PATCH /organizations/abc/spending-cap',

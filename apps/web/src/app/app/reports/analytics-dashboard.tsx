@@ -311,7 +311,8 @@ export function AnalyticsDashboard({
                       <th scope="col">Answered</th>
                       <th scope="col">Completed</th>
                       <th scope="col">Failed</th>
-                      <th scope="col">Spend</th>
+                      <th scope="col">Authorized estimate</th>
+                      <th scope="col">Actual spend</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -329,6 +330,11 @@ export function AnalyticsDashboard({
                         <td>{campaign.answered}</td>
                         <td>{campaign.statusCounts.COMPLETED ?? 0}</td>
                         <td>{campaign.statusCounts.FAILED ?? 0}</td>
+                        <td className="analytics-money">
+                          {campaign.estimatedSpend
+                            ? formatAnalyticsMoney(campaign.estimatedSpend)
+                            : 'Unavailable'}
+                        </td>
                         <td className="analytics-money">{formatAnalyticsMoney(campaign.spend)}</td>
                       </tr>
                     ))}

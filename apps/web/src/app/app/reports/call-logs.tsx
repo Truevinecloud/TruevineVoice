@@ -44,6 +44,7 @@ export function CallLogsTable({
               <th scope="col">Attempt</th>
               <th scope="col">Current status</th>
               <th scope="col">Answered</th>
+              <th scope="col">Rating evidence</th>
               <th scope="col">Customer charge</th>
             </tr>
           </thead>
@@ -56,6 +57,30 @@ export function CallLogsTable({
                   <StatusBadge tone={callStateTone(item.state)}>{callStateLabel(item.state)}</StatusBadge>
                 </td>
                 <td>{item.answered ? 'Yes' : 'No'}</td>
+                <td>
+                  {item.usage ? (
+                    <>
+                      <span>{item.usage.billedSeconds}s billed</span>
+                      <small className="block text-[var(--app-muted)]">
+                        Fixed {formatAnalyticsMoney({
+                          amountMinor: item.usage.fixedChargeMinor,
+                          currency: 'UGX',
+                        })}
+                      </small>
+                      <small className="block text-[var(--app-muted)]">
+                        Rate {formatAnalyticsMoney({
+                          amountMinor: item.usage.ratePerSecondMinor,
+                          currency: 'UGX',
+                        })}
+                      </small>
+                      <small className="block text-[var(--app-muted)]">
+                        Version <code>{item.usage.pricingVersion}</code>
+                      </small>
+                    </>
+                  ) : (
+                    'Not settled'
+                  )}
+                </td>
                 <td className="analytics-money">{formatAnalyticsMoney(item.spend)}</td>
               </tr>
             ))}

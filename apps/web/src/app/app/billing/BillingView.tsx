@@ -7,8 +7,11 @@ import {
   formatMoneyMinor,
   formatUgx,
   type Billing,
+  type PublishedVoicePricing,
   type Transaction,
   type Transactions,
+  type VoiceUsage,
+  type VoiceUsageEvent,
   type Wallet,
 } from '../../../lib/billing';
 import { BillingProfileForm, MtnTopUpForm, TopUpForm } from './BillingForms';
@@ -73,8 +76,11 @@ interface BillingViewProps {
   readonly wallet: SectionResult<Wallet>;
   readonly billing: SectionResult<Billing>;
   readonly transactions: SectionResult<Transactions>;
+  readonly voiceUsage?: SectionResult<VoiceUsage>;
+  readonly voicePricing?: SectionResult<PublishedVoicePricing>;
   /** Cursor the server-rendered page was loaded with, so a retry stays on the same page. */
   readonly transactionsCursor?: string | null;
+  readonly voiceUsageCursor?: string | null;
   readonly transactionFilters?: {
     readonly type?: string;
     readonly status?: string;
@@ -89,7 +95,10 @@ export function BillingView({
   wallet,
   billing,
   transactions,
+  voiceUsage,
+  voicePricing,
   transactionsCursor,
+  voiceUsageCursor,
   transactionFilters,
 }: BillingViewProps) {
   const [walletState, setWalletState] = useState<SectionResult<Wallet>>({
@@ -104,6 +113,12 @@ export function BillingView({
     data: transactions.data ?? null,
     error: transactions.error,
   });
+  const [voiceUsageState, setVoiceUsageState] = useState<SectionResult<VoiceUsage> | null>(
+    voiceUsage ?? null,
+  );
+  const [voicePricingState, setVoicePricingState] = useState<
+    SectionResult<PublishedVoicePricing> | null
+  >(voicePricing ?? null);
 
   async function retrySection<T>(
     path: string,
@@ -145,6 +160,28 @@ export function BillingView({
     void retrySection<Transactions>(
       `/organizations/${encodeURIComponent(organizationId)}/wallet/transactions${suffix}`,
       setTransactionsState,
+    );
+  }
+  function retryVoiceUsage(): void {
+    if (!voiceUsageState) return;
+    const params = new URLSearchParams();
+    if (voiceUsageCursor) params.set('cursor', voiceUsageCursor);
+    for (const key of ['from', 'to'] as const) {
+      const value = transactionFilters?.[key];
+      if (value) params.set(key, value);
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : '';
+    void retrySection<VoiceUsage>(
+      `/organizations/${encodeURIComponent(organizationId)}/voice-usage${suffix}`,
+      setVoiceUsageState,
+    );
+  }
+
+  function retryVoicePricing(): void {
+    if (!voicePricingState) return;
+    void retrySection<PublishedVoicePricing>(
+      `/organizations/${encodeURIComponent(organizationId)}/voice-pricing`,
+      setVoicePricingState,
     );
   }
 
@@ -264,6 +301,34 @@ export function BillingView({
           )}
         </SectionCard>
       </div>
+      {voicePricingState && (
+        <SectionCard
+          title="Published voice pricing"
+          description="The currently effective approved tariff. Campaign estimates use the same integer minor-unit formula, while each execution stores its own immutable pricing snapshot."
+          className="billing-pricing-card"
+        >
+          {voicePricingState.error !== null && voicePricingState.data === null ? (
+            <>
+              <p className="notice form-error" role="alert">
+                {voicePricingState.error}
+              </p>
+              <button type="button" onClick={retryVoicePricing}>
+                Retry
+              </button>
+            </>
+          ) : voicePricingState.data === null ? (
+            <p role="status">Loading published voice pricing…</p>
+          ) : voicePricingState.data.status === 'UNAVAILABLE' ||
+            voicePricingState.data.tariff === undefined ? (
+            <EmptyState title="No published voice pricing">
+              An approved tariff is not currently effective for this organization. No customer
+              charge is published or inferred.
+            </EmptyState>
+          ) : (
+            <PublishedPricing pricing={voicePricingState.data.tariff} />
+          )}
+        </SectionCard>
+      )}
       <SectionCard title="Recent payment requests">
         {billingState.error !== null && billingState.data === null ? (
           billingError
@@ -455,6 +520,58 @@ export function BillingView({
           </>
         )}
       </SectionCard>
+      {voiceUsageState && (
+        <SectionCard
+          title="Settled voice usage"
+          description="Authoritative call charges from immutable usage events. Amounts use the approved pricing version captured for each execution."
+        >
+          {voiceUsageState.error !== null && voiceUsageState.data === null ? (
+            <>
+              <p className="notice form-error" role="alert">
+                {voiceUsageState.error}
+              </p>
+              <button type="button" onClick={retryVoiceUsage}>
+                Retry
+              </button>
+            </>
+          ) : voiceUsageState.data === null ? (
+            <p role="status">Loading settled voice usage…</p>
+          ) : voiceUsageState.data.events.length === 0 ? (
+            <EmptyState title="No settled voice usage">
+              Completed call charges will appear here after verified provider usage is reconciled.
+            </EmptyState>
+          ) : (
+            <>
+              <div>
+                <table className="table min-w-0">
+                  <caption className="sr-only">Settled voice usage events</caption>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Duration</th>
+                      <th>Pricing version</th>
+                      <th>Status</th>
+                      <th>Charge</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {voiceUsageState.data.events.map((event) => (
+                      <VoiceUsageRow key={event.id} event={event} />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {voiceUsageState.data.nextCursor && (
+                <a
+                  href={`/app/billing?organization=${encodeURIComponent(organizationId)}&voiceCursor=${encodeURIComponent(voiceUsageState.data.nextCursor)}${transactionFilters?.from ? `&from=${encodeURIComponent(transactionFilters.from)}` : ''}${transactionFilters?.to ? `&to=${encodeURIComponent(transactionFilters.to)}` : ''}`}
+                >
+                  Older voice usage
+                </a>
+              )}
+            </>
+          )}
+        </SectionCard>
+      )}
       <SectionCard
         title="Billing details"
         description="Contact details associated with billing requests."
@@ -492,6 +609,80 @@ export function BillingView({
         )}
         <p className="field-hint">Invoice generation is not available in this workspace yet.</p>
       </SectionCard>
+    </div>
+  );
+}
+
+function VoiceUsageRow({ event }: { readonly event: VoiceUsageEvent }) {
+  return (
+    <tr>
+      <td data-label="Date">
+        <time dateTime={event.occurredAt}>{when(event.occurredAt)}</time>
+      </td>
+      <td data-label="Duration">
+        <details>
+          <summary>{event.billedSeconds}s billed</summary>
+          <dl className="billing-record-details">
+            <div>
+              <dt>Fixed charge</dt>
+              <dd>{formatMoneyMinor(event.fixedChargeMinor, event.currency)}</dd>
+            </div>
+            <div>
+              <dt>Rate / billed second</dt>
+              <dd>{formatMoneyMinor(event.ratePerSecondMinor, event.currency)}</dd>
+            </div>
+            <div>
+              <dt>Formula</dt>
+              <dd>
+                {formatMoneyMinor(event.fixedChargeMinor, event.currency)} +{' '}
+                {formatMoneyMinor(event.ratePerSecondMinor, event.currency)} ×{' '}
+                {event.billedSeconds}s
+              </dd>
+            </div>
+          </dl>
+        </details>
+      </td>
+      <td data-label="Pricing version">
+        <code>{event.pricingVersion}</code>
+      </td>
+      <td data-label="Status">
+        <StatusBadge tone={event.reversed ? 'warning' : 'success'}>
+          {event.reversed ? 'Reversed' : 'Settled'}
+        </StatusBadge>
+      </td>
+      <td data-label="Charge">{formatMoneyMinor(event.customerChargeMinor, event.currency)}</td>
+    </tr>
+  );
+}
+
+function PublishedPricing({
+  pricing,
+}: {
+  readonly pricing: NonNullable<PublishedVoicePricing['tariff']>;
+}) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="Published voice pricing">
+      <div className="billing-summary-card">
+        <span className="field-hint">Fixed charge / attempt</span>
+        <strong>{formatMoneyMinor(pricing.fixedChargeMinor, pricing.currency)}</strong>
+      </div>
+      <div className="billing-summary-card">
+        <span className="field-hint">Rate / billed second</span>
+        <strong>{formatMoneyMinor(pricing.ratePerSecondMinor, pricing.currency)}</strong>
+      </div>
+      <div className="billing-summary-card">
+        <span className="field-hint">60-second illustration</span>
+        <strong>{formatMoneyMinor(pricing.estimated60SecondMinor, pricing.currency)}</strong>
+      </div>
+      <div className="billing-summary-card">
+        <span className="field-hint">Published version</span>
+        <strong className="break-words">{pricing.name}</strong>
+      </div>
+      <p className="field-hint sm:col-span-2 lg:col-span-4">
+        Customer charge formula: fixed charge + rate × billed seconds. The 60-second figure is an
+        illustration, not a call quote. Effective from {when(pricing.effectiveFrom)}
+        {pricing.effectiveUntil ? ` until ${when(pricing.effectiveUntil)}` : ' with no scheduled end'}.
+      </p>
     </div>
   );
 }

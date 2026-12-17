@@ -20,7 +20,14 @@ export interface AnalyticsCampaignMetadataDto {
   readonly createdAt: string;
 }
 
-export interface AnalyticsCampaignDto extends AnalyticsSummaryDto, AnalyticsCampaignMetadataDto {}
+export interface AnalyticsCampaignDto extends AnalyticsSummaryDto, AnalyticsCampaignMetadataDto {
+  /**
+   * The authorization estimate captured when the campaign execution was
+   * created. Null means this campaign has no eligible immutable execution
+   * estimate; it must not be replaced with a guessed value.
+   */
+  readonly estimatedSpend?: MoneyDto | null;
+}
 
 export interface AnalyticsFiltersDto {
   /** Inclusive ISO instant, or null when no date filter was applied. */
@@ -64,6 +71,12 @@ export interface AnalyticsCallLogDto {
   readonly state: CallState;
   readonly answered: boolean;
   readonly spend: MoneyDto;
+  readonly usage?: {
+    readonly billedSeconds: number;
+    readonly ratePerSecondMinor: string;
+    readonly fixedChargeMinor: string;
+    readonly pricingVersion: string;
+  } | null;
 }
 
 export interface AnalyticsCallLogsResponseDto {

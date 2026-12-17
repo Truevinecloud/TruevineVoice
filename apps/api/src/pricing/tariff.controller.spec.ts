@@ -9,6 +9,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { CsrfGuard } from '../auth/csrf.guard.js';
 import { OrganizationGuard, PlatformGuard } from '../auth/organization.guard.js';
 import {
+  ACCEPTED_TERMS,
   ORGANIZATION_PERMISSION,
   PLATFORM_PERMISSION,
 } from '../auth/permission.decorators.js';
@@ -70,6 +71,7 @@ function makeController(overrides: {
   auditStore?: { record: ReturnType<typeof vi.fn> };
   tariff?: {
     listTariffs?: ReturnType<typeof vi.fn>;
+    findApprovedTariff?: ReturnType<typeof vi.fn>;
     createTariff?: ReturnType<typeof vi.fn>;
     updateDraftTariff?: ReturnType<typeof vi.fn>;
     updateTariffStatus?: ReturnType<typeof vi.fn>;
@@ -84,6 +86,7 @@ function makeController(overrides: {
   auditStore: { record: ReturnType<typeof vi.fn> };
   tariff: {
     listTariffs: ReturnType<typeof vi.fn>;
+    findApprovedTariff: ReturnType<typeof vi.fn>;
     createTariff: ReturnType<typeof vi.fn>;
     updateDraftTariff: ReturnType<typeof vi.fn>;
     updateTariffStatus: ReturnType<typeof vi.fn>;
@@ -103,6 +106,7 @@ function makeController(overrides: {
   const auditStore = { record: vi.fn(), ...overrides.auditStore };
   const tariff = {
     listTariffs: vi.fn().mockResolvedValue(TARIFFS),
+    findApprovedTariff: vi.fn().mockResolvedValue(undefined),
     createTariff: vi.fn().mockResolvedValue({ id: 'new-tariff' }),
     updateDraftTariff: vi.fn().mockResolvedValue(undefined),
     updateTariffStatus: vi.fn().mockResolvedValue(undefined),
@@ -386,6 +390,64 @@ describe('TariffController listTariffs authorization', () => {
         'status',
       ].sort(),
     );
+  });
+
+  it('publishes the currently effective approved tariff with an exact 60-second illustration', async () => {
+    const { controller, tariff } = makeController({
+      tariff: {
+        findApprovedTariff: vi.fn().mockResolvedValue({
+          ...TARIFFS[0],
+          status: undefined,
+        }),
+      },
+    });
+
+    const result = await controller.publishedVoicePricing({ organizationId: ORG_ID });
+
+    expect(result).toEqual({
+      status: 'PUBLISHED',
+      tariff: {
+        id: 'tariff-1',
+        name: 'Standard',
+        currency: 'UGX',
+        ratePerSecondMinor: '10',
+        fixedChargeMinor: '1000',
+        estimated60SecondMinor: '1600',
+        effectiveFrom: '2026-01-01T00:00:00.000Z',
+        effectiveUntil: null,
+      },
+    });
+    expect(tariff.findApprovedTariff).toHaveBeenCalledWith(ORG_ID, expect.any(Date));
+  });
+
+  it('fails closed when there is no approved tariff or its illustration would overflow', async () => {
+    const noTariff = makeController();
+    await expect(noTariff.controller.publishedVoicePricing({ organizationId: ORG_ID })).resolves.toEqual({
+      status: 'UNAVAILABLE',
+    });
+
+    const overflow = makeController({
+      tariff: {
+        findApprovedTariff: vi.fn().mockResolvedValue({
+          ...TARIFFS[1],
+          customerChargeMinor: 9_223_372_036_854_775_807n,
+          ratePerSecondMinor: 1n,
+        }),
+      },
+    });
+    await expect(
+      overflow.controller.publishedVoicePricing({ organizationId: ORG_ID }),
+    ).resolves.toEqual({ status: 'UNAVAILABLE' });
+  });
+
+  it('protects published pricing with session, organization, CSRF, terms and billing-read metadata', () => {
+    const handler = TariffController.prototype.publishedVoicePricing;
+    const guards = (Reflect.getMetadata(GUARDS_METADATA, handler) ?? []) as readonly unknown[];
+
+    expect(guards).toEqual(expect.arrayContaining([SessionGuard, OrganizationGuard, CsrfGuard]));
+    expect(Reflect.getMetadata(ACCEPTED_TERMS, handler)).toBe(true);
+    expect(Reflect.getMetadata(ORGANIZATION_PERMISSION, handler)).toBe('billing:read');
+    expect(Reflect.getMetadata(PLATFORM_PERMISSION, handler)).toBeUndefined();
   });
 
   it('requires billing:update organization permission for tariff mutations', () => {

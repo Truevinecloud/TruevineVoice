@@ -158,6 +158,40 @@ describe('buildAnalyticsReport', () => {
     expect(report.totals.spend).toEqual(money(1_000n, UGX));
   });
 
+  it('exposes immutable rating evidence and verifies the fixed-plus-rate formula', () => {
+    const input = baseInput();
+    const usageEvents = input.usageEvents.map((event) =>
+      event.usageEventId === 'usage-1'
+        ? {
+            ...event,
+            billedSeconds: 50,
+            ratePerSecondMinor: 10n,
+            fixedChargeMinor: 500n,
+            pricingVersion: 'tariff-v1',
+          }
+        : event,
+    );
+
+    const report = buildAnalyticsReport({ ...input, usageEvents });
+    expect(report.callLogs.find((row) => row.attemptId === 'attempt-1')?.usage).toEqual({
+      billedSeconds: 50,
+      ratePerSecondMinor: 10n,
+      fixedChargeMinor: 500n,
+      pricingVersion: 'tariff-v1',
+    });
+
+    expectAnalyticsError('LEDGER_MISMATCH', () =>
+      buildAnalyticsReport({
+        ...input,
+        usageEvents: usageEvents.map((event) =>
+          event.usageEventId === 'usage-1'
+            ? { ...event, fixedChargeMinor: 501n }
+            : event,
+        ),
+      }),
+    );
+  });
+
   it('refuses a record from another organization', () => {
     const input = baseInput();
     const attempts = [...input.attempts];

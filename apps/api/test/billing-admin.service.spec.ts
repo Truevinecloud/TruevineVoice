@@ -8,6 +8,7 @@ import type {
   BillingAdminNegativeWallet,
   BillingAdminOverview,
   BillingAdminStore,
+  BillingAdminVoiceUsage,
   BillingAdminWalletEntry,
 } from '../src/billing-admin/billing-admin.store.js';
 import { AUDIT_STORE } from '../src/auth/tokens.js';
@@ -32,6 +33,7 @@ class FakeBillingAdminStore implements BillingAdminStore {
   ];
   private entries = new Map<string, BillingAdminWalletEntry>();
   negativeWalletsResult: BillingAdminNegativeWallet[] = [];
+  voiceUsageResult: BillingAdminVoiceUsage[] = [];
 
   async overview(): Promise<BillingAdminOverview> {
     return { organizationCount: this.organizations.length, walletTotals: [], topUpRequests: [] };
@@ -50,6 +52,9 @@ class FakeBillingAdminStore implements BillingAdminStore {
   }
   async walletEntry(_organizationId: string, entryId: string) {
     return this.entries.get(entryId);
+  }
+  async voiceUsage() {
+    return this.voiceUsageResult;
   }
   async topUpRequests() {
     return [];
@@ -194,6 +199,48 @@ describe('BillingAdminService adjustments', () => {
     // The service must not write a second, post-commit record.
     expect(audit.identityEvents).toHaveLength(0);
     expect(audit.events).toHaveLength(0);
+  });
+
+  it('serializes exact platform voice usage without converting minor units to numbers', async () => {
+    const store = new FakeBillingAdminStore();
+    store.voiceUsageResult = [
+      {
+        id: randomUUID(),
+        organizationId: ORG_ID,
+        organizationName: 'Org One',
+        organizationSlug: 'org-one',
+        attemptId: randomUUID(),
+        sessionId: 'ATVId_usage',
+        billedSeconds: 12,
+        ratePerSecondMinor: 5n,
+        fixedChargeMinor: 50n,
+        customerChargeMinor: 110n,
+        currency: 'UGX',
+        pricingVersion: 'tariff-v1',
+        occurredAt: new Date('2026-12-17T10:00:00.000Z'),
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        reversed: false,
+      },
+    ];
+    const audit = new FakeAuditStore();
+    const module = await Test.createTestingModule({
+      providers: [
+        BillingAdminService,
+        { provide: BILLING_ADMIN_STORE, useValue: store },
+        { provide: AUDIT_STORE, useValue: audit },
+        { provide: AUDITOR_STORE, useValue: { platformAuditEvents: async () => [] } },
+      ],
+    }).compile();
+
+    const result = await module.get(BillingAdminService).voiceUsage('user-1', ORG_ID);
+
+    expect(result.events[0]).toMatchObject({
+      customerChargeMinor: '110',
+      fixedChargeMinor: '50',
+      ratePerSecondMinor: '5',
+      pricingVersion: 'tariff-v1',
+      reversed: false,
+    });
   });
 
   it('rejects an unknown organization before mutating', async () => {

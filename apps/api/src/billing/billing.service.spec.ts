@@ -188,4 +188,35 @@ describe('billing money and requests', () => {
     expect(result.nextCursor).toBe(result.entries[49]?.id);
     await expect(service.transactions('a', 'invalid')).rejects.toMatchObject({ status: 400 });
   });
+  it('serializes exact settled voice usage and validates its cursor', async () => {
+    const store = new FakeBillingStore();
+    store.usage.set('a', [
+      {
+        id: randomUUID(),
+        attemptId: randomUUID(),
+        sessionId: 'ATVId_usage',
+        billedSeconds: 12,
+        ratePerSecondMinor: 5n,
+        fixedChargeMinor: 50n,
+        customerChargeMinor: 110n,
+        currency: 'UGX',
+        pricingVersion: 'tariff-v1',
+        state: 'COMPLETED',
+        occurredAt: new Date('2026-12-17T10:00:00.000Z'),
+        createdAt: new Date('2026-12-17T10:00:00.000Z'),
+        reversed: false,
+      },
+    ]);
+    const result = await new BillingService(store, fakePaymentProviders()).voiceUsage('a');
+    expect(result.events[0]).toMatchObject({
+      billedSeconds: 12,
+      ratePerSecondMinor: '5',
+      fixedChargeMinor: '50',
+      customerChargeMinor: '110',
+      pricingVersion: 'tariff-v1',
+      reversed: false,
+    });
+    await expect(new BillingService(store, fakePaymentProviders()).voiceUsage('a', 'invalid'))
+      .rejects.toMatchObject({ status: 400 });
+  });
 });

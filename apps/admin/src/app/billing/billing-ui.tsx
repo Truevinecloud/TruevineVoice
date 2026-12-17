@@ -136,6 +136,21 @@ export type ReconciliationView = {
     providerReference: string | null;
     updatedAt: string;
   }>;
+  voiceAlerts?: Array<{
+    id: string;
+    organizationId: string;
+    organizationName: string;
+    organizationSlug: string;
+    attemptId: string;
+    source: string;
+    sessionId: string;
+    receiptEventKey: string;
+    reasonCode: string;
+    status: string;
+    attempts: number;
+    lastError: string | null;
+    updatedAt: string;
+  }>;
   unmatchedTransactions: unknown[];
   notAvailable: string[];
 };
@@ -170,12 +185,13 @@ export function BillingHeader({ title }: { title: string }) {
 export function BillingNav({
   current,
 }: {
-  current: 'overview' | 'wallets' | 'payments' | 'reconciliation' | 'audit';
+  current: 'overview' | 'wallets' | 'payments' | 'voice-usage' | 'reconciliation' | 'audit';
 }) {
   const sections = [
     { key: 'overview', label: 'Overview' },
     { key: 'wallets', label: 'Wallets' },
     { key: 'payments', label: 'Payments' },
+    { key: 'voice-usage', label: 'Voice usage' },
     { key: 'reconciliation', label: 'Reconciliation' },
     { key: 'audit', label: 'Audit' },
   ] as const;
@@ -401,6 +417,7 @@ export function PaymentsTable({ payments }: { payments: PaymentRow[] }) {
 
 export function ReconciliationPanel({ reconciliation }: { reconciliation: ReconciliationView }) {
   const paymentAlerts = reconciliation.paymentAlerts ?? [];
+  const voiceAlerts = reconciliation.voiceAlerts ?? [];
   return (
     <div className="card">
       <div className="section-heading">
@@ -475,10 +492,123 @@ export function ReconciliationPanel({ reconciliation }: { reconciliation: Reconc
           </table>
         </div>
       )}
+      <div className="section-heading mt-6">
+        <h2>Voice settlement exceptions</h2>
+        <span>{voiceAlerts.length} shown</span>
+      </div>
+      {voiceAlerts.length === 0 ? (
+        <p className="footnote">No pending voice settlement exceptions.</p>
+      ) : (
+        <div className="table-wrap">
+          <table className="billing-table">
+            <thead>
+              <tr>
+                <th>Organization</th>
+                <th>Status</th>
+                <th>Reason</th>
+                <th>Attempts</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {voiceAlerts.map((alert) => (
+                <tr key={alert.id}>
+                  <td data-label="Organization">
+                    <Details label={alert.organizationName}>
+                      {alert.organizationName} · {alert.organizationSlug}
+                      <br />
+                      Attempt: {alert.attemptId}
+                      <br />
+                      Session: {alert.sessionId}
+                    </Details>
+                  </td>
+                  <td data-label="Status"><Status value={alert.status} /></td>
+                  <td data-label="Reason">{alert.reasonCode.replaceAll('_', ' ')}</td>
+                  <td data-label="Attempts">{alert.attempts}</td>
+                  <td data-label="Updated">{date(alert.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       <p className="footnote">
-        Checks all organizations for negative ledger balances and unresolved provider payment
-        intents. Provider settlement-source matching remains unavailable.
+        Checks all organizations for negative ledger balances, unresolved provider payment intents,
+        and voice usage that is waiting for verified pricing, duration or funding.
       </p>
+    </div>
+  );
+}
+
+export type VoiceUsageRow = {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string;
+  attemptId: string;
+  sessionId: string;
+  billedSeconds: number;
+  ratePerSecondMinor: string;
+  fixedChargeMinor: string;
+  customerChargeMinor: string;
+  currency: string;
+  pricingVersion: string;
+  occurredAt: string;
+  createdAt: string;
+  reversed: boolean;
+};
+
+export function VoiceUsageTable({ events }: { events: VoiceUsageRow[] }) {
+  if (events.length === 0) return <p className="footnote">No settled voice usage found.</p>;
+  return (
+    <div className="table-wrap">
+      <table className="billing-table">
+        <thead>
+          <tr>
+            <th>Organization</th>
+            <th>When</th>
+            <th>Duration</th>
+            <th>Pricing</th>
+            <th>Status</th>
+            <th>Charge</th>
+          </tr>
+        </thead>
+        <tbody>
+          {events.map((event) => (
+            <tr key={event.id}>
+              <td data-label="Organization">
+                <Details label={event.organizationName}>
+                  {event.organizationName} · {event.organizationSlug}
+                  <br />
+                  Organization: {event.organizationId}
+                  <br />
+                  Attempt: {event.attemptId}
+                  <br />
+                  Session: {event.sessionId}
+                </Details>
+              </td>
+              <td data-label="When">{date(event.occurredAt)}</td>
+              <td data-label="Duration">{event.billedSeconds}s billed</td>
+              <td data-label="Pricing">
+                <Details label={event.pricingVersion}>
+                  <code>{event.pricingVersion}</code>
+                  <br />
+                  Fixed charge: {money(event.fixedChargeMinor, event.currency)}
+                  <br />
+                  Rate / billed second: {money(event.ratePerSecondMinor, event.currency)}
+                  <br />
+                  Formula: {money(event.fixedChargeMinor, event.currency)} +{' '}
+                  {money(event.ratePerSecondMinor, event.currency)} × {event.billedSeconds}s
+                </Details>
+              </td>
+              <td data-label="Status">
+                <Status value={event.reversed ? 'REVERSED' : 'SETTLED'} />
+              </td>
+              <td data-label="Charge">{money(event.customerChargeMinor, event.currency)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

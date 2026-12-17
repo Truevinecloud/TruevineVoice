@@ -142,6 +142,39 @@ const api = createServer(async (req, res) => {
     },
     '/wallet': wallet,
     '/wallet/transactions': { entries: [entry], nextCursor: null },
+    '/voice-usage': {
+      events: [
+        {
+          id: 'usage-event',
+          attemptId: 'attempt-1',
+          sessionId: 'session-1',
+          billedSeconds: 12,
+          ratePerSecondMinor: '10',
+          fixedChargeMinor: '1000',
+          customerChargeMinor: '1120',
+          currency: 'UGX',
+          pricingVersion: 'tariff-v1',
+          state: 'COMPLETED',
+          occurredAt: createdAt,
+          createdAt,
+          reversed: false,
+        },
+      ],
+      nextCursor: null,
+    },
+    '/voice-pricing': {
+      status: 'PUBLISHED',
+      tariff: {
+        id: '33333333-3333-4333-8333-333333333333',
+        name: 'Standard voice',
+        currency: 'UGX',
+        ratePerSecondMinor: '10',
+        fixedChargeMinor: '1000',
+        estimated60SecondMinor: '1600',
+        effectiveFrom: '2026-12-01T09:00:00.000Z',
+        effectiveUntil: '2027-01-01T09:00:00.000Z',
+      },
+    },
     '/organizations': { organizations: [org], nextCursor: null },
     '/tariffs': tariffRows,
     '': tariffOrganization,
@@ -237,6 +270,11 @@ try {
       .getByText(admin ? 'Top-up requests' : 'Opening credit', { exact: true })
       .first()
       .waitFor();
+    if (!admin && !before) {
+      await page.getByText('Published voice pricing', { exact: true }).waitFor();
+      await page.getByText('UGX 1,600', { exact: true }).waitFor();
+      await page.getByText('12s billed', { exact: true }).waitFor();
+    }
     const capture = async (width, label) => {
       await page.evaluate(async () => {
         await globalThis.document.fonts.ready;

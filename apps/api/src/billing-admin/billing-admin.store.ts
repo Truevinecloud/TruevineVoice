@@ -70,6 +70,38 @@ export interface BillingAdminPaymentReconciliation {
   readonly providerReference: string | null;
   readonly updatedAt: Date;
 }
+export interface BillingAdminVoiceUsage {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly organizationSlug: string;
+  readonly attemptId: string;
+  readonly sessionId: string;
+  readonly billedSeconds: number;
+  readonly ratePerSecondMinor: bigint;
+  readonly fixedChargeMinor: bigint;
+  readonly customerChargeMinor: bigint;
+  readonly currency: 'UGX';
+  readonly pricingVersion: string;
+  readonly occurredAt: Date;
+  readonly createdAt: Date;
+  readonly reversed: boolean;
+}
+export interface BillingAdminVoiceReconciliation {
+  readonly id: string;
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly organizationSlug: string;
+  readonly attemptId: string;
+  readonly source: string;
+  readonly sessionId: string;
+  readonly receiptEventKey: string;
+  readonly reasonCode: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly lastError: string | null;
+  readonly updatedAt: Date;
+}
 
 export interface BillingAdminOverview {
   readonly organizationCount: number;
@@ -117,11 +149,19 @@ export interface BillingAdminStore {
     filters?: BillingAdminWalletEntryFilters,
   ): Promise<readonly BillingAdminWalletEntry[]>;
   walletEntry(organizationId: string, entryId: string): Promise<BillingAdminWalletEntry | undefined>;
+  voiceUsage(input: {
+    organizationId?: string;
+    cursor?: string;
+    from?: Date;
+    to?: Date;
+    limit: number;
+  }): Promise<readonly BillingAdminVoiceUsage[]>;
   topUpRequests(input: {
     organizationId?: string;
     cursor?: string;
     limit: number;
   }): Promise<readonly BillingAdminTopUpRequest[]>;
   readonly paymentReconciliation?: () => Promise<readonly BillingAdminPaymentReconciliation[]>;
+  readonly voiceReconciliation?: () => Promise<readonly BillingAdminVoiceReconciliation[]>;
   adjustWallet(input: BillingAdminWalletAdjustmentInput): Promise<BillingAdminWalletAdjustmentResult>;
 }

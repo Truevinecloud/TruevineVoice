@@ -12,7 +12,13 @@ import {
 } from '../../../lib/analytics';
 import { formatDateTime } from '../../../lib/datetime';
 import { StatusBadge } from '../AppUI';
-import { AnalyticsMetrics, AnalyticsNotice, AnalyticsPager, AnalyticsStatusBreakdown } from '../reports/analytics-parts';
+import {
+  AnalyticsExpenditure,
+  AnalyticsMetrics,
+  AnalyticsNotice,
+  AnalyticsPager,
+  AnalyticsStatusBreakdown,
+} from '../reports/analytics-parts';
 import { CallLogsTable } from '../reports/call-logs';
 
 /**
@@ -117,6 +123,10 @@ export function CampaignAnalytics({
       ) : current && detail !== null && calls !== null ? (
         <>
           <AnalyticsMetrics totals={detail.campaign} />
+          <AnalyticsExpenditure
+            estimated={detail.campaign.estimatedSpend}
+            actual={detail.campaign.spend}
+          />
           <div className="campaign-analytics__meta">
             <span>
               Campaign created {formatDateTime(detail.campaign.createdAt)}

@@ -4,6 +4,7 @@ import type {
   BillingStore,
   LedgerRecord,
   TopUpRecord,
+  VoiceUsageRecord,
 } from '../../src/billing/billing.store.js';
 type FakeLedgerInput = Omit<LedgerRecord, 'reference' | 'type' | 'status'> & {
   readonly reference?: string;
@@ -11,6 +12,7 @@ type FakeLedgerInput = Omit<LedgerRecord, 'reference' | 'type' | 'status'> & {
 export class FakeBillingStore implements BillingStore {
   profiles = new Map<string, BillingProfile>();
   entries = new Map<string, FakeLedgerInput[]>();
+  usage = new Map<string, VoiceUsageRecord[]>();
   requests: TopUpRecord[] = [];
   async balance(organizationId: string) {
     return (this.entries.get(organizationId) ?? []).reduce((sum, row) => sum + row.amountMinor, 0n);
@@ -40,6 +42,10 @@ export class FakeBillingStore implements BillingStore {
           status: 'COMPLETED' as const,
         }
       : null;
+  }
+  async voiceUsage(organizationId: string, cursor?: string) {
+    const events = this.usage.get(organizationId) ?? [];
+    return events.slice(cursor ? events.findIndex((row) => row.id === cursor) + 1 : 0, 51);
   }
   async profile(organizationId: string) {
     return this.profiles.get(organizationId) ?? null;

@@ -58,6 +58,7 @@ interface UsageQuoteRow {
   readonly attempt_id: string;
   readonly billed_seconds: number;
   readonly rate_per_second_minor: string;
+  readonly fixed_charge_minor: string;
   readonly customer_charge_minor: string;
   readonly provider_cost_minor: string | null;
   readonly provider_cost_currency: string | null;
@@ -282,11 +283,11 @@ export class UsageSettlement {
     const inserted = await tx.$executeRaw`
       INSERT INTO voice_usage_quotes (
         organization_id, id, source, session_id, attempt_id, billed_seconds,
-        rate_per_second_minor, customer_charge_minor, currency,
+        rate_per_second_minor, fixed_charge_minor, customer_charge_minor, currency,
         provider_cost_minor, provider_cost_currency, pricing_version
       )
       SELECT ${organizationId}::uuid, ${id}::uuid, ${namespace}, ${session}, ${attemptId}::uuid,
-        ${seconds}, ${rate.toString()}::bigint, ${charge.toString()}::bigint, 'UGX',
+        ${seconds}, ${rate.toString()}::bigint, ${fixed.toString()}::bigint, ${charge.toString()}::bigint, 'UGX',
         ${cost?.toString() ?? null}::bigint, ${costCurrency}, ${version}
       WHERE EXISTS (
         SELECT 1 FROM voice_callback_bindings
@@ -450,11 +451,11 @@ export class UsageSettlement {
     const inserted = await tx.$executeRaw`
       INSERT INTO voice_usage_quotes (
         organization_id, id, source, session_id, attempt_id, billed_seconds,
-        rate_per_second_minor, customer_charge_minor, currency,
+        rate_per_second_minor, fixed_charge_minor, customer_charge_minor, currency,
         provider_cost_minor, provider_cost_currency, pricing_version
       )
       SELECT ${input.organizationId}::uuid, ${quoteId}::uuid, ${input.source}, ${input.sessionId}, ${input.attemptId}::uuid,
-        ${seconds}, ${rate.toString()}::bigint, ${charge.toString()}::bigint, ${pricing.tariff_currency},
+        ${seconds}, ${rate.toString()}::bigint, ${fixed.toString()}::bigint, ${charge.toString()}::bigint, ${pricing.tariff_currency},
         NULL::bigint, NULL, ${pricing.policy_version}
       WHERE EXISTS (
         SELECT 1 FROM voice_callback_bindings
@@ -465,7 +466,7 @@ export class UsageSettlement {
     if (inserted !== 1) {
       const [existing] = await tx.$queryRaw<UsageQuoteRow[]>`
         SELECT id::text, attempt_id::text, billed_seconds,
-          rate_per_second_minor::text, customer_charge_minor::text,
+          rate_per_second_minor::text, fixed_charge_minor::text, customer_charge_minor::text,
           provider_cost_minor::text, provider_cost_currency, pricing_version
         FROM voice_usage_quotes
         WHERE organization_id = ${input.organizationId}::uuid
@@ -478,6 +479,7 @@ export class UsageSettlement {
       attempt_id: input.attemptId,
       billed_seconds: seconds,
       rate_per_second_minor: rate.toString(),
+      fixed_charge_minor: fixed.toString(),
       customer_charge_minor: charge.toString(),
       provider_cost_minor: null,
       provider_cost_currency: null,
@@ -524,7 +526,7 @@ export class UsageSettlement {
 
     let [quote] = await tx.$queryRaw<UsageQuoteRow[]>`
       SELECT id::text, attempt_id::text, billed_seconds,
-        rate_per_second_minor::text, customer_charge_minor::text,
+        rate_per_second_minor::text, fixed_charge_minor::text, customer_charge_minor::text,
         provider_cost_minor::text, provider_cost_currency, pricing_version
       FROM voice_usage_quotes
       WHERE organization_id = ${organizationId}::uuid
@@ -561,16 +563,39 @@ export class UsageSettlement {
     // Fail closed: legacy-backfill/sentinel executions must never settle, even
     // if a quote/binding exists. Legitimate historical settlements are not
     // marked legacy-backfill/sentinel and remain unaffected.
-    const [legacy] = await tx.$queryRaw<Array<{ blocked: boolean }>>`
+    const [execution] = await tx.$queryRaw<
+      Array<{ blocked: boolean; reservation_ceiling: string | null }>
+    >`
       SELECT (
         ce.policy_version = 'legacy-backfill'
         OR ce.actor_user_id = '00000000-0000-0000-0000-000000000000'::uuid
-      ) AS blocked
+      ) AS blocked,
+      ce.per_attempt_minor::text AS reservation_ceiling
       FROM call_attempts ca
       JOIN campaign_executions ce
         ON ce.organization_id = ca.organization_id AND ce.id = ca.execution_id
       WHERE ca.organization_id = ${organizationId}::uuid AND ca.id = ${attemptId}::uuid`;
-    if (legacy?.blocked) throw new Error('usage_settlement_legacy_execution_blocked');
+    if (execution?.blocked) throw new Error('usage_settlement_legacy_execution_blocked');
+
+    // A pre-existing trusted quote may have been created through the internal
+    // rating seam. Re-assert the immutable execution reservation here so that
+    // no quote path can settle above the amount reserved for this attempt.
+    let reservationCeiling: bigint;
+    try {
+      reservationCeiling = minor(execution?.reservation_ceiling, false);
+    } catch {
+      await this.upsertReconciliation(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: String(input.state),
+        reasonCode: 'missing_or_invalid_pricing_snapshot',
+        providerDurationSeconds: duration,
+      });
+      return 'RECONCILIATION_PENDING';
+    }
 
     // A different duplicate callback event key must not reuse the same quote.
     const [alreadyCharged] = await tx.$queryRaw<ExistingUsageEvent[]>`
@@ -614,6 +639,19 @@ export class UsageSettlement {
     }
 
     const charge = minor(quote.customer_charge_minor, false);
+    if (charge > reservationCeiling) {
+      await this.upsertReconciliation(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: String(input.state),
+        reasonCode: 'charge_exceeds_reservation',
+        providerDurationSeconds: duration,
+      });
+      return 'RECONCILIATION_PENDING';
+    }
     const [balance] = await tx.$queryRaw<BalanceRow[]>`
       SELECT COALESCE(SUM(amount_minor), 0)::text AS balance
       FROM wallet_entries
@@ -642,15 +680,16 @@ export class UsageSettlement {
         'UGX', ${reference}, 'Voice call usage debit')`;
     await tx.$executeRaw`
       INSERT INTO voice_usage_events (
-        organization_id, id, attempt_id, source, session_id, receipt_event_key,
-        quote_id, debit_entry_id, billed_seconds, rate_per_second_minor,
-        customer_charge_minor, currency, provider_cost_minor, provider_cost_currency,
+         organization_id, id, attempt_id, source, session_id, receipt_event_key,
+         quote_id, debit_entry_id, billed_seconds, rate_per_second_minor, fixed_charge_minor,
+         customer_charge_minor, currency, provider_cost_minor, provider_cost_currency,
         pricing_version, state, occurred_at
       )
       VALUES (
-        ${organizationId}::uuid, ${eventId}::uuid, ${attemptId}::uuid, ${namespace}, ${session},
-        ${key}, ${quote.id}::uuid, ${debitEntryId}::uuid, ${quote.billed_seconds},
-        ${quote.rate_per_second_minor}::bigint, ${quote.customer_charge_minor}::bigint, 'UGX',
+         ${organizationId}::uuid, ${eventId}::uuid, ${attemptId}::uuid, ${namespace}, ${session},
+         ${key}, ${quote.id}::uuid, ${debitEntryId}::uuid, ${quote.billed_seconds},
+         ${quote.rate_per_second_minor}::bigint, ${quote.fixed_charge_minor}::bigint,
+         ${quote.customer_charge_minor}::bigint, 'UGX',
         ${quote.provider_cost_minor}::bigint, ${quote.provider_cost_currency},
         ${quote.pricing_version}, 'COMPLETED'::"CallAttemptState", ${at}
       )`;

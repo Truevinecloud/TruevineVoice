@@ -62,6 +62,16 @@ export class BillingAdminController {
     return this.billing.walletEntry(principal.userId, organizationId, transactionId);
   }
 
+  @Get('voice-usage')
+  @UseGuards(SessionGuard, PlatformGuard)
+  @RequirePlatformPermission('platform:billing:read')
+  voiceUsage(
+    @Query() query: { organizationId?: string; cursor?: string; from?: string; to?: string },
+    @CurrentPrincipal() principal: Principal,
+  ) {
+    return this.billing.voiceUsage(principal.userId, query.organizationId, query);
+  }
+
   @Get('payments')
   @UseGuards(SessionGuard, PlatformGuard)
   @RequirePlatformPermission('platform:billing:read')

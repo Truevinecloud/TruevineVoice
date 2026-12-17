@@ -61,6 +61,22 @@ const data = {
     },
     error: null,
   },
+  voicePricing: {
+    data: {
+      status: 'PUBLISHED' as const,
+      tariff: {
+        id: 'tariff-1',
+        name: 'Standard voice',
+        currency: 'UGX' as const,
+        ratePerSecondMinor: '10',
+        fixedChargeMinor: '1000',
+        estimated60SecondMinor: '1600',
+        effectiveFrom: '2026-12-01T09:00:00.000Z',
+        effectiveUntil: null,
+      },
+    },
+    error: null,
+  },
 };
 function session(permissions = ['wallet:read', 'billing:read', 'billing:update']) {
   return {
@@ -88,6 +104,8 @@ describe('billing-only customer screen', () => {
     expect(markup).toContain('Reset filters');
     expect(markup).toContain('Confirmed ledger');
     expect(markup).toContain('Pending top-ups');
+    expect(markup).toContain('Published voice pricing');
+    expect(markup).toContain('UGX 1,600');
     expect(markup).toContain('Copy reference');
     expect(markup).toContain('Transaction details');
     expect(markup).toContain('payment-topup:entry');
@@ -106,7 +124,7 @@ describe('billing-only customer screen', () => {
       status: undefined,
       from: undefined,
       to: undefined,
-    });
+    }, undefined);
   });
   it('refuses unauthorized or foreign tenant selection before reading billing data', async () => {
     mocks.session.mockResolvedValue(session());
@@ -160,6 +178,47 @@ describe('billing-only customer screen', () => {
     expect(formatUgx('0')).toBe('UGX 0');
     expect(formatUgx('-1234')).toBe('UGX -1,234');
     expect(formatUgx('9007199254740993')).toBe('UGX 9,007,199,254,740,993');
+  });
+  it('renders settled voice usage with the approved pricing version', () => {
+    const markup = renderToStaticMarkup(
+      <BillingView
+        organizationId="a"
+        canUpdate={false}
+        wallet={data.wallet}
+        billing={data.billing}
+        transactions={data.transactions}
+        voiceUsage={{
+          data: {
+            events: [
+              {
+                id: 'usage-1',
+                attemptId: 'attempt-1',
+                sessionId: 'session-1',
+                billedSeconds: 12,
+                ratePerSecondMinor: '5',
+                fixedChargeMinor: '50',
+                customerChargeMinor: '110',
+                currency: 'UGX',
+                pricingVersion: 'tariff-v1',
+                state: 'COMPLETED',
+                occurredAt: '2026-12-17T10:00:00.000Z',
+                createdAt: '2026-12-17T10:00:00.000Z',
+                reversed: false,
+              },
+            ],
+            nextCursor: null,
+          },
+          error: null,
+        }}
+      />,
+    );
+    expect(markup).toContain('Settled voice usage');
+    expect(markup).toContain('12s billed');
+    expect(markup).toContain('tariff-v1');
+    expect(markup).toContain('UGX 110');
+    expect(markup).toContain('UGX 50');
+    expect(markup).toContain('UGX 5');
+    expect(markup).toContain('Formula');
   });
   it('reports a malformed amount as unavailable instead of throwing during render', () => {
     expect(formatUgx('12.5')).toBe('UGX unavailable');

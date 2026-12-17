@@ -63,6 +63,17 @@ export class BillingController {
     return this.billingService.transaction(context.organizationId, transactionId);
   }
 
+  @Get('voice-usage')
+  @UseGuards(SessionGuard, OrganizationGuard, CsrfGuard)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('billing:read')
+  voiceUsage(
+    @CurrentOrganization() context: { organizationId: string },
+    @Query() query: { cursor?: string; from?: string; to?: string },
+  ) {
+    return this.billingService.voiceUsage(context.organizationId, query.cursor, query);
+  }
+
   @Get('billing')
   @UseGuards(SessionGuard, OrganizationGuard, CsrfGuard)
   @RequireAcceptedTerms()

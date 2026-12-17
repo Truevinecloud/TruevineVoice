@@ -11,6 +11,8 @@ const occurredAt = new Date('2026-11-23T10:00:00Z');
 
 interface FixtureOptions {
   readonly quote?: unknown[] | null;
+  readonly pricing?: unknown[] | null;
+  readonly reservationCeiling?: string;
   readonly existing?: unknown[];
   readonly balance?: string;
   readonly reversal?: unknown[];
@@ -22,6 +24,13 @@ function fixture(options: FixtureOptions = {}) {
     const statement = sql.join('?');
     if (statement.includes('pg_advisory_xact_lock')) return [1];
     if (statement.includes('FROM voice_usage_reversals')) return options.reversal ?? [];
+    if (
+      statement.includes('FROM call_attempts') &&
+      statement.includes('tariff_rate_per_second_minor')
+    )
+      return options.pricing ?? [];
+    if (statement.includes('FROM call_attempts') && statement.includes('reservation_ceiling'))
+      return [{ blocked: false, reservation_ceiling: options.reservationCeiling ?? '1000' }];
     if (statement.includes('FROM voice_usage_events'))
       return options.reversalEvent ?? options.existing ?? [];
     if (statement.includes('FROM voice_usage_quotes')) return options.quote ?? [];
@@ -88,6 +97,7 @@ function statefulFixture() {
     attempt_id: attempt,
     billed_seconds: 50,
     rate_per_second_minor: '5',
+    fixed_charge_minor: '0',
     customer_charge_minor: '250',
     provider_cost_minor: null,
     provider_cost_currency: null,
@@ -116,6 +126,8 @@ function statefulFixture() {
         .reduce((sum, entry) => sum + BigInt(entry.amount_minor), 0n);
       return [{ balance: balance.toString() }];
     }
+    if (statement.includes('FROM call_attempts') && statement.includes('reservation_ceiling'))
+      return [{ blocked: false, reservation_ceiling: '1000' }];
     return [];
   });
 
@@ -165,8 +177,25 @@ describe('W5-01 usage settlement', () => {
     expect(call[0].join('?')).toContain('FROM voice_callback_bindings');
     expect(call[6]).toBe(50);
     expect(call[7]).toBe('5');
-    expect(call[8]).toBe('250');
-    expect(call[9]).toBe('900');
+    expect(call[8]).toBe('0');
+    expect(call[9]).toBe('250');
+    expect(call[10]).toBe('900');
+  });
+
+  it('persists a fixed per-attempt charge in the exact quote formula', async () => {
+    const { tx, execute, settlement } = fixture();
+    await settlement.quote(
+      tx,
+      quote({
+        fixedChargeMinor: '50',
+        customerChargeMinor: '300',
+      }),
+    );
+
+    const call = execute.mock.calls[0]!;
+    expect(call[7]).toBe('5');
+    expect(call[8]).toBe('50');
+    expect(call[9]).toBe('300');
   });
 
   it.each([
@@ -191,6 +220,7 @@ describe('W5-01 usage settlement', () => {
           attempt_id: attempt,
           billed_seconds: 50,
           rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
           customer_charge_minor: '250',
           provider_cost_minor: '900',
           provider_cost_currency: 'UGX',
@@ -202,8 +232,8 @@ describe('W5-01 usage settlement', () => {
     expect(execute.mock.calls[0]?.[0].join('?')).toContain('INSERT INTO wallet_entries');
     expect(execute.mock.calls[0]?.[3]).toBe('250');
     expect(execute.mock.calls[1]?.[0].join('?')).toContain('INSERT INTO voice_usage_events');
-    expect(execute.mock.calls[1]?.[11]).toBe('250');
-    expect(execute.mock.calls[1]?.[12]).toBe('900');
+    expect(execute.mock.calls[1]?.[12]).toBe('250');
+    expect(execute.mock.calls[1]?.[13]).toBe('900');
     expect(execute.mock.calls[2]?.[0].join('?')).toContain('UPDATE campaign_dispatch_reservations');
     expect(execute.mock.calls[2]?.[0].join('?')).toContain("SET state = 'SETTLED'");
     expect(execute).toHaveBeenCalledTimes(4);
@@ -271,6 +301,7 @@ describe('W5-01 usage settlement', () => {
           attempt_id: attempt,
           billed_seconds: 50,
           rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
           customer_charge_minor: '250',
           provider_cost_minor: null,
           provider_cost_currency: null,
@@ -298,6 +329,7 @@ describe('W5-01 usage settlement', () => {
           attempt_id: attempt,
           billed_seconds: 50,
           rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
           customer_charge_minor: '250',
           provider_cost_minor: null,
           provider_cost_currency: null,
@@ -317,6 +349,101 @@ describe('W5-01 usage settlement', () => {
     ).toHaveLength(0);
   });
 
+  it('auto-quotes a fixed charge from the immutable execution snapshot at the ceiling boundary', async () => {
+    const { tx, execute, settlement } = fixture({
+      balance: '300',
+      pricing: [
+        {
+          policy_version: 'tariff-v2',
+          per_attempt_minor: '300',
+          tariff_id: '00000000-0000-4000-8000-000000000005',
+          tariff_currency: 'UGX',
+          tariff_rate_per_second_minor: '5',
+          tariff_fixed_charge_minor: '50',
+          billing_increment_seconds: 1,
+          rounding_mode: 'CEIL',
+          tariff_provider: 'generic',
+          legacy_blocked: false,
+        },
+      ],
+    });
+
+    await expect(settlement.settle(tx, settleInput({ providerDurationSeconds: 50 }))).resolves.toBe(
+      'SETTLED',
+    );
+
+    const quoteInsert = execute.mock.calls.find((call) =>
+      call[0]?.join('?').includes('INSERT INTO voice_usage_quotes'),
+    );
+    expect(quoteInsert?.[8]).toBe('50');
+    expect(quoteInsert?.[9]).toBe('300');
+    const debitInsert = execute.mock.calls.find((call) =>
+      call[0]?.join('?').includes('INSERT INTO wallet_entries'),
+    );
+    expect(debitInsert?.[3]).toBe('300');
+  });
+
+  it('keeps auto-quote settlement pending when the rated charge exceeds the reservation ceiling', async () => {
+    const { tx, execute, settlement } = fixture({
+      balance: '300',
+      pricing: [
+        {
+          policy_version: 'tariff-v2',
+          per_attempt_minor: '299',
+          tariff_id: '00000000-0000-4000-8000-000000000005',
+          tariff_currency: 'UGX',
+          tariff_rate_per_second_minor: '5',
+          tariff_fixed_charge_minor: '50',
+          billing_increment_seconds: 1,
+          rounding_mode: 'CEIL',
+          tariff_provider: 'generic',
+          legacy_blocked: false,
+        },
+      ],
+    });
+
+    await expect(settlement.settle(tx, settleInput({ providerDurationSeconds: 50 }))).resolves.toBe(
+      'RECONCILIATION_PENDING',
+    );
+    expect(
+      execute.mock.calls.some((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toBe(false);
+    expect(
+      execute.mock.calls.some((call) =>
+        call[0]?.join('?').includes('INSERT INTO voice_settlement_reconciliations'),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not settle a pre-existing quote above the execution reservation ceiling', async () => {
+    const { tx, execute, settlement } = fixture({
+      quote: [
+        {
+          id: quoteId,
+          attempt_id: attempt,
+          billed_seconds: 50,
+          rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
+          customer_charge_minor: '250',
+          provider_cost_minor: null,
+          provider_cost_currency: null,
+          pricing_version: 'test-v1',
+        },
+      ],
+      reservationCeiling: '249',
+    });
+
+    await expect(settlement.settle(tx, settleInput())).resolves.toBe('RECONCILIATION_PENDING');
+    expect(
+      execute.mock.calls.some((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toBe(false);
+    expect(
+      execute.mock.calls.some((call) =>
+        call[0]?.join('?').includes('INSERT INTO voice_settlement_reconciliations'),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects provider duration evidence that conflicts with the quote', async () => {
     const { tx, execute, settlement } = fixture({
       quote: [
@@ -325,6 +452,7 @@ describe('W5-01 usage settlement', () => {
           attempt_id: attempt,
           billed_seconds: 50,
           rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
           customer_charge_minor: '250',
           provider_cost_minor: null,
           provider_cost_currency: null,
@@ -362,13 +490,15 @@ describe('W5-01 usage settlement', () => {
             attempt_id: attempt,
             billed_seconds: 50,
             rate_per_second_minor: '5',
+            fixed_charge_minor: '0',
             customer_charge_minor: '250',
             provider_cost_minor: null,
             provider_cost_currency: null,
             pricing_version: 'test-v1',
           },
         ];
-      if (statement.includes('AS blocked')) return [{ blocked: false }];
+      if (statement.includes('reservation_ceiling'))
+        return [{ blocked: false, reservation_ceiling: '1000' }];
       void values;
       return [];
     });
