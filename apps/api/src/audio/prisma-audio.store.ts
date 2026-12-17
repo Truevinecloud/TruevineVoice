@@ -158,6 +158,7 @@ export class PrismaAudioStore implements AudioStore {
             id: input.id,
             createdById: input.actorUserId,
             name: input.name,
+            description: input.description ?? null,
             source: input.source,
             mimeType: input.mimeType,
             storageKey: input.storageKey,
@@ -212,6 +213,7 @@ export class PrismaAudioStore implements AudioStore {
           before: null,
           change: {
             source: input.source,
+            description: input.description ?? null,
             mimeType: input.mimeType,
             byteSize: input.byteSize,
             durationMs: input.durationMs,
@@ -219,6 +221,7 @@ export class PrismaAudioStore implements AudioStore {
           },
           after: {
             source: input.source,
+            description: input.description ?? null,
             mimeType: input.mimeType,
             byteSize: input.byteSize,
             durationMs: input.durationMs,

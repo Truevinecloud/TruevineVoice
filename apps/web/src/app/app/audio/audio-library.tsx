@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 
 import { browserApiUrl } from '../../../lib/api-target';
 import { messageFor, request, upload } from '../../../lib/api';
@@ -45,6 +45,12 @@ const MAX_AUDIO_DURATION_MS = 5 * 60 * 1000;
 const MAX_TTS_CHARACTERS = 3000;
 const SUPPORTED_MIME_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav'];
 const PREFERRED_RECORDER_TYPES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+
+/** MediaRecorder.pause/resume are not in the stable DOM type lib but exist in Chromium. */
+type PausableRecorder = MediaRecorder & {
+  pause?: () => void;
+  resume?: () => void;
+};
 
 async function fetchLibrary(
   organizationId: string,
@@ -182,6 +188,199 @@ function audioValidationError(blob: Blob): string {
     : '';
 }
 
+function LocalAudioPlayer({
+  src,
+  name,
+}: {
+  src: string;
+  name: string;
+}): React.JSX.Element {
+  const media = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
+  const [volume, setVolume] = useState(1);
+  const [previousVolume, setPreviousVolume] = useState(1);
+  const [muted, setMuted] = useState(false);
+  const total = duration ?? null;
+
+  const fail = useCallback((): void => {
+    setWaiting(false);
+    setPlaying(false);
+    setFailed(true);
+  }, []);
+
+  const toggle = useCallback((): void => {
+    const audio = media.current;
+    if (!audio) return;
+    if (!audio.paused) {
+      audio.pause();
+      return;
+    }
+    setWaiting(true);
+    void audio.play().catch((cause: unknown) => {
+      if (media.current === audio && !(cause instanceof DOMException && cause.name === 'AbortError')) fail();
+    });
+  }, [fail]);
+
+  const setVolumeLevel = useCallback((next: number): void => {
+    const audio = media.current;
+    const clamped = Math.max(0, Math.min(1, next));
+    setVolume(clamped);
+    setMuted(clamped === 0);
+    if (clamped > 0) setPreviousVolume(clamped);
+    if (audio) audio.volume = clamped;
+  }, []);
+
+  const toggleMute = useCallback((): void => {
+    const audio = media.current;
+    if (muted) {
+      setMuted(false);
+      const restore = previousVolume > 0 ? previousVolume : 1;
+      setVolume(restore);
+      if (audio) audio.volume = restore;
+    } else {
+      setPreviousVolume(volume > 0 ? volume : 1);
+      setMuted(true);
+      setVolume(0);
+      if (audio) audio.volume = 0;
+    }
+  }, [muted, volume, previousVolume]);
+
+  return (
+    <div className={styles.player}>
+      <div className={styles.transport}>
+        <button
+          type="button"
+          className={styles.play}
+          onClick={toggle}
+          disabled={failed}
+          aria-label={`${playing ? 'Pause' : 'Play'} ${name}`}
+        >
+          <span aria-hidden="true">{playing ? 'Ⅱ' : '▶'}</span>
+        </button>
+        <div className={styles.timeline}>
+          <input
+            type="range"
+            aria-label={`Seek in ${name}`}
+            min={0}
+            max={total ?? 1}
+            step="0.1"
+            value={Math.min(position, total ?? 1)}
+            disabled={duration === null || failed}
+            aria-valuetext={formatDuration(position * 1000)}
+            onChange={(event) => {
+              if (!media.current) return;
+              media.current.currentTime = event.currentTarget.valueAsNumber;
+              setPosition(media.current.currentTime);
+            }}
+          />
+          <span data-testid="audio-duration" className={styles.durationText}>
+            {formatDuration(position * 1000)} /{total === null ? '—' : formatDuration(total * 1000)}
+          </span>
+        </div>
+        <div className={styles.volumeControl}>
+          <button
+            type="button"
+            className={styles.volumeButton}
+            onClick={toggleMute}
+            disabled={failed}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+          >
+            {muted ? <ContactIcon name="volumeOff" size={14} /> : <ContactIcon name="volume" size={14} />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.1}
+            value={muted ? 0 : volume}
+            onChange={(event) => setVolumeLevel(parseFloat(event.currentTarget.value))}
+            aria-label="Volume"
+            disabled={duration === null || failed || muted}
+          />
+          <button
+            type="button"
+            className={styles.replay}
+            disabled={duration === null || failed}
+            onClick={() => {
+              const audio = media.current;
+              if (!audio) return;
+              audio.currentTime = 0;
+              setPosition(0);
+              if (audio.paused) toggle();
+            }}
+          >
+            Replay
+          </button>
+        </div>
+      </div>
+      <audio
+        key={attempt}
+        ref={media}
+        controls
+        preload="metadata"
+        src={src}
+        aria-label="Recording preview"
+        aria-busy={waiting}
+        onPlay={() => setPlaying(true)}
+        onPlaying={() => {
+          setPlaying(true);
+          setWaiting(false);
+        }}
+        onWaiting={() => setWaiting(true)}
+        onCanPlay={() => {
+          setWaiting(false);
+          setDuration(media.current?.duration ?? null);
+        }}
+        onPause={() => {
+          setPlaying(false);
+          setWaiting(false);
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setWaiting(false);
+        }}
+        onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
+        onDurationChange={(event) => {
+          const value = event.currentTarget.duration;
+          setDuration(Number.isFinite(value) && value > 0 ? value : null);
+        }}
+        onVolumeChange={() => {
+          const audio = media.current;
+          if (!audio) return;
+          const v = audio.volume;
+          setVolume(v);
+          setMuted(v === 0);
+          if (v > 0) setPreviousVolume(v);
+        }}
+        onError={fail}
+      />
+      {waiting && <p role="status">Loading audio…</p>}
+      {failed && (
+        <div className="notice notice-error" role="alert">
+          <p>Could not play this recording. Try re-recording.</p>
+          <button
+            type="button"
+            className={styles.replay}
+            onClick={() => {
+              setFailed(false);
+              setPosition(0);
+              setDuration(null);
+              setAttempt((current) => current + 1);
+            }}
+          >
+            Retry preview
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AudioLibrary({
   organizationId,
   canCreate,
@@ -198,6 +397,7 @@ export function AudioLibrary({
   const [ttsAvailable, setTtsAvailable] = useState(false);
   const [storageAvailable, setStorageAvailable] = useState(false);
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
   const [speechName, setSpeechName] = useState('');
   const [text, setText] = useState('');
   const [language, setLanguage] = useState('');
@@ -219,6 +419,11 @@ export function AudioLibrary({
     null,
   );
   const [fileTooLong, setFileTooLong] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
+  const [savePhase, setSavePhase] = useState<'idle' | 'saving' | 'ready' | 'failed'>('idle');
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied' | 'blocked' | 'device-unavailable' | 'unsupported' | 'insecure'>('idle');
   const [query, setQuery] = useState('');
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
@@ -238,6 +443,8 @@ export function AudioLibrary({
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | null>(null);
+  const startedAt = useRef(0);
+  const pauseStartedAt = useRef<number | null>(null);
   const keepRecording = useRef(false);
   const recordingKey = useRef<string | null>(null);
   const ttsKey = useRef<string | null>(null);
@@ -291,6 +498,12 @@ export function AudioLibrary({
   function releaseRecording(): void {
     keepRecording.current = false;
     clearTimer();
+    setPaused(false);
+    setUploadProgress(null);
+    setSavePhase('idle');
+    setMicStatus('idle');
+    pauseStartedAt.current = null;
+    startedAt.current = 0;
     const instance = recorder.current;
     if (instance) {
       instance.onstop = null;
@@ -393,6 +606,8 @@ export function AudioLibrary({
     const key = fileKey ?? (recordingKey.current ??= crypto.randomUUID());
     setBusy(true);
     setBusyAction(fileKey ? 'upload' : 'recording');
+    setSavePhase('saving');
+    setUploadProgress(null);
     setError('');
     setNotice('');
     try {
@@ -401,17 +616,30 @@ export function AudioLibrary({
         blob,
         fileKey ? suggestedName : name.trim() || suggestedName,
         key,
+        {
+          onProgress: (loaded, total) => {
+            setUploadProgress({ loaded, total });
+          },
+          description: description.trim() || undefined,
+        },
       );
       if (!mounted.current) return;
-      setNotice('Audio saved to this organization.');
+      setSavePhase('ready');
+      setUploadProgress(null);
+      setNotice('Recording saved to this organization.');
       if (fileKey) setSelectedFile(null);
       else {
         setName('');
+        setDescription('');
+        setRecordModalOpen(false);
         releaseRecording();
       }
       await refresh();
     } catch (cause) {
-      if (mounted.current) setError(messageFor(cause));
+      if (mounted.current) {
+        setSavePhase('failed');
+        setError(messageFor(cause));
+      }
     } finally {
       if (mounted.current) {
         setBusy(false);
@@ -435,18 +663,36 @@ export function AudioLibrary({
   }
 
   function discardRecording(): void {
+    if (recordedBlob) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
     releaseRecording();
     setError('');
     setNotice('Recording discarded. Nothing was saved.');
   }
 
+  function confirmDiscardRecording(): void {
+    setDiscardConfirmOpen(false);
+    releaseRecording();
+    setError('');
+    setNotice('Recording discarded. Nothing was saved.');
+  }
+
+  function cancelDiscardRecording(): void {
+    setDiscardConfirmOpen(false);
+  }
+
   async function startRecording(): Promise<void> {
     setError('');
     setNotice('');
-    if (
-      typeof navigator.mediaDevices?.getUserMedia !== 'function' ||
+    setSavePhase('idle');
+    setUploadProgress(null);
+    if (!navigator.mediaDevices?.getUserMedia ||
+      typeof navigator.mediaDevices.getUserMedia !== 'function' ||
       typeof MediaRecorder === 'undefined'
     ) {
+      setMicStatus('unsupported');
       setError(
         'This browser cannot record microphone audio. Use a current desktop or mobile browser, or choose an audio file instead.',
       );
@@ -454,14 +700,36 @@ export function AudioLibrary({
     }
 
     let stream: MediaStream;
+    setMicStatus('requesting');
     setRequestingMic(true);
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
-      if (mounted.current)
-        setError(
-          'Microphone permission was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.',
-        );
+    } catch (cause: unknown) {
+      const domError = cause as DOMException | undefined;
+      setRequestingMic(false);
+      stream?.getTracks().forEach((track) => track.stop());
+      const name = domError?.name;
+      let message = 'Microphone access was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.';
+      if (name === 'NotAllowedError') {
+        setMicStatus('denied');
+        message =
+          'Microphone permission was denied. Allow microphone access in your browser settings or site permissions, then try again, or choose an audio file instead.';
+      } else if (name === 'NotFoundError') {
+        setMicStatus('device-unavailable');
+        message =
+          'No microphone device was found. Connect a microphone and try again, or choose an audio file instead.';
+      } else if (name === 'NotSupportedError') {
+        setMicStatus('unsupported');
+        message =
+          'Microphone recording is not supported in this browser or security context. Use a secure (HTTPS) connection and a current browser, or choose an audio file instead.';
+      } else if (name === 'TypeError' || name === 'SecurityError') {
+        setMicStatus('insecure');
+        message =
+          'Microphone access requires a secure context (HTTPS or localhost). Use a secure connection and try again, or choose an audio file instead.';
+      } else {
+        setMicStatus('denied');
+      }
+      if (mounted.current) setError(message);
       return;
     } finally {
       if (mounted.current) setRequestingMic(false);
@@ -470,9 +738,12 @@ export function AudioLibrary({
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
+    setMicStatus('granted');
+
     const mimeType = PREFERRED_RECORDER_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
     if (!mimeType) {
       stream.getTracks().forEach((track) => track.stop());
+      setMicStatus('unsupported');
       setError(
         'This browser cannot record a supported audio format. Use a browser that records WebM, Ogg or MP4 audio, or choose a supported audio file.',
       );
@@ -485,6 +756,7 @@ export function AudioLibrary({
       instance.start();
     } catch {
       stream.getTracks().forEach((track) => track.stop());
+      setMicStatus('denied');
       setError('The microphone could not start recording. Try again or upload an audio file.');
       return;
     }
@@ -493,14 +765,19 @@ export function AudioLibrary({
     recordingKey.current = crypto.randomUUID();
     setRecordedBlob(null);
     setRecordedUrl(null);
+    setPaused(false);
+    startedAt.current = Date.now();
+    pauseStartedAt.current = null;
 
     instance.ondataavailable = (event) => {
       if (event.data.size) chunks.current.push(event.data);
     };
     instance.onerror = () => {
       clearTimer();
+      setPaused(false);
       stream.getTracks().forEach((track) => track.stop());
       recorder.current = null;
+      setMicStatus('denied');
       if (!mounted.current) return;
       setRecording(false);
       setRecordedBlob(null);
@@ -508,6 +785,7 @@ export function AudioLibrary({
     };
     instance.onstop = () => {
       clearTimer();
+      setPaused(false);
       stream.getTracks().forEach((track) => track.stop());
       const keep = keepRecording.current;
       keepRecording.current = false;
@@ -527,20 +805,49 @@ export function AudioLibrary({
       }
       setRecordedBlob(blob);
       setRecordedUrl(typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : null);
+      setSavePhase('idle');
       setRecording(false);
     };
 
     recorder.current = instance;
-    const startedAt = Date.now();
     setElapsedMs(0);
     clearTimer();
     timer.current = window.setInterval(() => {
-      if (!mounted.current) return;
-      const elapsed = Date.now() - startedAt;
+      if (!mounted.current || paused) return;
+      const elapsed = Date.now() - startedAt.current;
       setElapsedMs(Math.min(elapsed, MAX_AUDIO_DURATION_MS));
       if (elapsed >= MAX_AUDIO_DURATION_MS) stopRecording();
     }, 250);
     setRecording(true);
+  }
+
+  function pauseRecording(): void {
+    const instance = recorder.current as PausableRecorder | null;
+    if (!instance || instance.state !== 'recording' || paused) return;
+    if (typeof instance.pause !== 'function') return;
+    try {
+      instance.pause();
+    } catch {
+      return;
+    }
+    pauseStartedAt.current = Date.now();
+    setPaused(true);
+  }
+
+  function resumeRecording(): void {
+    const instance = recorder.current as PausableRecorder | null;
+    if (!instance || !paused) return;
+    if (typeof instance.resume !== 'function') return;
+    try {
+      instance.resume();
+    } catch {
+      return;
+    }
+    if (pauseStartedAt.current !== null) {
+      startedAt.current += Date.now() - pauseStartedAt.current;
+      pauseStartedAt.current = null;
+    }
+    setPaused(false);
   }
 
   function stopRecording(): void {
@@ -1258,69 +1565,186 @@ export function AudioLibrary({
               </button>
             </div>
             <div className={styles.modalBody}>
-              <div className="field">
-                <label htmlFor="record-asset-name">Asset name</label>
-                <input
-                  id="record-asset-name"
-                  value={name}
-                  maxLength={120}
-                  onChange={(event) => setName(event.target.value)}
-                  disabled={busy || recording || requestingMic}
-                />
-                <span className="field-hint">
-                  Optional for a recording; a timestamped name is used if blank.
-                </span>
-              </div>
-              {requestingMic && <p role="status">Waiting for microphone access…</p>}
+              {micStatus !== 'idle' && micStatus !== 'granted' && (
+                <div className={styles.modalError} role="alert">
+                  <ContactIcon name="alert" size={13} />
+                  <span>
+                    {micStatus === 'denied'
+                      ? 'Microphone permission was denied or previously blocked. Allow microphone access in your browser settings, then try again.'
+                      : micStatus === 'device-unavailable'
+                        ? 'No microphone device was found. Connect a microphone, then try again.'
+                        : micStatus === 'unsupported'
+                          ? 'Microphone recording is not supported in this browser.'
+                          : micStatus === 'insecure'
+                            ? 'Microphone access requires a secure connection (HTTPS or localhost).'
+                            : 'Microphone access is unavailable. Try again or choose an audio file.'}
+                  </span>
+                </div>
+              )}
               {recording && (
                 <div className={styles.recording}>
-                  <span role="status">Recording</span>
+                  <span role="status">{paused ? 'Paused' : 'Recording'}</span>
                   <time aria-label="Elapsed recording time">{formatDuration(elapsedMs)}</time>
                   <MicrophoneLevel recorder={recorder} />
+                  <div className={styles.actions}>
+                    {typeof (recorder.current as PausableRecorder | null)?.pause === 'function' && !paused ? (
+                      <button type="button" className="button-secondary" onClick={pauseRecording}>
+                        Pause
+                      </button>
+                    ) : null}
+                    {typeof (recorder.current as PausableRecorder | null)?.resume === 'function' && paused ? (
+                      <button type="button" className="button-secondary" onClick={resumeRecording}>
+                        Resume
+                      </button>
+                    ) : null}
+                    {!paused && (
+                      <>
+                        <button type="button" onClick={stopRecording}>
+                          Stop recording
+                        </button>
+                        <button className="button-secondary" type="button" onClick={discardRecording}>
+                          Cancel recording
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               )}
               {!recording && !recordedBlob ? (
-                <button
-                  type="button"
-                  className="button-primary"
-                  disabled={busy || !storageAvailable || requestingMic}
-                  onClick={() => void startRecording()}
-                >
-                  <ContactIcon name="mic" size={16} />
-                  Start recording
-                </button>
-              ) : recording ? (
-                <div className={styles.actions}>
-                  <button type="button" onClick={stopRecording}>
-                    Stop recording
-                  </button>
-                  <button className="button-secondary" type="button" onClick={discardRecording}>
-                    Discard recording
-                  </button>
-                </div>
-              ) : (
-                <div className={styles.preview}>
-                  <p className="field-hint">Preview before saving</p>
-                  {recordedUrl && (
-                    <audio
-                      controls
-                      preload="metadata"
-                      src={recordedUrl}
-                      aria-label="Recording preview"
+                <>
+                  <div className="field">
+                    <label htmlFor="record-asset-name">Recording name</label>
+                    <input
+                      id="record-asset-name"
+                      value={name}
+                      maxLength={120}
+                      onChange={(event) => setName(event.target.value)}
+                      disabled={busy || recording || requestingMic}
                     />
+                    <span className="field-hint">
+                      Optional for a recording; a timestamped name is used if blank.
+                    </span>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="record-asset-description">Description</label>
+                    <textarea
+                      id="record-asset-description"
+                      value={description}
+                      maxLength={500}
+                      onChange={(event) => setDescription(event.target.value)}
+                      disabled={busy || recording || requestingMic}
+                      rows={2}
+                    />
+                    <span className="field-hint" aria-live="polite">
+                      {description.length}/500 characters
+                    </span>
+                  </div>
+                  {requestingMic && <p role="status">Waiting for microphone access…</p>}
+                  <button
+                    type="button"
+                    className="button-primary"
+                    disabled={busy || !storageAvailable || requestingMic}
+                    onClick={() => void startRecording()}
+                  >
+                    <ContactIcon name="mic" size={16} />
+                    Start recording
+                  </button>
+                  <p className="field-hint">Maximum recording length is five minutes.</p>
+                </>
+              ) : recordedBlob ? (
+                <>
+                  <div className={styles.recording}>
+                    <span role="status">Recording captured</span>
+                    <span className="field-hint">
+                      {formatBytes(recordedBlob.size)} · {getMimeTypeLabel(recordedBlob.type)}
+                    </span>
+                  </div>
+                  <div className={styles.preview}>
+                    <p className="field-hint">Preview before saving</p>
+                    {recordedUrl && (
+                      <LocalAudioPlayer src={recordedUrl} name={name.trim() || 'Recording'} />
+                    )}
+                  </div>
+                  <div className="field">
+                    <label htmlFor="record-asset-name">Recording name</label>
+                    <input
+                      id="record-asset-name"
+                      value={name}
+                      maxLength={120}
+                      onChange={(event) => setName(event.target.value)}
+                      disabled={busy || recording}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="record-asset-description">Description</label>
+                    <textarea
+                      id="record-asset-description"
+                      value={description}
+                      maxLength={500}
+                      onChange={(event) => setDescription(event.target.value)}
+                      disabled={busy || recording}
+                      rows={2}
+                    />
+                    <span className="field-hint" aria-live="polite">
+                      {description.length}/500 characters
+                    </span>
+                  </div>
+                  {error && (
+                    <div className={styles.modalError} role="alert">
+                      <ContactIcon name="alert" size={13} />
+                      <span>{error}</span>
+                    </div>
+                  )}
+                  {quota && (
+                    <div className={styles.quotaCard} style={{ marginTop: 0.75rem }}>
+                      <span className="field-hint">Storage quota</span>
+                      <div className={styles.quotaBar}>
+                        <div
+                          className={`${styles.quotaFill} ${quotaPercent >= 100 ? styles.quotaCritical : quotaPercent >= 90 ? styles.quotaWarning : ''}`}
+                          style={{ width: `${Math.min(100, quotaPercent)}%` }}
+                          role="progressbar"
+                          aria-valuenow={Math.round(quotaPercent)}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`Storage usage ${quotaPercentDisplay}%`}
+                        />
+                      </div>
+                      <div className={styles.quotaLabels}>
+                        <span>{formatBytes(quota.currentTotalBytes)} used</span>
+                        <span>{quotaPercentDisplay}%</span>
+                        <span>{formatBytes(quota.maxTotalBytes)} total</span>
+                      </div>
+                    </div>
+                  )}
+                  {uploadProgress && (
+                    <div className={styles.quotaBar} style={{ marginTop: 0.5rem }}>
+                      <div
+                        className={styles.quotaFill}
+                        style={{ width: `${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%` }}
+                        role="progressbar"
+                        aria-valuenow={Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`Upload ${Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100)}%`}
+                      />
+                    </div>
+                    <p className="field-hint" style={{ marginTop: 0.25rem }}>
+                      Uploading {Math.min(100, (uploadProgress.loaded / uploadProgress.total) * 100).toFixed(0)}%…
+                    </p>
                   )}
                   <div className={styles.actions}>
                     <button
                       type="button"
+                      disabled={busy || !recordedBlob}
                       onClick={() =>
                         void saveRecording(
                           recordedBlob!,
                           name.trim() || `Recording ${new Date().toISOString()}`,
+                          undefined,
                         )
                       }
-                      disabled={busy || !recordedBlob}
                     >
-                      Save recording
+                      {busyAction === 'recording' ? (savePhase === 'failed' ? 'Retry save' : 'Saving…') : 'Save recording'}
                     </button>
                     <button
                       className="button-secondary"
@@ -1339,12 +1763,28 @@ export function AudioLibrary({
                       Discard recording
                     </button>
                   </div>
+                  {savePhase === 'failed' && (
+                    <p className="field-hint" role="alert">
+                      Save failed. The recording is preserved; retry Save or re-record.
+                    </p>
+                  )}
+                  {savePhase === 'ready' && <p role="status">Recording saved to this organization.</p>}
+                  <p className="field-hint">Maximum recording length is five minutes.</p>
+                </>
+              ) : null}
+              {discardConfirmOpen && recordedBlob && (
+                <div className={styles.deleteConfirmMeta} style={{ marginTop: 1rem, padding: 0.75rem, background: '#fff6f4', border: '1px solid #fecaca', borderRadius: 0.65rem }}>
+                  <p className={styles.modalText}>You have an unsaved recording. Discard it?</p>
+                  <div className={styles.actions} style={{ marginTop: 0.75rem, justifyContent: 'flex-end' }}>
+                    <button className="button-secondary" type="button" onClick={cancelDiscardRecording}>
+                      Keep recording
+                    </button>
+                    <button className="button-primary is-danger" type="button" onClick={confirmDiscardRecording}>
+                      Discard
+                    </button>
+                  </div>
                 </div>
               )}
-              {busyAction === 'recording' && (
-                <p role="status">Saving recording… Do not close this page.</p>
-              )}
-              <p className="field-hint">Maximum recording length is five minutes.</p>
             </div>
             <div className={styles.modalFooter}>
               <button

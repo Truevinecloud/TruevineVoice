@@ -26,6 +26,7 @@ export interface NewAudioAsset {
   readonly id: string;
   readonly actorUserId: string;
   readonly name: string;
+  readonly description?: string | null;
   readonly source: AudioAssetSource;
   readonly mimeType: AudioMimeType;
   readonly storageKey: string;
