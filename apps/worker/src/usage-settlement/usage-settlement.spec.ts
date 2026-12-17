@@ -12,6 +12,7 @@ const occurredAt = new Date('2026-11-23T10:00:00Z');
 interface FixtureOptions {
   readonly quote?: unknown[] | null;
   readonly pricing?: unknown[] | null;
+  readonly reservationCeiling?: string;
   readonly existing?: unknown[];
   readonly balance?: string;
   readonly reversal?: unknown[];
@@ -28,6 +29,8 @@ function fixture(options: FixtureOptions = {}) {
       statement.includes('tariff_rate_per_second_minor')
     )
       return options.pricing ?? [];
+    if (statement.includes('FROM call_attempts') && statement.includes('reservation_ceiling'))
+      return [{ blocked: false, reservation_ceiling: options.reservationCeiling ?? '1000' }];
     if (statement.includes('FROM voice_usage_events'))
       return options.reversalEvent ?? options.existing ?? [];
     if (statement.includes('FROM voice_usage_quotes')) return options.quote ?? [];
@@ -123,6 +126,8 @@ function statefulFixture() {
         .reduce((sum, entry) => sum + BigInt(entry.amount_minor), 0n);
       return [{ balance: balance.toString() }];
     }
+    if (statement.includes('FROM call_attempts') && statement.includes('reservation_ceiling'))
+      return [{ blocked: false, reservation_ceiling: '1000' }];
     return [];
   });
 
@@ -410,6 +415,35 @@ describe('W5-01 usage settlement', () => {
     ).toBe(true);
   });
 
+  it('does not settle a pre-existing quote above the execution reservation ceiling', async () => {
+    const { tx, execute, settlement } = fixture({
+      quote: [
+        {
+          id: quoteId,
+          attempt_id: attempt,
+          billed_seconds: 50,
+          rate_per_second_minor: '5',
+          fixed_charge_minor: '0',
+          customer_charge_minor: '250',
+          provider_cost_minor: null,
+          provider_cost_currency: null,
+          pricing_version: 'test-v1',
+        },
+      ],
+      reservationCeiling: '249',
+    });
+
+    await expect(settlement.settle(tx, settleInput())).resolves.toBe('RECONCILIATION_PENDING');
+    expect(
+      execute.mock.calls.some((call) => call[0]?.join('?').includes('INSERT INTO wallet_entries')),
+    ).toBe(false);
+    expect(
+      execute.mock.calls.some((call) =>
+        call[0]?.join('?').includes('INSERT INTO voice_settlement_reconciliations'),
+      ),
+    ).toBe(true);
+  });
+
   it('rejects provider duration evidence that conflicts with the quote', async () => {
     const { tx, execute, settlement } = fixture({
       quote: [
@@ -463,7 +497,8 @@ describe('W5-01 usage settlement', () => {
             pricing_version: 'test-v1',
           },
         ];
-      if (statement.includes('AS blocked')) return [{ blocked: false }];
+      if (statement.includes('reservation_ceiling'))
+        return [{ blocked: false, reservation_ceiling: '1000' }];
       void values;
       return [];
     });

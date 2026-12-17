@@ -563,16 +563,39 @@ export class UsageSettlement {
     // Fail closed: legacy-backfill/sentinel executions must never settle, even
     // if a quote/binding exists. Legitimate historical settlements are not
     // marked legacy-backfill/sentinel and remain unaffected.
-    const [legacy] = await tx.$queryRaw<Array<{ blocked: boolean }>>`
+    const [execution] = await tx.$queryRaw<
+      Array<{ blocked: boolean; reservation_ceiling: string | null }>
+    >`
       SELECT (
         ce.policy_version = 'legacy-backfill'
         OR ce.actor_user_id = '00000000-0000-0000-0000-000000000000'::uuid
-      ) AS blocked
+      ) AS blocked,
+      ce.per_attempt_minor::text AS reservation_ceiling
       FROM call_attempts ca
       JOIN campaign_executions ce
         ON ce.organization_id = ca.organization_id AND ce.id = ca.execution_id
       WHERE ca.organization_id = ${organizationId}::uuid AND ca.id = ${attemptId}::uuid`;
-    if (legacy?.blocked) throw new Error('usage_settlement_legacy_execution_blocked');
+    if (execution?.blocked) throw new Error('usage_settlement_legacy_execution_blocked');
+
+    // A pre-existing trusted quote may have been created through the internal
+    // rating seam. Re-assert the immutable execution reservation here so that
+    // no quote path can settle above the amount reserved for this attempt.
+    let reservationCeiling: bigint;
+    try {
+      reservationCeiling = minor(execution?.reservation_ceiling, false);
+    } catch {
+      await this.upsertReconciliation(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: String(input.state),
+        reasonCode: 'missing_or_invalid_pricing_snapshot',
+        providerDurationSeconds: duration,
+      });
+      return 'RECONCILIATION_PENDING';
+    }
 
     // A different duplicate callback event key must not reuse the same quote.
     const [alreadyCharged] = await tx.$queryRaw<ExistingUsageEvent[]>`
@@ -616,6 +639,19 @@ export class UsageSettlement {
     }
 
     const charge = minor(quote.customer_charge_minor, false);
+    if (charge > reservationCeiling) {
+      await this.upsertReconciliation(tx, {
+        organizationId,
+        attemptId,
+        source: namespace,
+        sessionId: session,
+        eventKey: key,
+        state: String(input.state),
+        reasonCode: 'charge_exceeds_reservation',
+        providerDurationSeconds: duration,
+      });
+      return 'RECONCILIATION_PENDING';
+    }
     const [balance] = await tx.$queryRaw<BalanceRow[]>`
       SELECT COALESCE(SUM(amount_minor), 0)::text AS balance
       FROM wallet_entries

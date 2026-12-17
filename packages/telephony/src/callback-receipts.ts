@@ -252,6 +252,14 @@ export class CallbackReceipts {
                   providerBillableSeconds: receipt.provider_duration_seconds,
                 },
         });
+        if (result.disposition === 'CONFLICT') {
+          // Keep the conflicting call-event evidence, but leave the receipt
+          // retryable with a stable diagnostic instead of marking it completed
+          // as a generic event disposition. This makes changed terminal usage
+          // evidence durable and visible to reconciliation without charging.
+          await this.retry(tx, receiptId, 'conflicting_evidence');
+          return;
+        }
         let settlementOutcome: CallbackSettlementOutcome | undefined;
         if (
           this.options.settlement &&

@@ -270,7 +270,7 @@ try {
       .getByText(admin ? 'Top-up requests' : 'Opening credit', { exact: true })
       .first()
       .waitFor();
-    if (!admin) {
+    if (!admin && !before) {
       await page.getByText('Published voice pricing', { exact: true }).waitFor();
       await page.getByText('UGX 1,600', { exact: true }).waitFor();
       await page.getByText('12s billed', { exact: true }).waitFor();
