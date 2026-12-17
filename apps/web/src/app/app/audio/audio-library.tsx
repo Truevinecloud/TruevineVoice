@@ -707,7 +707,6 @@ export function AudioLibrary({
     } catch (cause: unknown) {
       const domError = cause as DOMException | undefined;
       setRequestingMic(false);
-      stream?.getTracks().forEach((track) => track.stop());
       const name = domError?.name;
       let message = 'Microphone access was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.';
       if (name === 'NotAllowedError') {
@@ -1746,7 +1745,11 @@ export function AudioLibrary({
                         )
                       }
                     >
-                      {busyAction === 'recording' ? (savePhase === 'failed' ? 'Retry save' : 'Saving…') : 'Save recording'}
+                      {savePhase === 'failed'
+                        ? 'Retry save'
+                        : busyAction === 'recording'
+                          ? 'Saving…'
+                          : 'Save recording'}
                     </button>
                     <button
                       className="button-secondary"

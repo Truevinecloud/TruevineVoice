@@ -78,7 +78,7 @@ export class AudioService {
     readonly actorUserId: string;
     readonly idempotencyKey: string | undefined;
     readonly name: unknown;
-    readonly description?: string | null;
+    readonly description?: unknown;
     readonly declaredMimeType: string;
     readonly bytes: Uint8Array;
   }): Promise<AudioAssetView> {
