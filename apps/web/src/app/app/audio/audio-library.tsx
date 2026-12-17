@@ -625,7 +625,7 @@ export function AudioLibrary({
       if (!mounted.current) return;
       setSavePhase('ready');
       setUploadProgress(null);
-      setNotice('Recording saved to this organization.');
+      setNotice(fileKey ? 'Audio saved to this organization.' : 'Recording saved to this organization.');
       if (fileKey) setSelectedFile(null);
       else {
         setName('');
