@@ -78,10 +78,12 @@ export class AudioService {
     readonly actorUserId: string;
     readonly idempotencyKey: string | undefined;
     readonly name: unknown;
+    readonly description?: string | null;
     readonly declaredMimeType: string;
     readonly bytes: Uint8Array;
   }): Promise<AudioAssetView> {
     const name = this.validateName(input.name);
+    const description = this.validateDescription(input.description);
     const idempotencyKey = this.validateIdempotencyKey(input.idempotencyKey);
     let mimeType: AudioMimeType;
     let durationMs: number | null;
@@ -107,6 +109,7 @@ export class AudioService {
         sha256: this.sha256(input.bytes),
       }),
       name,
+      description,
       bytes: input.bytes,
       mimeType,
       durationMs,
@@ -252,6 +255,7 @@ export class AudioService {
     readonly source: AudioAssetSource;
     readonly requestFingerprint: string;
     readonly name: string;
+    readonly description?: string | null;
     readonly bytes: Uint8Array;
     readonly mimeType: AudioMimeType;
     readonly durationMs: number | null;
@@ -279,6 +283,7 @@ export class AudioService {
     readonly source: AudioAssetSource;
     readonly requestFingerprint: string;
     readonly name: string;
+    readonly description?: string | null;
     readonly bytes: Uint8Array;
     readonly mimeType: AudioMimeType;
     readonly durationMs: number | null;
@@ -303,6 +308,7 @@ export class AudioService {
       id,
       actorUserId: input.actorUserId,
       name: input.name,
+      description: input.description ?? null,
       source: input.source,
       mimeType: input.mimeType,
       storageKey,
@@ -353,7 +359,7 @@ export class AudioService {
     return this.toView({
       id,
       name: input.name,
-      description: null,
+      description: input.description ?? null,
       source: input.source,
       mimeType: input.mimeType,
       storageBackend: backend,
@@ -402,6 +408,19 @@ export class AudioService {
       throw invalidAudio('Audio name must be 1 to 120 printable characters.');
     }
     return name;
+  }
+
+  private validateDescription(value: unknown): string | null {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'string') throw invalidAudio('Description must be text.');
+    const description = value.trim();
+    if (
+      description.length > 500 ||
+      [...description].some((char) => char.charCodeAt(0) < 32)
+    ) {
+      throw invalidAudio('Description must be 500 printable characters or fewer.');
+    }
+    return description.length === 0 ? null : description;
   }
 
   private validateIdempotencyKey(value: string | undefined): string {
