@@ -39,26 +39,30 @@ BEGIN
   END IF;
 
   -- Moving a membership to a different tenant must also check the source.
-  IF TG_TABLE_NAME = 'memberships'
-     AND TG_OP = 'UPDATE'
-     AND OLD.organization_id <> NEW.organization_id THEN
-    DECLARE
-      source_status "OrganizationStatus";
-      source_owner_count bigint;
-    BEGIN
-      SELECT status INTO source_status
-        FROM organizations
-        WHERE id = OLD.organization_id;
-      SELECT count(*) INTO source_owner_count
-        FROM memberships
-        WHERE organization_id = OLD.organization_id AND role = 'OWNER';
-      IF source_status IS NOT NULL
-         AND ((source_status = 'PENDING_ACTIVATION' AND source_owner_count > 1)
-           OR (source_status <> 'PENDING_ACTIVATION' AND source_owner_count <> 1)) THEN
-        RAISE EXCEPTION 'Source organization must retain exactly one OWNER.'
-          USING ERRCODE = '23514';
-      END IF;
-    END;
+  IF TG_TABLE_NAME = 'memberships' THEN
+    -- Keep membership-only record fields inside this branch. PostgreSQL
+    -- evaluates trigger-function record references at runtime, so a combined
+    -- condition would still try to resolve OLD.organization_id when this
+    -- function is called by the organizations trigger.
+    IF TG_OP = 'UPDATE' AND OLD.organization_id <> NEW.organization_id THEN
+      DECLARE
+        source_status "OrganizationStatus";
+        source_owner_count bigint;
+      BEGIN
+        SELECT status INTO source_status
+          FROM organizations
+          WHERE id = OLD.organization_id;
+        SELECT count(*) INTO source_owner_count
+          FROM memberships
+          WHERE organization_id = OLD.organization_id AND role = 'OWNER';
+        IF source_status IS NOT NULL
+           AND ((source_status = 'PENDING_ACTIVATION' AND source_owner_count > 1)
+             OR (source_status <> 'PENDING_ACTIVATION' AND source_owner_count <> 1)) THEN
+          RAISE EXCEPTION 'Source organization must retain exactly one OWNER.'
+            USING ERRCODE = '23514';
+        END IF;
+      END;
+    END IF;
   END IF;
   RETURN NULL;
 END $$;
