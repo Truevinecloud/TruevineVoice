@@ -78,8 +78,9 @@ test -f infrastructure/backup/restore.sh
 
 Stop if the candidate object is absent, the deployed release is unclear, the
 production containers are not both running, or Docker images
-`postgres:18-alpine` and `redis:8-alpine` are missing. Do not fetch or substitute
-another SHA to make a check pass.
+`public.ecr.aws/docker/library/postgres:18-alpine` and
+`public.ecr.aws/docker/library/redis:8-alpine` are missing. Do not fetch or
+substitute another SHA to make a check pass.
 
 ## `RC1-DEPLOYED-SHA` — deployed identity
 
@@ -357,7 +358,7 @@ case "$RESTORE_VOLUME" in
   truevine-postgres-data|truevine-redis-data) printf 'refusing production volume\n' >&2; exit 1 ;;
 esac
 
-docker image inspect postgres:18-alpine >/dev/null
+docker image inspect public.ecr.aws/docker/library/postgres:18-alpine >/dev/null
 
 docker volume create --label "${LABEL_KEY}=${RUN_ID}" "$RESTORE_VOLUME"
 
@@ -366,7 +367,7 @@ docker run -d --name "$RESTORE_CONTAINER" --network none \
   --mount "type=volume,src=${RESTORE_VOLUME},dst=/var/lib/postgresql" \
   -e POSTGRES_HOST_AUTH_METHOD=trust \
   -e POSTGRES_DB=truevine_voice \
-  postgres:18-alpine >/dev/null
+  public.ecr.aws/docker/library/postgres:18-alpine >/dev/null
 
 for i in $(seq 1 90); do
   docker exec "$RESTORE_CONTAINER" psql -h 127.0.0.1 -U postgres -d truevine_voice -tAc 'SELECT 1;' >/dev/null 2>&1 && break

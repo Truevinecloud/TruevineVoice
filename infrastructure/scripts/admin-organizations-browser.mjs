@@ -48,6 +48,7 @@ const state = {
       status: 'pending',
     },
   ],
+  billingProfiles: new Map(),
   onboardingKeys: new Set(),
 };
 
@@ -203,6 +204,11 @@ const api = createServer(async (request, response) => {
       walletBalances: [],
     };
     state.organizations.unshift(organization);
+    state.billingProfiles.set(createdOrganizationId, {
+      name: body.billingName,
+      email: body.billingEmail,
+      address: body.billingAddress,
+    });
     state.invitations.unshift({
       organizationId: createdOrganizationId,
       organizationName: organization.name,
@@ -339,6 +345,13 @@ try {
     .waitFor();
   await page.getByText('Disposable Browser Tenant', { exact: true }).first().waitFor();
   assert.equal(state.invitations[0].status, 'pending');
+  assert.deepEqual(state.billingProfiles.get(createdOrganizationId), {
+    name: 'Disposable Billing',
+    email: 'billing-disposable@example.test',
+    address: 'Kampala billing address',
+  });
+  assert.equal(state.invitations[0].email, 'existing-owner@example.test');
+  assert.equal(state.invitations[0].role, 'OWNER');
 
   // Every responsive target gets a real layout assertion and a screenshot at
   // the most useful mobile/tablet/desktop breakpoints.

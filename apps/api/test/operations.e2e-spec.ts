@@ -45,12 +45,14 @@ const OWNER_B = randomUUID();
 const MANAGER_B = randomUUID();
 const OPERATIONS_ADMIN = randomUUID();
 const BILLING_ADMIN = randomUUID();
+const PLATFORM_OWNER = randomUUID();
 const CAMPAIGN = randomUUID();
 const EMAIL_OWNER_A = `ops-owner-a-${RUN}@example.invalid`;
 const EMAIL_OWNER_B = `ops-owner-b-${RUN}@example.invalid`;
 const EMAIL_MANAGER_B = `ops-manager-b-${RUN}@example.invalid`;
 const EMAIL_OPERATIONS = `ops-admin-${RUN}@example.invalid`;
 const EMAIL_BILLING = `ops-billing-${RUN}@example.invalid`;
+const EMAIL_PLATFORM_OWNER = `ops-platform-owner-${RUN}@example.invalid`;
 
 let app: INestApplication;
 let database: PrismaClient;
@@ -121,7 +123,8 @@ beforeAll(async () => {
         (${OWNER_B}::uuid, ${EMAIL_OWNER_B}, ${passwordHash}, true, now()),
         (${MANAGER_B}::uuid, ${EMAIL_MANAGER_B}, ${passwordHash}, true, now()),
         (${OPERATIONS_ADMIN}::uuid, ${EMAIL_OPERATIONS}, ${passwordHash}, true, now()),
-        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, true, now())`;
+        (${BILLING_ADMIN}::uuid, ${EMAIL_BILLING}, ${passwordHash}, true, now()),
+        (${PLATFORM_OWNER}::uuid, ${EMAIL_PLATFORM_OWNER}, ${passwordHash}, true, now())`;
     await tx.$executeRaw`
       INSERT INTO memberships (organization_id, user_id, role, updated_at) VALUES
         (${ORG_A}::uuid, ${OWNER_A}::uuid, 'OWNER', now()),
@@ -130,7 +133,8 @@ beforeAll(async () => {
     await tx.$executeRaw`
       INSERT INTO platform_role_assignments (user_id, role) VALUES
         (${OPERATIONS_ADMIN}::uuid, 'OPERATIONS_ADMIN'),
-        (${BILLING_ADMIN}::uuid, 'BILLING_ADMIN')`;
+        (${BILLING_ADMIN}::uuid, 'BILLING_ADMIN'),
+        (${PLATFORM_OWNER}::uuid, 'PLATFORM_OWNER')`;
     await tx.$executeRaw`
       INSERT INTO campaigns (organization_id, id, name, status, created_by_user_id, updated_at)
       VALUES (${ORG_B}::uuid, ${CAMPAIGN}::uuid, 'Emergency stop target', 'ACTIVE', ${OWNER_B}::uuid, now())`;
@@ -156,10 +160,14 @@ beforeAll(async () => {
 afterAll(async () => {
   if (!database) return;
   await database.session.deleteMany({
-    where: { userId: { in: [OWNER_A, OWNER_B, MANAGER_B, OPERATIONS_ADMIN, BILLING_ADMIN] } },
+    where: {
+      userId: { in: [OWNER_A, OWNER_B, MANAGER_B, OPERATIONS_ADMIN, BILLING_ADMIN, PLATFORM_OWNER] },
+    },
   });
   await database.termsAcceptance.deleteMany({
-    where: { userId: { in: [OWNER_A, OWNER_B, MANAGER_B, OPERATIONS_ADMIN, BILLING_ADMIN] } },
+    where: {
+      userId: { in: [OWNER_A, OWNER_B, MANAGER_B, OPERATIONS_ADMIN, BILLING_ADMIN, PLATFORM_OWNER] },
+    },
   });
   await app?.close();
   await database.$disconnect();
@@ -265,5 +273,83 @@ describe('RBAC-007 platform operations over real PostgreSQL and HTTP', () => {
       .post(`/platform/operations/organizations/${ORG_A}/campaigns/${CAMPAIGN}/emergency-stop`)
       .send({ reasonCode: 'provider_incident' });
     expect(response.status).toBe(404);
+  });
+
+  it('onboards a pending organization atomically and rejects an idempotent retry', async () => {
+    const operator = await signIn(EMAIL_PLATFORM_OWNER);
+    const idempotencyKey = randomUUID();
+    const body = {
+      organizationName: `Operations Onboarding ${RUN}`,
+      businessEmail: `onboarding-business-${RUN}@example.invalid`,
+      businessPhone: '',
+      country: 'UG',
+      address: 'Kampala, Uganda',
+      ownerEmail: `onboarding-owner-${RUN}@example.invalid`,
+      ownerFirstName: 'Onboarding',
+      ownerLastName: 'Owner',
+      ownerPhone: '',
+      billingName: 'Onboarding Billing',
+      billingEmail: `onboarding-billing-${RUN}@example.invalid`,
+      billingAddress: 'Kampala, Uganda',
+      currency: 'UGX',
+    };
+    const response = await operator
+      .post('/platform/operations/organizations/onboard')
+      .set('idempotency-key', idempotencyKey)
+      .send(body);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      organizationName: body.organizationName,
+      invitationStatus: expect.stringMatching(/^(sent|delivery_failed)$/),
+    });
+
+    const organization = await database.organization.findUnique({
+      where: { id: response.body.organizationId },
+    });
+    expect(organization).toMatchObject({
+      name: body.organizationName,
+      status: 'PENDING_ACTIVATION',
+      onboardingKey: idempotencyKey,
+      country: 'UG',
+    });
+    expect(
+      await database.membership.count({ where: { organizationId: response.body.organizationId } }),
+    ).toBe(0);
+    expect(
+      await database.billingProfile.findUnique({
+        where: { organizationId: response.body.organizationId },
+      }),
+    ).toMatchObject({
+      name: body.billingName,
+      email: body.billingEmail,
+      address: body.billingAddress,
+    });
+    expect(
+      await database.invitation.findUnique({
+        where: {
+          organizationId_id: {
+            organizationId: response.body.organizationId,
+            id: response.body.invitationId,
+          },
+        },
+      }),
+    ).toMatchObject({
+      email: body.ownerEmail,
+      role: 'OWNER',
+      acceptedAt: null,
+      revokedAt: null,
+      invitedByUserId: PLATFORM_OWNER,
+    });
+
+    const retry = await operator
+      .post('/platform/operations/organizations/onboard')
+      .set('idempotency-key', idempotencyKey)
+      .send(body);
+    expect(retry.status).toBe(409);
+    expect(retry.body).toMatchObject({
+      error: { code: 'onboarding_already_submitted' },
+    });
+    expect(await database.organization.count({ where: { onboardingKey: idempotencyKey } })).toBe(1);
   });
 });

@@ -51,7 +51,7 @@ jobs:
         suite: [billing, campaigns, campaign-execution-immutability, payment-intents]
     services:
       postgres:
-        image: postgres:18-alpine
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_USER: rbac_test
           POSTGRES_PASSWORD: disposable_ci_only
@@ -64,7 +64,7 @@ jobs:
           --health-cmd "pg_isready -h 127.0.0.1 -U rbac_test -d truevine_voice"
           --health-interval 5s --health-timeout 5s --health-retries 12
       redis:
-        image: redis:8-alpine
+        image: public.ecr.aws/docker/library/redis:8-alpine
         ports:
           - 6379/tcp
         options: >-

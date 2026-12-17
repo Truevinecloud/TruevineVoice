@@ -114,7 +114,7 @@ start_test_pg() {
     --mount "type=volume,src=$TEST_VOLUME,dst=/var/lib/postgresql" \
     --label "truevine.backup.test.run=$TEST_RUN_ID" \
     -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=testdb \
-    postgres:18-alpine >"$WORK/container.id" 2>"$WORK/container.start.log"; then
+    public.ecr.aws/docker/library/postgres:18-alpine >"$WORK/container.id" 2>"$WORK/container.start.log"; then
     warn "isolated test PostgreSQL container did not start:"
     sed 's/^/          /' "$WORK/container.id"
     sed 's/^/          /' "$WORK/container.start.log"
@@ -479,7 +479,7 @@ WRAPPER
     FIXTURE_VOLUME_MOUNTPOINT="$FIXTURE_MOUNT"
     docker run -d --name "$LEGACY_CONTAINER" --network none \
       --mount "type=volume,src=$LEGACY_VOLUME,dst=/var/lib/postgresql" \
-      --label "$FIXTURE_LABEL" postgres:18-alpine sleep 600 >/dev/null 2>&1 \
+      --label "$FIXTURE_LABEL" public.ecr.aws/docker/library/postgres:18-alpine sleep 600 >/dev/null 2>&1 \
       && FIXTURE_ID=$(docker inspect --format '{{.Id}}' "$LEGACY_CONTAINER") || { bad "could not create unrelated container fixture"; FIXTURE_ID=""; }
   fi
   out=$(PATH="$success_wrapper:$PATH" REAL_DOCKER="$REAL_DOCKER" \
@@ -854,7 +854,7 @@ WRAPPER
         assert.deepEqual(m.volumes.map(v => v.name), expected(volume,secondVolume));
         assert.deepEqual(m.published_ports, []);
         for (const c of m.containers) {
-          assert.equal(c.image, "postgres:18-alpine");
+          assert.equal(c.image, "public.ecr.aws/docker/library/postgres:18-alpine");
           assert.equal(typeof c.running, "boolean");
           assert.equal(typeof c.restart_policy, "string");
           assert.ok(c.mounts.includes("volume:" + (c.name === container ? volume : secondVolume)));

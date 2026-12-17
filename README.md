@@ -373,8 +373,8 @@ Expected — both `healthy`, on the ports from your `.env`:
 
 ```
 NAME                IMAGE                STATUS         PORTS
-truevine-postgres   postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
-truevine-redis      redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
+truevine-postgres   public.ecr.aws/docker/library/postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
+truevine-redis      public.ecr.aws/docker/library/redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
 ```
 
 ```bash

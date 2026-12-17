@@ -24,8 +24,8 @@ describe('isolated RBAC database CI', () => {
   it('runs both candidate suites on fresh service databases without suppressing failure', () => {
     expect(workflow).toContain('suite: [billing, campaigns, campaign-execution-immutability, payment-intents]');
     expect(workflow).toContain('POSTGRES_DB: truevine_voice');
-    expect(workflow).toContain('postgres:18-alpine');
-    expect(workflow).toContain('redis:8-alpine');
+    expect(workflow).toContain('public.ecr.aws/docker/library/postgres:18-alpine');
+    expect(workflow).toContain('public.ecr.aws/docker/library/redis:8-alpine');
     expect(workflow).toContain('NODE_ENV: test');
     expect(workflow).toContain("BILLING_E2E_DISPOSABLE: '1'");
     expect(workflow).toContain('localhost:%s/truevine_voice?schema=public');
