@@ -137,12 +137,19 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return payload as T;
 }
 
+/** Options for {@link upload}. */
+interface UploadOptions {
+  readonly onProgress?: (loaded: number, total: number) => void;
+  readonly description?: string | null;
+}
+
 /** Uploads browser-recorded media without replacing the multipart boundary. */
 export async function upload<T>(
   path: string,
   file: Blob,
   name: string,
   idempotencyKey: string,
+  options: UploadOptions = {},
 ): Promise<T> {
   await ensureCsrfToken();
   const csrf = readCsrfToken();
@@ -152,27 +159,50 @@ export async function upload<T>(
       'csrf_token_missing',
       'Could not establish a secure session. Reload and try again.',
     );
+  const { onProgress, description } = options;
   const form = new FormData();
   form.set('name', name);
+  if (description) form.set('description', description);
   form.set('file', file, name);
-  const response = await fetch(browserApiUrl(path), {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    body: form,
-    headers: { accept: 'application/json', [CSRF_HEADER]: csrf, 'idempotency-key': idempotencyKey },
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', browserApiUrl(path), true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('accept', 'application/json');
+    xhr.setRequestHeader(CSRF_HEADER, csrf);
+    xhr.setRequestHeader('idempotency-key', idempotencyKey);
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) onProgress(event.loaded, event.total);
+      };
+    }
+    xhr.onload = () => {
+      const text = xhr.responseText;
+      const payload = text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(payload as T);
+      } else {
+        const body = payload as ErrorBody | undefined;
+        reject(
+          new ApiError(
+            xhr.status,
+            body?.error?.code ?? 'unexpected_error',
+            body?.error?.message ?? 'Something went wrong. Please try again.',
+          ),
+        );
+      }
+    };
+    xhr.onerror = () =>
+      reject(
+        new ApiError(0, 'network_error', 'The upload could not be completed. Check your connection and try again.'),
+      );
+    xhr.ontimeout = () =>
+      reject(
+        new ApiError(0, 'request_timeout', 'The upload timed out. Try again with a shorter recording.'),
+      );
+    xhr.timeout = 300_000;
+    xhr.send(form);
   });
-  const text = await response.text();
-  const payload = text ? (JSON.parse(text) as unknown) : undefined;
-  if (!response.ok) {
-    const body = payload as ErrorBody | undefined;
-    throw new ApiError(
-      response.status,
-      body?.error?.code ?? 'unexpected_error',
-      body?.error?.message ?? 'Something went wrong. Please try again.',
-    );
-  }
-  return payload as T;
 }
 
 /** Turns any thrown value into a message safe to render. */

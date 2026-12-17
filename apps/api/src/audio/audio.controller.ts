@@ -70,6 +70,7 @@ export class AudioController {
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined,
     @Body('name') name: unknown,
+    @Body('description') description: unknown,
   ) {
     if (!file) throw invalidAudio('Choose an audio recording to upload.');
     return this.audio.record({
@@ -77,6 +78,7 @@ export class AudioController {
       actorUserId: principal.userId,
       idempotencyKey,
       name: name ?? file.originalname,
+      description,
       declaredMimeType: file.mimetype,
       bytes: file.buffer,
     });

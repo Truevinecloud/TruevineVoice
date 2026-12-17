@@ -21,6 +21,9 @@ class FakeMediaRecorder {
   onstop: (() => void) | null = null;
   onerror: (() => void) | null = null;
   state: RecordingState = 'inactive';
+  paused = false;
+  empty = false;
+  static emptyNext = false;
   constructor(
     readonly stream: MediaStream,
     _options?: MediaRecorderOptions,
@@ -28,10 +31,23 @@ class FakeMediaRecorder {
   start(): void {
     this.state = 'recording';
   }
+  pause(): void {
+    if (this.state === 'recording') {
+      this.state = 'paused';
+      this.paused = true;
+    }
+  }
+  resume(): void {
+    if (this.state === 'paused') {
+      this.state = 'recording';
+      this.paused = false;
+    }
+  }
   stop(): void {
     this.state = 'inactive';
+    const bytes = this.empty ? [] : [0x1a, 0x45, 0xdf, 0xa3];
     this.ondataavailable?.({
-      data: new Blob([Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3])], { type: this.mimeType }),
+      data: new Blob([Uint8Array.from(bytes)], { type: this.mimeType }),
     });
     this.onstop?.();
   }
@@ -205,8 +221,9 @@ describe('audio library UI', () => {
       expect.any(Blob),
       expect.stringMatching(/^Recording /),
       expect.any(String),
+      expect.objectContaining({ onProgress: expect.any(Function) }),
     );
-    expect(container.textContent).toContain('Audio saved to this organization.');
+    expect(container.textContent).toContain('Recording saved to this organization.');
     const player = container.querySelector<HTMLAudioElement>(
       'audio[aria-label="Playback for Saved recording"]',
     )!;
@@ -298,6 +315,7 @@ describe('audio library UI', () => {
       file,
       file.name,
       expect.any(String),
+      expect.objectContaining({ onProgress: expect.any(Function) }),
     );
     expect(container.querySelector('audio[aria-label="Upload preview"]')).toBeNull();
   });
@@ -369,5 +387,99 @@ describe('audio library UI', () => {
       }),
     );
     expect(container.textContent).toContain('Updated name');
+  });
+
+  async function startRecordingFlow(): Promise<void> {
+    await act(async () => {
+      button('Record audio').click();
+    });
+    await act(async () => {
+      button('Start recording').click();
+    });
+    expect(container.textContent).toContain('Recording');
+  }
+
+  it('pauses and resumes a recording when the browser supports it', async () => {
+    await startRecordingFlow();
+    await act(async () => {
+      button('Pause').click();
+    });
+    expect(container.textContent).toContain('Paused');
+    expect(button('Resume')).toBeDefined();
+    await act(async () => {
+      button('Resume').click();
+    });
+    expect(container.textContent).toContain('Recording');
+    await act(async () => {
+      button('Stop recording').click();
+    });
+    expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
+  });
+
+  it('rejects an empty recording', async () => {
+    FakeMediaRecorder.emptyNext = true;
+    await startRecordingFlow();
+    await act(async () => {
+      button('Stop recording').click();
+    });
+    expect(container.textContent).toContain('No audio was captured');
+    expect(api.upload).not.toHaveBeenCalled();
+    FakeMediaRecorder.emptyNext = false;
+  });
+
+  it('reports a microphone permission denial with guidance', async () => {
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockRejectedValueOnce(
+      Object.assign(new Error('permission denied'), { name: 'NotAllowedError' }),
+    );
+    await act(async () => {
+      button('Record audio').click();
+    });
+    await act(async () => {
+      button('Start recording').click();
+    });
+    expect(container.textContent).toContain('Microphone permission was denied');
+    expect(container.textContent).toContain('Allow microphone access');
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+
+  it('keeps an unsaved recording available after a failed save and retries with the same key', async () => {
+    await startRecordingFlow();
+    await act(async () => {
+      button('Stop recording').click();
+    });
+
+    api.upload.mockRejectedOnce(new Error('network down'));
+    await act(async () => {
+      button('Save recording').click();
+    });
+    expect(container.textContent).toContain('Save failed');
+    expect(container.textContent).toContain('retry Save or re-record');
+    expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
+
+    const key = api.upload.mock.calls[0]?.[3];
+    expect(key).toBeTruthy();
+
+    api.upload.mockResolvedValue({ id: 'asset-retried' });
+    api.request.mockImplementationOnce(async () => [
+      {
+        id: 'asset-retried',
+        name: 'Saved recording',
+        source: 'RECORDING',
+        mimeType: 'audio/webm',
+        durationMs: 9000,
+        byteSize: '4',
+        campaignCount: 0,
+      },
+    ]);
+    await act(async () => {
+      button('Retry save').click();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(api.upload).toHaveBeenCalledTimes(2);
+    expect(api.upload.mock.calls[1]![3]).toBe(key);
+    expect(container.textContent).toContain('Recording saved to this organization.');
   });
 });
