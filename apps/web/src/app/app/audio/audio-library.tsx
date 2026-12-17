@@ -423,6 +423,8 @@ export function AudioLibrary({
   const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [savePhase, setSavePhase] = useState<'idle' | 'saving' | 'ready' | 'failed'>('idle');
   const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied' | 'blocked' | 'device-unavailable' | 'unsupported' | 'insecure'>('idle');
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
@@ -662,9 +664,24 @@ export function AudioLibrary({
   }
 
   function discardRecording(): void {
+    if (recordedBlob) {
+      setDiscardConfirmOpen(true);
+      return;
+    }
     releaseRecording();
     setError('');
     setNotice('Recording discarded. Nothing was saved.');
+  }
+
+  function confirmDiscardRecording(): void {
+    setDiscardConfirmOpen(false);
+    releaseRecording();
+    setError('');
+    setNotice('Recording discarded. Nothing was saved.');
+  }
+
+  function cancelDiscardRecording(): void {
+    setDiscardConfirmOpen(false);
   }
 
   async function startRecording(): Promise<void> {
@@ -955,9 +972,24 @@ export function AudioLibrary({
   }
 
   function closeRecordModal(): void {
+    if (recordedBlob) {
+      setCloseConfirmOpen(true);
+      return;
+    }
+    releaseRecording();
     setRecordModalOpen(false);
-    discardRecording();
     setError('');
+  }
+
+  function confirmCloseRecording(): void {
+    setCloseConfirmOpen(false);
+    releaseRecording();
+    setRecordModalOpen(false);
+    setError('');
+  }
+
+  function cancelCloseRecording(): void {
+    setCloseConfirmOpen(false);
   }
 
   function openEditModal(asset: Asset): void {
@@ -1772,6 +1804,102 @@ export function AudioLibrary({
                 disabled={busy || recording}
               >
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {discardConfirmOpen && recordedBlob && (
+        <div className={styles.modalOverlay} onClick={() => { setDiscardConfirmOpen(false); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="discard-confirm-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="discard-confirm-title" className={styles.modalTitle}>Discard recording</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close discard confirmation"
+                onClick={cancelDiscardRecording}
+                disabled={busy}
+              >
+                <ContactIcon name="x" size={14} />
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                <ContactIcon name="alert" size={24} />
+              </div>
+              <p className={styles.modalText}>
+                You have an unsaved recording. Discard it?
+              </p>
+              <p className={styles.modalText}>
+                The recording will not be saved and cannot be recovered.
+              </p>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={cancelDiscardRecording}
+                disabled={busy}
+              >
+                Keep recording
+              </button>
+              <button
+                type="button"
+                className="button-primary is-danger"
+                onClick={confirmDiscardRecording}
+                disabled={busy}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeConfirmOpen && recordedBlob && (
+        <div className={styles.modalOverlay} onClick={() => { setCloseConfirmOpen(false); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="close-confirm-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="close-confirm-title" className={styles.modalTitle}>Close recording modal</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close close confirmation"
+                onClick={cancelCloseRecording}
+                disabled={busy}
+              >
+                <ContactIcon name="x" size={14} />
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                <ContactIcon name="alert" size={24} />
+              </div>
+              <p className={styles.modalText}>
+                You have an unsaved recording. Close the modal anyway?
+              </p>
+              <p className={styles.modalText}>
+                The recording will not be saved and cannot be recovered.
+              </p>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={cancelCloseRecording}
+                disabled={busy}
+              >
+                Keep recording
+              </button>
+              <button
+                type="button"
+                className="button-primary is-danger"
+                onClick={confirmCloseRecording}
+                disabled={busy}
+              >
+                Close
               </button>
             </div>
           </div>

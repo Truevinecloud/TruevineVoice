@@ -314,6 +314,8 @@ try {
     await page.getByLabel('Recording preview', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);
     await page.getByRole('button', { name: 'Discard recording' }).click();
+    await page.getByText('You have an unsaved recording. Discard it?', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Discard', exact: true }).click();
     assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
     assert.equal(uploadRequests, 0);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
