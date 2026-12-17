@@ -79,14 +79,14 @@ trap on_exit EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-docker pull postgres:18-alpine
+docker pull public.ecr.aws/docker/library/postgres:18-alpine
 docker volume create --label "$label" "$fixture_volume" >/dev/null
 # Fixed source name satisfies the recovery script's identity guard, but this is
 # a newly created labeled fixture, never an existing/remote production resource.
 docker run -d --name "$fixture" --network none --label "$label" \
   --mount "type=volume,src=${fixture_volume},dst=/var/lib/postgresql" \
   -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_USER=truevine \
-  -e POSTGRES_DB=truevine_voice postgres:18-alpine >/dev/null
+  -e POSTGRES_DB=truevine_voice public.ecr.aws/docker/library/postgres:18-alpine >/dev/null
 ready=0
 for attempt in $(seq 1 90); do
   if docker logs "$fixture" 2>&1 | grep -Fq 'PostgreSQL init process complete' &&

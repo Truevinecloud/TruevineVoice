@@ -12,7 +12,8 @@
 # Where it runs
 # -------------
 # `infrastructure/scripts/rbac-001-rehearsal.sh` starts its own
-# `postgres:18-alpine` container, named from a fresh run id and labelled
+# `public.ecr.aws/docker/library/postgres:18-alpine` container, named from a
+# fresh run id and labelled
 # `truevine.rbac.rehearsal.run`. It is published on 127.0.0.1 only, mounts only
 # the volume it creates, inserts only synthetic rows, and removes every resource
 # it created on exit. It reads no production container, volume or data.
