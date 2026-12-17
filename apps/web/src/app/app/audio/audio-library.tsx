@@ -422,7 +422,6 @@ export function AudioLibrary({
   const [paused, setPaused] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [savePhase, setSavePhase] = useState<'idle' | 'saving' | 'ready' | 'failed'>('idle');
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied' | 'blocked' | 'device-unavailable' | 'unsupported' | 'insecure'>('idle');
   const [query, setQuery] = useState('');
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
@@ -626,7 +625,7 @@ export function AudioLibrary({
       if (!mounted.current) return;
       setSavePhase('ready');
       setUploadProgress(null);
-       setNotice(fileKey ? 'Audio saved to this organization.' : 'Recording saved to this organization.');
+      setNotice('Recording saved to this organization.');
       if (fileKey) setSelectedFile(null);
       else {
         setName('');
@@ -663,24 +662,9 @@ export function AudioLibrary({
   }
 
   function discardRecording(): void {
-    if (recordedBlob) {
-      setDiscardConfirmOpen(true);
-      return;
-    }
     releaseRecording();
     setError('');
     setNotice('Recording discarded. Nothing was saved.');
-  }
-
-  function confirmDiscardRecording(): void {
-    setDiscardConfirmOpen(false);
-    releaseRecording();
-    setError('');
-    setNotice('Recording discarded. Nothing was saved.');
-  }
-
-  function cancelDiscardRecording(): void {
-    setDiscardConfirmOpen(false);
   }
 
   async function startRecording(): Promise<void> {
@@ -699,7 +683,7 @@ export function AudioLibrary({
       return;
     }
 
-    let stream: MediaStream;
+    let stream: MediaStream | null = null;
     setMicStatus('requesting');
     setRequestingMic(true);
     try {
@@ -707,6 +691,7 @@ export function AudioLibrary({
     } catch (cause: unknown) {
       const domError = cause as DOMException | undefined;
       setRequestingMic(false);
+      stream?.getTracks().forEach((track) => track.stop());
       const name = domError?.name;
       let message = 'Microphone access was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.';
       if (name === 'NotAllowedError') {
@@ -732,6 +717,11 @@ export function AudioLibrary({
       return;
     } finally {
       if (mounted.current) setRequestingMic(false);
+    }
+    if (!stream) {
+      setMicStatus('denied');
+      setError('Microphone access was denied or unavailable.');
+      return;
     }
     if (!mounted.current) {
       stream.getTracks().forEach((track) => track.stop());
@@ -1745,11 +1735,7 @@ export function AudioLibrary({
                         )
                       }
                     >
-                      {savePhase === 'failed'
-                        ? 'Retry save'
-                        : busyAction === 'recording'
-                          ? 'Saving…'
-                          : 'Save recording'}
+                      {savePhase === 'failed' ? 'Retry save' : busy ? 'Saving…' : 'Save recording'}
                     </button>
                     <button
                       className="button-secondary"
@@ -1777,28 +1763,6 @@ export function AudioLibrary({
                   <p className="field-hint">Maximum recording length is five minutes.</p>
                 </>
               ) : null}
-              {discardConfirmOpen && recordedBlob && (
-                <div
-                  className={styles.deleteConfirmMeta}
-                  style={{
-                    marginTop: '1rem',
-                    padding: '0.75rem',
-                    background: '#fff6f4',
-                    border: '1px solid #fecaca',
-                    borderRadius: '0.65rem',
-                  }}
-                >
-                  <p className={styles.modalText}>You have an unsaved recording. Discard it?</p>
-                  <div className={styles.actions} style={{ marginTop: '0.75rem', justifyContent: 'flex-end' }}>
-                    <button className="button-secondary" type="button" onClick={cancelDiscardRecording}>
-                      Keep recording
-                    </button>
-                    <button className="button-primary is-danger" type="button" onClick={confirmDiscardRecording}>
-                      Discard
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
             <div className={styles.modalFooter}>
               <button

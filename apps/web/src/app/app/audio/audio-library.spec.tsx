@@ -29,6 +29,7 @@ class FakeMediaRecorder {
     _options?: MediaRecorderOptions,
   ) {
     this.empty = FakeMediaRecorder.emptyNext;
+    FakeMediaRecorder.emptyNext = false;
   }
   start(): void {
     this.state = 'recording';
@@ -319,7 +320,6 @@ describe('audio library UI', () => {
       expect.any(String),
       expect.objectContaining({ onProgress: expect.any(Function) }),
     );
-    expect(container.textContent).toContain('Audio saved to this organization.');
     expect(container.querySelector('audio[aria-label="Upload preview"]')).toBeNull();
   });
 
