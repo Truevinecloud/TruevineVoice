@@ -9,8 +9,8 @@ and keeps a single source of truth for service names, ports and volumes.
 
 | Service    | Image                | Port | Purpose                                |
 | ---------- | -------------------- | ---- | -------------------------------------- |
-| `postgres` | `postgres:18-alpine` | 5432 | System of record for all business data |
-| `redis`    | `redis:8-alpine`     | 6379 | BullMQ transport and coordination only |
+| `postgres` | `public.ecr.aws/docker/library/postgres:18-alpine` | 5432 | System of record for all business data |
+| `redis`    | `public.ecr.aws/docker/library/redis:8-alpine`     | 6379 | BullMQ transport and coordination only |
 
 Both services use named volumes (`truevine-postgres-data`,
 `truevine-redis-data`) so data survives `docker compose down`, and both define

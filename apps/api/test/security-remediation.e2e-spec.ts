@@ -282,7 +282,14 @@ describe('real PostgreSQL security regressions', () => {
     // IP limiter counters. No limiter is reset, bypassed or disabled.
     const redisContainer = execFileSync(
       'docker',
-      ['run', '--rm', '-d', '-p', '127.0.0.1::6379', 'redis:8-alpine'],
+      [
+        'run',
+        '--rm',
+        '-d',
+        '-p',
+        '127.0.0.1::6379',
+        'public.ecr.aws/docker/library/redis:8-alpine',
+      ],
       { encoding: 'utf8' },
     ).trim();
     if (!/^[a-f0-9]{64}$/.test(redisContainer))
