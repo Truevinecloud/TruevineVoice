@@ -19,6 +19,25 @@ export interface Transactions {
   readonly entries: readonly Transaction[];
   readonly nextCursor: string | null;
 }
+export interface VoiceUsageEvent {
+  readonly id: string;
+  readonly attemptId: string;
+  readonly sessionId: string;
+  readonly billedSeconds: number;
+  readonly ratePerSecondMinor: string;
+  readonly fixedChargeMinor: string;
+  readonly customerChargeMinor: string;
+  readonly currency: 'UGX';
+  readonly pricingVersion: string;
+  readonly state: 'COMPLETED';
+  readonly occurredAt: string;
+  readonly createdAt: string;
+  readonly reversed: boolean;
+}
+export interface VoiceUsage {
+  readonly events: readonly VoiceUsageEvent[];
+  readonly nextCursor: string | null;
+}
 export interface BillingProfile {
   readonly name: string;
   readonly email: string;
@@ -36,6 +55,19 @@ export interface Billing {
   readonly topUps: readonly TopUp[];
   readonly collectionAvailable: boolean;
   readonly collectionMessage?: string | null;
+}
+export interface PublishedVoicePricing {
+  readonly status: 'PUBLISHED' | 'UNAVAILABLE';
+  readonly tariff?: {
+    readonly id: string;
+    readonly name: string;
+    readonly currency: 'UGX';
+    readonly ratePerSecondMinor: string;
+    readonly fixedChargeMinor: string;
+    readonly estimated60SecondMinor: string;
+    readonly effectiveFrom: string;
+    readonly effectiveUntil: string | null;
+  };
 }
 /**
  * Formats integer minor units for display without ever converting them to a

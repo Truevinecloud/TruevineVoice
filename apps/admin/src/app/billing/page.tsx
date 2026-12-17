@@ -13,6 +13,7 @@ import {
   OverviewPanels,
   PaymentsTable,
   ReconciliationPanel,
+  VoiceUsageTable,
   WalletAdjustmentConfirmation,
   WalletEntriesTable,
   actions,
@@ -26,6 +27,7 @@ import {
   type ReconciliationView,
   type WalletAdjustmentPreview,
   type WalletEntryRow,
+  type VoiceUsageRow,
 } from './billing-ui';
 import './billing.css';
 
@@ -41,6 +43,8 @@ function section() {
       return 'wallets';
     case '#payments':
       return 'payments';
+    case '#voice-usage':
+      return 'voice-usage';
     case '#audit':
       return 'audit';
     case '#reconciliation':
@@ -166,6 +170,56 @@ function Audit() {
         {(data) => (
           <BillingAuditTable events={data.events.filter((event) => event.action === action)} />
         )}
+      </Pages>
+    </section>
+  );
+}
+
+function VoiceUsage() {
+  const [query, setQuery] = useState('');
+  const [revision, refresh] = useState(0);
+  return (
+    <section className="card">
+      <h2>Settled voice usage</h2>
+      <p className="footnote">
+        Immutable usage events and exact customer charges. Leave the organization blank to review
+        all tenants.
+      </p>
+      <form
+        className="search-bar"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const fields = new FormData(event.currentTarget);
+          const params = new URLSearchParams();
+          for (const field of ['organizationId', 'from', 'to']) {
+            const value = String(fields.get(field) ?? '').trim();
+            if (value) params.set(field, value);
+          }
+          setQuery(params.toString());
+          refresh(revision + 1);
+        }}
+      >
+        <label>
+          Organization ID
+          <input name="organizationId" placeholder="Optional UUID" />
+        </label>
+        <label>
+          From
+          <input type="date" name="from" />
+        </label>
+        <label>
+          To
+          <input type="date" name="to" />
+        </label>
+        <button>Filter usage</button>
+      </form>
+      <Pages<{ events: VoiceUsageRow[]; nextCursor: string | null }>
+        label="Voice usage"
+        revision={revision}
+        key={query}
+        path={`voice-usage${query ? `?${query}` : ''}`}
+      >
+        {(data) => <VoiceUsageTable events={data.events} />}
       </Pages>
     </section>
   );
@@ -549,6 +603,7 @@ export default function BillingAdminPage() {
               />
             )}
             {current === 'payments' && <Directory payments />}
+            {current === 'voice-usage' && <VoiceUsage />}
             {current === 'reconciliation' && (
               <Read<ReconciliationView> path="reconciliation">
                 {(data) => <ReconciliationPanel reconciliation={data} />}

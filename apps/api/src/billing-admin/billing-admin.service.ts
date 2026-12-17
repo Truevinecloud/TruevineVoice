@@ -12,7 +12,11 @@ import { AUDIT_STORE } from '../auth/tokens.js';
 import type { AuditorAuditEventRecord, AuditorStore } from '../audit/audit.store.js';
 import { AUDITOR_STORE } from '../audit/tokens.js';
 import { BILLING_ADMIN_STORE } from './tokens.js';
-import type { BillingAdminStore, BillingAdminWalletEntryFilters } from './billing-admin.store.js';
+import type {
+  BillingAdminStore,
+  BillingAdminWalletEntryFilters,
+  BillingAdminVoiceUsage,
+} from './billing-admin.store.js';
 
 const PAGE_SIZE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -171,6 +175,39 @@ export class BillingAdminService {
     };
   }
 
+  async voiceUsage(
+    actorUserId: string,
+    rawOrganizationId: unknown,
+    query: { cursor?: string; from?: string; to?: string } = {},
+  ) {
+    const organizationId =
+      rawOrganizationId === undefined || rawOrganizationId === null || rawOrganizationId === ''
+        ? undefined
+        : this.requireUuid(rawOrganizationId, 'organization');
+    if (query.cursor !== undefined) this.requireUuid(query.cursor, 'usage');
+    const from = this.dateFilter(query.from, 'from');
+    const to = this.dateFilter(query.to, 'to');
+    if (from && to && from >= to)
+      invalid('invalid_date_range', 'The start date must be before the end date.');
+    const rows = await this.store.voiceUsage({
+      organizationId,
+      cursor: query.cursor,
+      from,
+      to,
+      limit: PAGE_SIZE + 1,
+    });
+    const page = rows.slice(0, PAGE_SIZE);
+    await this.recordIdentity(actorUserId, 'platform.billing.transactions_viewed', {
+      count: page.length,
+      ...(organizationId === undefined ? {} : { organizationId }),
+      resource: 'voice_usage',
+    });
+    return {
+      events: page.map((event) => this.voiceUsageView(event)),
+      nextCursor: rows.length > PAGE_SIZE ? page.at(-1)?.id ?? null : null,
+    };
+  }
+
   async payments(
     actorUserId: string,
     rawOrganizationId: unknown,
@@ -226,10 +263,14 @@ export class BillingAdminService {
     const paymentAlerts = this.store.paymentReconciliation
       ? await this.store.paymentReconciliation()
       : [];
+    const voiceAlerts = this.store.voiceReconciliation
+      ? await this.store.voiceReconciliation()
+      : [];
 
     await this.recordIdentity(actorUserId, 'platform.billing.reconciliation_viewed', {
       alertCount: alerts.length,
       paymentAlertCount: paymentAlerts.length,
+      voiceAlertCount: voiceAlerts.length,
     });
 
     return {
@@ -246,6 +287,21 @@ export class BillingAdminService {
         environment: payment.environment,
         providerReference: payment.providerReference,
         updatedAt: payment.updatedAt.toISOString(),
+      })),
+      voiceAlerts: voiceAlerts.map((alert) => ({
+        id: alert.id,
+        organizationId: alert.organizationId,
+        organizationName: alert.organizationName,
+        organizationSlug: alert.organizationSlug,
+        attemptId: alert.attemptId,
+        source: alert.source,
+        sessionId: alert.sessionId,
+        receiptEventKey: alert.receiptEventKey,
+        reasonCode: alert.reasonCode,
+        status: alert.status,
+        attempts: alert.attempts,
+        lastError: alert.lastError,
+        updatedAt: alert.updatedAt.toISOString(),
       })),
       unmatchedTransactions: [] as const,
       notAvailable: ['provider_settlement_source', 'subscriptions', 'invoices'] as const,
@@ -453,6 +509,26 @@ export class BillingAdminService {
         totalRequestedMinor: topUp.totalRequestedMinor.toString(),
         lastRequestedAt: topUp.lastRequestedAt?.toISOString() ?? null,
       })),
+    };
+  }
+
+  private voiceUsageView(event: BillingAdminVoiceUsage) {
+    return {
+      id: event.id,
+      organizationId: event.organizationId,
+      organizationName: event.organizationName,
+      organizationSlug: event.organizationSlug,
+      attemptId: event.attemptId,
+      sessionId: event.sessionId,
+      billedSeconds: event.billedSeconds,
+      ratePerSecondMinor: event.ratePerSecondMinor.toString(),
+      fixedChargeMinor: event.fixedChargeMinor.toString(),
+      customerChargeMinor: event.customerChargeMinor.toString(),
+      currency: event.currency,
+      pricingVersion: event.pricingVersion,
+      occurredAt: event.occurredAt.toISOString(),
+      createdAt: event.createdAt.toISOString(),
+      reversed: event.reversed,
     };
   }
 

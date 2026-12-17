@@ -35,6 +35,7 @@ const ALLOWED = [
   /^platform\/admin\/invitations$/,
   /^platform\/admin\/invitations\/[0-9a-f-]+\/(revoke|resend)$/i,
   /^platform\/billing\/(me|overview|organizations|payments|reconciliation|audit)$/,
+  /^platform\/billing\/voice-usage$/,
   /^platform\/billing\/organizations\/[0-9a-f-]+$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/transactions$/i,
   /^platform\/billing\/organizations\/[0-9a-f-]+\/wallet\/adjustments$/i,

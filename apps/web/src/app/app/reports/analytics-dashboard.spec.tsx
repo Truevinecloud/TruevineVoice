@@ -64,6 +64,7 @@ function report(organizationId: string): {
     name: 'Campaign A',
     status: 'ACTIVE',
     createdAt: '2026-10-01T08:00:00.000Z',
+    estimatedSpend: { amountMinor: '3000', currency: 'UGX' },
   };
   const summary: AnalyticsSummaryResponse = {
     organizationId,
@@ -88,6 +89,12 @@ function report(organizationId: string): {
           state: 'COMPLETED',
           answered: true,
           spend: { amountMinor: '2500', currency: 'UGX' },
+          usage: {
+            billedSeconds: 12,
+            ratePerSecondMinor: '10',
+            fixedChargeMinor: '1000',
+            pricingVersion: 'tariff-v1',
+          },
         },
       ],
     },
@@ -223,6 +230,9 @@ describe('AnalyticsDashboard', () => {
     expect(urls.every((url) => !url.includes('organizationId='))).toBe(true);
     expect(host.textContent).toContain('UGX 9,007,199,254,740,993');
     expect(host.textContent).toContain('UGX 2,500');
+    expect(host.textContent).toContain('UGX 3,000');
+    expect(host.textContent).toContain('Rating evidence');
+    expect(host.textContent).toContain('tariff-v1');
     expect(host.textContent).toContain('Campaign A');
     expect(host.textContent).toContain('Completed');
     expect(host.textContent).toContain('attempt-1');

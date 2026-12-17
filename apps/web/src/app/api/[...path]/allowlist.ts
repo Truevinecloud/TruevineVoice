@@ -37,6 +37,8 @@ export const ALLOWED_ROUTES: ReadonlyArray<{ readonly method: string; readonly p
     { method: 'GET', pattern: /^\/organizations\/[^/]+\/wallet$/ },
     { method: 'GET', pattern: /^\/organizations\/[^/]+\/wallet\/transactions$/ },
     { method: 'GET', pattern: /^\/organizations\/[^/]+\/wallet\/transactions\/[^/]+$/ },
+    { method: 'GET', pattern: /^\/organizations\/[^/]+\/voice-usage$/ },
+    { method: 'GET', pattern: /^\/organizations\/[^/]+\/voice-pricing$/ },
     { method: 'GET', pattern: /^\/organizations\/[^/]+\/billing$/ },
     { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/billing$/ },
     { method: 'PATCH', pattern: /^\/organizations\/[^/]+\/spending-cap$/ },

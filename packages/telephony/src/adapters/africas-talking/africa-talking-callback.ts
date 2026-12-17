@@ -219,7 +219,11 @@ export function normalizeAfricaTalkingCallback(
     eventTime: null,
     receivedAt,
     occurredAt: receivedAt,
-    eventKey: fingerprint([1, source, sessionId, state, active]),
+    // Duration and the other bounded evidence fields are part of the
+    // notification fingerprint. If a provider reuses a session/state with
+    // contradictory terminal evidence, it must reach durable conflict
+    // handling rather than being silently discarded as a retry.
+    eventKey: fingerprint([1, source, sessionId, state, active, evidence]),
     evidence,
   });
 }

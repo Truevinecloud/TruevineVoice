@@ -140,6 +140,14 @@ function mapSummary(summary: AnalyticsReport['totals']): AnalyticsSummaryDto {
   };
 }
 
+function mapCampaignEstimate(
+  estimate: ReaderReport['campaignEstimates'][number] | undefined,
+): AnalyticsCampaignDto['estimatedSpend'] {
+  return estimate
+    ? { amountMinor: estimate.amountMinor.toString(), currency: estimate.currency }
+    : null;
+}
+
 function zeroSummary(): AnalyticsReport['totals'] {
   return {
     attempts: 0,
@@ -229,7 +237,13 @@ export class AnalyticsService {
       .sort((a, b) => (a.campaignId < b.campaignId ? -1 : a.campaignId > b.campaignId ? 1 : 0))
       .map((metadata) => {
         const summary = summaryById.get(metadata.campaignId);
-        return { ...mapMetadata(metadata), ...mapSummary(summary ?? zeroSummary()) };
+        return {
+          ...mapMetadata(metadata),
+          ...mapSummary(summary ?? zeroSummary()),
+          estimatedSpend: mapCampaignEstimate(
+            report.campaignEstimates.find((estimate) => estimate.campaignId === metadata.campaignId),
+          ),
+        };
       });
 
     return {
@@ -265,7 +279,13 @@ export class AnalyticsService {
     const summary = report.campaigns.find((entry) => entry.campaignId === id);
     return {
       organizationId: requireUuid(organizationId, 'organizationId'),
-      campaign: { ...mapMetadata(metadata), ...mapSummary(summary ?? zeroSummary()) },
+      campaign: {
+        ...mapMetadata(metadata),
+        ...mapSummary(summary ?? zeroSummary()),
+        estimatedSpend: mapCampaignEstimate(
+          report.campaignEstimates.find((estimate) => estimate.campaignId === id),
+        ),
+      },
       reconciliation: report.reconciliation,
       filters: mapFilters(filters),
     };
@@ -317,6 +337,14 @@ export class AnalyticsService {
       state: row.state,
       answered: row.answered,
       spend: mapMoney(row.spend),
+      usage: row.usage
+        ? {
+            billedSeconds: row.usage.billedSeconds,
+            ratePerSecondMinor: row.usage.ratePerSecondMinor.toString(),
+            fixedChargeMinor: row.usage.fixedChargeMinor.toString(),
+            pricingVersion: row.usage.pricingVersion,
+          }
+        : null,
     }));
 
     return {

@@ -60,7 +60,10 @@ export interface AnalyticsCampaignMetadata {
   readonly createdAt: string;
 }
 
-export interface AnalyticsCampaign extends AnalyticsTotals, AnalyticsCampaignMetadata {}
+export interface AnalyticsCampaign extends AnalyticsTotals, AnalyticsCampaignMetadata {
+  /** Authorization estimate captured for the campaign execution, when available. */
+  readonly estimatedSpend?: AnalyticsMoney | null;
+}
 
 export interface AnalyticsCallLog {
   readonly campaignId: string;
@@ -68,6 +71,12 @@ export interface AnalyticsCallLog {
   readonly state: AnalyticsCallState;
   readonly answered: boolean;
   readonly spend: AnalyticsMoney;
+  readonly usage?: {
+    readonly billedSeconds: number;
+    readonly ratePerSecondMinor: string;
+    readonly fixedChargeMinor: string;
+    readonly pricingVersion: string;
+  } | null;
 }
 
 export interface AnalyticsSummaryResponse {
@@ -154,6 +163,25 @@ export function formatAnalyticsMoney(amount: AnalyticsMoney): string {
     return `UGX ${BigInt(amount.amountMinor).toLocaleString('en-UG')}`;
   } catch {
     return 'UGX unavailable';
+  }
+}
+
+/** Exact minor-unit difference, used for actual-versus-estimated display. */
+export function analyticsMoneyDifference(
+  estimated: AnalyticsMoney,
+  actual: AnalyticsMoney,
+): AnalyticsMoney | null {
+  if (estimated.currency !== actual.currency) return null;
+  if (!/^-?[0-9]+$/.test(estimated.amountMinor) || !/^-?[0-9]+$/.test(actual.amountMinor)) {
+    return null;
+  }
+  try {
+    return {
+      amountMinor: (BigInt(actual.amountMinor) - BigInt(estimated.amountMinor)).toString(),
+      currency: actual.currency,
+    };
+  } catch {
+    return null;
   }
 }
 

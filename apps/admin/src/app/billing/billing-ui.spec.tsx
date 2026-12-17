@@ -5,6 +5,7 @@ import {
   OrganizationsTable,
   OverviewPanels,
   ReconciliationPanel,
+  VoiceUsageTable,
   WalletEntriesTable,
   WalletAdjustmentConfirmation,
   signedWalletAdjustmentAmount,
@@ -229,6 +230,23 @@ describe('ReconciliationPanel payment alerts', () => {
               updatedAt: '2026-12-15T10:00:00.000Z',
             },
           ],
+          voiceAlerts: [
+            {
+              id: 'voice-reconciliation-1',
+              organizationId: 'org-1',
+              organizationName: 'Acacia Cooperative',
+              organizationSlug: 'acacia',
+              attemptId: 'attempt-1',
+              source: 'africas-talking',
+              sessionId: 'session-1',
+              receiptEventKey: 'event-1',
+              reasonCode: 'insufficient_funds',
+              status: 'PENDING',
+              attempts: 1,
+              lastError: null,
+              updatedAt: '2026-12-15T10:00:00.000Z',
+            },
+          ],
           unmatchedTransactions: [],
           notAvailable: [],
         }}
@@ -239,5 +257,41 @@ describe('ReconciliationPanel payment alerts', () => {
     expect(markup).toContain('UGX 7,000');
     expect(markup).toContain('RECONCILIATION_REQUIRED');
     expect(markup).toContain('MTN_MOMO · SANDBOX');
+    expect(markup).toContain('Voice settlement exceptions');
+    expect(markup).toContain('insufficient funds');
+  });
+});
+
+describe('VoiceUsageTable', () => {
+  it('renders exact settled charges and pricing versions', () => {
+    const markup = renderToStaticMarkup(
+      <VoiceUsageTable
+        events={[
+          {
+            id: 'usage-1',
+            organizationId: 'org-1',
+            organizationName: 'Acacia Cooperative',
+            organizationSlug: 'acacia',
+            attemptId: 'attempt-1',
+            sessionId: 'session-1',
+            billedSeconds: 12,
+            ratePerSecondMinor: '5',
+            fixedChargeMinor: '50',
+            customerChargeMinor: '110',
+            currency: 'UGX',
+            pricingVersion: 'tariff-v1',
+            occurredAt: '2026-12-15T10:00:00.000Z',
+            createdAt: '2026-12-15T10:00:00.000Z',
+            reversed: false,
+          },
+        ]}
+      />,
+    );
+    expect(markup).toContain('SETTLED');
+    expect(markup).toContain('UGX 110');
+    expect(markup).toContain('tariff-v1');
+    expect(markup).toContain('12s billed');
+    expect(markup).toContain('Fixed charge: UGX 50');
+    expect(markup).toContain('Rate / billed second: UGX 5');
   });
 });

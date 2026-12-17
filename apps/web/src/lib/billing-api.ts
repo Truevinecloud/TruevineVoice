@@ -1,6 +1,12 @@
 import { cookies } from 'next/headers';
 import { apiRequest } from './api-target';
-import type { Billing, Transactions, Wallet } from './billing';
+import type {
+  Billing,
+  PublishedVoicePricing,
+  Transactions,
+  VoiceUsage,
+  Wallet,
+} from './billing';
 
 /** Session-forwarded, uncached reads; failed reads must never look like an empty wallet. */
 async function read<T>(path: string): Promise<T> {
@@ -23,6 +29,8 @@ interface BillingResult {
   readonly wallet: SectionResult<Wallet>;
   readonly billing: SectionResult<Billing>;
   readonly transactions: SectionResult<Transactions>;
+  readonly voiceUsage: SectionResult<VoiceUsage>;
+  readonly voicePricing: SectionResult<PublishedVoicePricing>;
 }
 
 async function readSection<T>(path: string): Promise<SectionResult<T>> {
@@ -51,6 +59,7 @@ export async function fetchBilling(
     from?: string;
     to?: string;
   },
+  voiceUsageCursor?: string,
 ): Promise<BillingResult> {
   const root = `/organizations/${encodeURIComponent(organizationId)}`;
   const params = new URLSearchParams();
@@ -60,10 +69,19 @@ export async function fetchBilling(
     if (value) params.set(key, value);
   }
   const suffix = params.toString() ? `?${params.toString()}` : '';
-  const [wallet, billing, transactions] = await Promise.all([
+  const usageParams = new URLSearchParams();
+  if (voiceUsageCursor) usageParams.set('cursor', voiceUsageCursor);
+  for (const key of ['from', 'to'] as const) {
+    const value = filters?.[key];
+    if (value) usageParams.set(key, value);
+  }
+  const usageSuffix = usageParams.toString() ? `?${usageParams.toString()}` : '';
+  const [wallet, billing, transactions, voiceUsage, voicePricing] = await Promise.all([
     readSection<Wallet>(`${root}/wallet`),
     readSection<Billing>(`${root}/billing`),
     readSection<Transactions>(`${root}/wallet/transactions${suffix}`),
+    readSection<VoiceUsage>(`${root}/voice-usage${usageSuffix}`),
+    readSection<PublishedVoicePricing>(`${root}/voice-pricing`),
   ]);
-  return { wallet, billing, transactions };
+  return { wallet, billing, transactions, voiceUsage, voicePricing };
 }

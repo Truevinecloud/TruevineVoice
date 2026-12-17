@@ -46,6 +46,11 @@ export interface AnalyticsVoiceUsageEventRecord {
   readonly debitEntryId: string;
   readonly customerChargeMinor: bigint;
   readonly currency: string;
+  /** Immutable rating evidence copied from the settled usage event. */
+  readonly billedSeconds?: number;
+  readonly ratePerSecondMinor?: bigint;
+  readonly fixedChargeMinor?: bigint;
+  readonly pricingVersion?: string;
   /** Present only when an immutable VoiceUsageReversal has credited the customer. */
   readonly reversalCreditEntryId: string | null;
 }
@@ -93,6 +98,12 @@ export interface AnalyticsCallLogRow {
   readonly state: CallState;
   readonly answered: boolean;
   readonly spend: Money;
+  readonly usage: {
+    readonly billedSeconds: number;
+    readonly ratePerSecondMinor: bigint;
+    readonly fixedChargeMinor: bigint;
+    readonly pricingVersion: string;
+  } | null;
 }
 
 export interface AnalyticsReport {
@@ -116,6 +127,10 @@ interface ResolvedUsage {
   readonly campaignId: string;
   readonly charge: Money;
   readonly reversed: boolean;
+  readonly billedSeconds: number | null;
+  readonly ratePerSecondMinor: bigint | null;
+  readonly fixedChargeMinor: bigint | null;
+  readonly pricingVersion: string | null;
 }
 
 interface LinkedLedgerEntry {
@@ -300,6 +315,44 @@ export function buildAnalyticsReport(input: AnalyticsInput): AnalyticsReport {
     }
     assertUgx(event.currency, 'usageEvent.currency');
 
+    let billedSeconds: number | null = null;
+    let ratePerSecondMinor: bigint | null = null;
+    let fixedChargeMinor: bigint | null = null;
+    let pricingVersion: string | null = null;
+    const hasRatingEvidence =
+      event.billedSeconds !== undefined ||
+      event.ratePerSecondMinor !== undefined ||
+      event.fixedChargeMinor !== undefined ||
+      event.pricingVersion !== undefined;
+    if (hasRatingEvidence) {
+      const eventBilledSeconds = event.billedSeconds;
+      if (
+        typeof eventBilledSeconds !== 'number' ||
+        !Number.isSafeInteger(eventBilledSeconds) ||
+        eventBilledSeconds <= 0 ||
+        event.ratePerSecondMinor === undefined ||
+        event.fixedChargeMinor === undefined ||
+        typeof event.pricingVersion !== 'string' ||
+        event.pricingVersion.trim().length === 0
+      ) {
+        fail('INVALID_REQUEST', 'Voice usage rating evidence is incomplete.');
+      }
+      billedSeconds = eventBilledSeconds;
+      ratePerSecondMinor = assertMinorUnits(
+        event.ratePerSecondMinor,
+        'usageEvent.ratePerSecondMinor',
+      );
+      fixedChargeMinor = assertMinorUnits(event.fixedChargeMinor, 'usageEvent.fixedChargeMinor');
+      pricingVersion = event.pricingVersion;
+      if (
+        ratePerSecondMinor < 0n ||
+        fixedChargeMinor < 0n ||
+        fixedChargeMinor + ratePerSecondMinor * BigInt(eventBilledSeconds) !== chargeAmount
+      ) {
+        fail('LEDGER_MISMATCH', 'Voice usage rating formula and charge disagree.');
+      }
+    }
+
     const debit = debitsByUsageEvent.get(usageEventId);
     if (!debit) {
       fail('LEDGER_MISMATCH', 'Voice usage event has no matching wallet debit.');
@@ -332,6 +385,10 @@ export function buildAnalyticsReport(input: AnalyticsInput): AnalyticsReport {
       campaignId: attempt.campaignId,
       charge: money(chargeAmount, UGX),
       reversed,
+      billedSeconds,
+      ratePerSecondMinor,
+      fixedChargeMinor,
+      pricingVersion,
     });
   }
 
@@ -373,6 +430,19 @@ export function buildAnalyticsReport(input: AnalyticsInput): AnalyticsReport {
       state: validated.state,
       answered: isAnswered(validated.state),
       spend: money(spendMinor, UGX),
+      usage:
+        usage &&
+        usage.billedSeconds !== null &&
+        usage.ratePerSecondMinor !== null &&
+        usage.fixedChargeMinor !== null &&
+        usage.pricingVersion !== null
+          ? {
+              billedSeconds: usage.billedSeconds,
+              ratePerSecondMinor: usage.ratePerSecondMinor,
+              fixedChargeMinor: usage.fixedChargeMinor,
+              pricingVersion: usage.pricingVersion,
+            }
+          : null,
     });
   }
 

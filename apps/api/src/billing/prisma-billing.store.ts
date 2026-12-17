@@ -142,6 +142,80 @@ export class PrismaBillingStore implements BillingStore {
     });
     return row ? this.toLedgerRecord(row) : null;
   }
+  async voiceUsage(
+    organizationId: string,
+    cursor?: string,
+    filters?: { from?: Date; to?: Date },
+  ) {
+    const anchor =
+      cursor === undefined
+        ? null
+        : (
+            await this.prisma.$queryRaw<Array<{ created_at: Date }>>`
+              SELECT created_at
+              FROM voice_usage_events
+              WHERE organization_id = ${organizationId}::uuid AND id = ${cursor}::uuid
+            `
+          )[0] ?? null;
+    if (cursor !== undefined && !anchor)
+      throw new NotFoundException({
+        error: { code: 'voice_usage_cursor_not_found', message: 'Usage position not found.' },
+      });
+
+    type VoiceUsageRow = {
+      id: string;
+      attempt_id: string;
+      session_id: string;
+      billed_seconds: number;
+      rate_per_second_minor: string;
+      fixed_charge_minor: string;
+      customer_charge_minor: string;
+      currency: 'UGX';
+      pricing_version: string;
+      state: 'COMPLETED';
+      occurred_at: Date;
+      created_at: Date;
+      reversed: boolean;
+    };
+    const rows = await this.prisma.$queryRaw<VoiceUsageRow[]>`
+      SELECT e.id::text, e.attempt_id::text, e.session_id, e.billed_seconds,
+        e.rate_per_second_minor::text, e.fixed_charge_minor::text,
+        e.customer_charge_minor::text, e.currency, e.pricing_version,
+        e.state::text, e.occurred_at, e.created_at,
+        (r.id IS NOT NULL) AS reversed
+      FROM voice_usage_events e
+      LEFT JOIN voice_usage_reversals r
+        ON r.organization_id = e.organization_id AND r.usage_event_id = e.id
+      WHERE e.organization_id = ${organizationId}::uuid
+        AND (${filters?.from ?? null}::timestamptz IS NULL OR e.occurred_at >= ${filters?.from ?? null}::timestamptz)
+        AND (${filters?.to ?? null}::timestamptz IS NULL OR e.occurred_at < ${filters?.to ?? null}::timestamptz)
+        AND (
+          ${anchor?.created_at ?? null}::timestamptz IS NULL
+          OR e.created_at < ${anchor?.created_at ?? null}::timestamptz
+          OR (
+            e.created_at = ${anchor?.created_at ?? null}::timestamptz
+            AND e.id < ${cursor ?? null}::uuid
+          )
+        )
+      ORDER BY e.created_at DESC, e.id DESC
+      LIMIT 51
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      attemptId: row.attempt_id,
+      sessionId: row.session_id,
+      billedSeconds: row.billed_seconds,
+      ratePerSecondMinor: BigInt(row.rate_per_second_minor),
+      fixedChargeMinor: BigInt(row.fixed_charge_minor),
+      customerChargeMinor: BigInt(row.customer_charge_minor),
+      currency: row.currency,
+      pricingVersion: row.pricing_version,
+      state: row.state,
+      occurredAt: row.occurred_at,
+      createdAt: row.created_at,
+      reversed: row.reversed,
+    }));
+  }
   private toLedgerRecord(row: {
     id: string;
     amountMinor: bigint;

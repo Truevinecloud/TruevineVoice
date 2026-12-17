@@ -35,6 +35,7 @@ Naming: `NNNN-short-kebab-title.md`, numbered sequentially and never reused.
 | [0038](./0038-mtn-sandbox-acceptance-boundary.md)                 | MTN sandbox acceptance boundary                      | Proposed; owner approval required                          |
 | [0039](./0039-manual-onboarding-database-invariants.md)            | Manual onboarding database invariants                 | Accepted for Phase C implementation                         |
 | [0040](./0040-public-ecr-docker-library-mirror.md)                 | Public ECR Docker Official Images mirror              | Accepted for CI recovery                                      |
+| [0041](./0041-voice-usage-pricing-snapshots.md)                    | Retain approved voice pricing in immutable usage history | Accepted for implementation; production tariff approval withheld |
 
 ## When to write an ADR
 

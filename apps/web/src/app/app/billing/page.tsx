@@ -11,6 +11,7 @@ export default async function BillingPage({
     readonly searchParams: Promise<{
       organization?: string | string[];
       cursor?: string | string[];
+      voiceCursor?: string | string[];
       type?: string | string[];
       status?: string | string[];
       from?: string | string[];
@@ -34,6 +35,7 @@ export default async function BillingPage({
       </>
     );
   const cursor = Array.isArray(params.cursor) ? params.cursor[0] : params.cursor;
+  const voiceCursor = Array.isArray(params.voiceCursor) ? params.voiceCursor[0] : params.voiceCursor;
   const filters = {
     type: Array.isArray(params.type) ? params.type[0] : params.type,
     status: Array.isArray(params.status) ? params.status[0] : params.status,
@@ -42,7 +44,7 @@ export default async function BillingPage({
   };
   let data;
   try {
-    data = await fetchBilling(membership.organizationId, cursor, filters);
+    data = await fetchBilling(membership.organizationId, cursor, filters, voiceCursor);
   } catch {
     return (
       <>
@@ -59,7 +61,7 @@ export default async function BillingPage({
       <PageHeader
         title="Billing"
         eyebrow={membership.organizationName}
-        description="Review ledger balance, transaction history, and billing details."
+        description="Review published voice pricing, ledger balance, transaction history, and billing details."
       />
       <nav className="billing-organizations" aria-label="Billing organization">
         {session.me.memberships
@@ -80,6 +82,7 @@ export default async function BillingPage({
         canUpdate={hasPermission(membership, 'billing:update')}
         {...data}
         transactionsCursor={cursor ?? null}
+        voiceUsageCursor={voiceCursor ?? null}
         transactionFilters={filters}
       />
     </>

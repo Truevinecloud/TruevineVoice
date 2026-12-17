@@ -15,6 +15,7 @@ import {
   type BillingStore,
   type LedgerRecord,
   type TopUpRecord,
+  type VoiceUsageRecord,
 } from './billing.store.js';
 
 function invalid(message: string, code = 'invalid_billing'): never {
@@ -67,6 +68,20 @@ export class BillingService {
         error: { code: 'transaction_not_found', message: 'Transaction not found.' },
       });
     return this.ledgerView(row);
+  }
+  async voiceUsage(
+    organizationId: string,
+    cursor?: string,
+    query: { from?: string; to?: string } = {},
+  ) {
+    if (cursor !== undefined) requireUuid(cursor);
+    const filters = this.usageFilters(query);
+    const rows = await this.store.voiceUsage(organizationId, cursor, filters);
+    const events = rows.slice(0, 50);
+    return {
+      events: events.map((row) => this.voiceUsageView(row)),
+      nextCursor: rows.length > 50 ? events.at(-1)!.id : null,
+    };
   }
   async billing(organizationId: string) {
     const [profile, topUps, collection] = await Promise.all([
@@ -191,6 +206,30 @@ export class BillingService {
       status: row.status,
       createdAt: row.createdAt.toISOString(),
     };
+  }
+  private voiceUsageView(row: VoiceUsageRecord) {
+    return {
+      id: row.id,
+      attemptId: row.attemptId,
+      sessionId: row.sessionId,
+      billedSeconds: row.billedSeconds,
+      ratePerSecondMinor: row.ratePerSecondMinor.toString(),
+      fixedChargeMinor: row.fixedChargeMinor.toString(),
+      customerChargeMinor: row.customerChargeMinor.toString(),
+      currency: row.currency,
+      pricingVersion: row.pricingVersion,
+      state: row.state,
+      occurredAt: row.occurredAt.toISOString(),
+      createdAt: row.createdAt.toISOString(),
+      reversed: row.reversed,
+    };
+  }
+  private usageFilters(query: { from?: string; to?: string }) {
+    const from = this.dateFilter(query.from, 'from');
+    const to = this.dateFilter(query.to, 'to');
+    if (from && to && from >= to)
+      invalid('The start date must be before the end date.', 'invalid_date_range');
+    return { from, to };
   }
   private ledgerFilters(query: { type?: string; status?: string; from?: string; to?: string }) {
     const type =

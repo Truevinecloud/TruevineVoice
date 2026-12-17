@@ -25,10 +25,11 @@ type BillingAdminClient = Pick<
    | 'campaignDispatchReservation'
     | 'topUpRequest'
     | 'paymentIntent'
-  | 'securityAuditEvent'
-  | 'identityAuditEvent'
-  | '$transaction'
-  | '$executeRaw'
+   | 'securityAuditEvent'
+   | 'identityAuditEvent'
+   | '$transaction'
+   | '$queryRaw'
+   | '$executeRaw'
 >;
 
 const INSENSITIVE = { mode: 'insensitive' } as const;
@@ -351,6 +352,93 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
     });
     return entry ?? undefined;
   }
+  async voiceUsage(input: {
+    organizationId?: string;
+    cursor?: string;
+    from?: Date;
+    to?: Date;
+    limit: number;
+  }) {
+    const anchor =
+      input.cursor === undefined
+        ? null
+        : (
+            await this.prisma.$queryRaw<Array<{ created_at: Date }>>`
+              SELECT created_at
+              FROM voice_usage_events
+              WHERE id = ${input.cursor}::uuid
+                AND (${input.organizationId ?? null}::uuid IS NULL
+                  OR organization_id = ${input.organizationId ?? null}::uuid)
+            `
+          )[0] ?? null;
+    if (input.cursor !== undefined && !anchor)
+      throw new NotFoundException({
+        error: { code: 'voice_usage_cursor_not_found', message: 'Usage position not found.' },
+      });
+
+    type VoiceUsageRow = {
+      id: string;
+      organization_id: string;
+      organization_name: string;
+      organization_slug: string;
+      attempt_id: string;
+      session_id: string;
+      billed_seconds: number;
+      rate_per_second_minor: string;
+      fixed_charge_minor: string;
+      customer_charge_minor: string;
+      currency: 'UGX';
+      pricing_version: string;
+      occurred_at: Date;
+      created_at: Date;
+      reversed: boolean;
+    };
+    const rows = await this.prisma.$queryRaw<VoiceUsageRow[]>`
+      SELECT e.id::text, e.organization_id::text, o.name AS organization_name,
+        o.slug AS organization_slug, e.attempt_id::text, e.session_id,
+        e.billed_seconds, e.rate_per_second_minor::text,
+        e.fixed_charge_minor::text, e.customer_charge_minor::text,
+        e.currency, e.pricing_version, e.occurred_at, e.created_at,
+        (r.id IS NOT NULL) AS reversed
+      FROM voice_usage_events e
+      JOIN organizations o ON o.id = e.organization_id
+      LEFT JOIN voice_usage_reversals r
+        ON r.organization_id = e.organization_id AND r.usage_event_id = e.id
+      WHERE (${input.organizationId ?? null}::uuid IS NULL
+        OR e.organization_id = ${input.organizationId ?? null}::uuid)
+        AND (${input.from ?? null}::timestamptz IS NULL
+          OR e.occurred_at >= ${input.from ?? null}::timestamptz)
+        AND (${input.to ?? null}::timestamptz IS NULL
+          OR e.occurred_at < ${input.to ?? null}::timestamptz)
+        AND (
+          ${anchor?.created_at ?? null}::timestamptz IS NULL
+          OR e.created_at < ${anchor?.created_at ?? null}::timestamptz
+          OR (
+            e.created_at = ${anchor?.created_at ?? null}::timestamptz
+            AND e.id < ${input.cursor ?? null}::uuid
+          )
+        )
+      ORDER BY e.created_at DESC, e.id DESC
+      LIMIT ${input.limit}
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      organizationId: row.organization_id,
+      organizationName: row.organization_name,
+      organizationSlug: row.organization_slug,
+      attemptId: row.attempt_id,
+      sessionId: row.session_id,
+      billedSeconds: row.billed_seconds,
+      ratePerSecondMinor: BigInt(row.rate_per_second_minor),
+      fixedChargeMinor: BigInt(row.fixed_charge_minor),
+      customerChargeMinor: BigInt(row.customer_charge_minor),
+      currency: row.currency,
+      pricingVersion: row.pricing_version,
+      occurredAt: row.occurred_at,
+      createdAt: row.created_at,
+      reversed: row.reversed,
+    }));
+  }
 
   async topUpRequests(input: {
     organizationId?: string;
@@ -484,6 +572,49 @@ export class PrismaBillingAdminStore implements BillingAdminStore {
       environment: row.environment,
       providerReference: row.providerReference,
       updatedAt: row.updatedAt,
+    }));
+  }
+
+  async voiceReconciliation() {
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string;
+      organization_id: string;
+      organization_name: string;
+      organization_slug: string;
+      attempt_id: string;
+      source: string;
+      session_id: string;
+      receipt_event_key: string;
+      reason_code: string;
+      status: string;
+      attempts: number;
+      last_error: string | null;
+      updated_at: Date;
+    }>>`
+      SELECT r.id::text, r.organization_id::text, o.name AS organization_name,
+        o.slug AS organization_slug, r.attempt_id::text, r.source, r.session_id,
+        r.receipt_event_key, r.reason_code, r.status, r.attempts, r.last_error,
+        r.updated_at
+      FROM voice_settlement_reconciliations r
+      JOIN organizations o ON o.id = r.organization_id
+      WHERE r.status IN ('PENDING', 'RETRYING', 'EXHAUSTED')
+      ORDER BY r.updated_at ASC, r.id ASC
+      LIMIT 200
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      organizationId: row.organization_id,
+      organizationName: row.organization_name,
+      organizationSlug: row.organization_slug,
+      attemptId: row.attempt_id,
+      source: row.source,
+      sessionId: row.session_id,
+      receiptEventKey: row.receipt_event_key,
+      reasonCode: row.reason_code,
+      status: row.status,
+      attempts: row.attempts,
+      lastError: row.last_error,
+      updatedAt: row.updated_at,
     }));
   }
 

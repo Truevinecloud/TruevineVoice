@@ -244,6 +244,13 @@ export class CallbackReceipts {
           state: event.state,
           occurredAt: receipt.occurred_at,
           eventKey: receipt.event_key,
+          providerUsage:
+            receipt.provider_duration_seconds === null
+              ? undefined
+              : {
+                  connectedSeconds: receipt.provider_duration_seconds,
+                  providerBillableSeconds: receipt.provider_duration_seconds,
+                },
         });
         let settlementOutcome: CallbackSettlementOutcome | undefined;
         if (

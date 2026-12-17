@@ -1715,6 +1715,7 @@ model VoiceUsageQuote {
   attemptId            String   @map("attempt_id") @db.Uuid
   billedSeconds        Int      @map("billed_seconds")
   ratePerSecondMinor   BigInt   @map("rate_per_second_minor")
+  fixedChargeMinor     BigInt   @default(0) @map("fixed_charge_minor")
   customerChargeMinor  BigInt   @map("customer_charge_minor")
   currency             String   @db.VarChar(3)
   providerCostMinor    BigInt?  @map("provider_cost_minor")
@@ -1746,6 +1747,7 @@ model VoiceUsageEvent {
   debitEntryId         String           @map("debit_entry_id") @db.Uuid
   billedSeconds        Int              @map("billed_seconds")
   ratePerSecondMinor   BigInt           @map("rate_per_second_minor")
+  fixedChargeMinor     BigInt           @default(0) @map("fixed_charge_minor")
   customerChargeMinor  BigInt           @map("customer_charge_minor")
   currency             String           @db.VarChar(3)
   providerCostMinor    BigInt?          @map("provider_cost_minor")

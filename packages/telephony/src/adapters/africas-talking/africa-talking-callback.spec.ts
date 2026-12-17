@@ -132,7 +132,7 @@ describe('Africa’s Talking callback normalization', () => {
       currencyCode: 'UGX',
       amount: '5000',
     }), receivedAt);
-    expect(second.eventKey).toBe(first.eventKey);
+    expect(second.eventKey).not.toBe(first.eventKey);
   });
 
   it('rejects malformed optional evidence rather than coercing it', () => {
@@ -160,5 +160,18 @@ describe('Africa’s Talking callback normalization', () => {
 
     expect(retry.eventKey).toBe(first.eventKey);
     expect(later.eventKey).not.toBe(first.eventKey);
+  });
+
+  it('separates a retry whose terminal duration evidence changed', () => {
+    const first = normalizeAfricaTalkingCallback(
+      payload({ callSessionState: 'Completed', isActive: '0', durationInSeconds: '12' }),
+      receivedAt,
+    );
+    const retry = normalizeAfricaTalkingCallback(
+      payload({ callSessionState: 'Completed', isActive: '0', durationInSeconds: '13' }),
+      receivedAt,
+    );
+
+    expect(retry.eventKey).not.toBe(first.eventKey);
   });
 });

@@ -189,6 +189,20 @@ export interface ListedTariffResponse {
   readonly effectiveUntil: Date | null;
 }
 
+export interface PublishedVoicePricingResponse {
+  readonly status: 'PUBLISHED' | 'UNAVAILABLE';
+  readonly tariff?: {
+    readonly id: string;
+    readonly name: string;
+    readonly currency: string;
+    readonly ratePerSecondMinor: string;
+    readonly fixedChargeMinor: string;
+    readonly estimated60SecondMinor: string;
+    readonly effectiveFrom: string;
+    readonly effectiveUntil: string | null;
+  };
+}
+
 function toListedTariffResponse(tariff: ListedTariff): ListedTariffResponse {
   return {
     id: tariff.id,
@@ -201,6 +215,42 @@ function toListedTariffResponse(tariff: ListedTariff): ListedTariffResponse {
     effectiveFrom: tariff.effectiveFrom,
     effectiveUntil: tariff.effectiveUntil,
   };
+}
+
+function toPublishedVoicePricingResponse(
+  tariff: Awaited<ReturnType<VoiceTariffService['findApprovedTariff']>>,
+): PublishedVoicePricingResponse {
+  if (!tariff) return { status: 'UNAVAILABLE' };
+
+  try {
+    const rate = tariff.ratePerSecondMinor;
+    const fixed = tariff.customerChargeMinor;
+    const estimated60Second = fixed + rate * 60n;
+    if (
+      rate < 0n ||
+      fixed < 0n ||
+      estimated60Second < 0n ||
+      estimated60Second > MAXIMUM_MINOR ||
+      tariff.currency !== 'UGX'
+    ) {
+      return { status: 'UNAVAILABLE' };
+    }
+    return {
+      status: 'PUBLISHED',
+      tariff: {
+        id: tariff.id,
+        name: tariff.name,
+        currency: tariff.currency,
+        ratePerSecondMinor: rate.toString(),
+        fixedChargeMinor: fixed.toString(),
+        estimated60SecondMinor: estimated60Second.toString(),
+        effectiveFrom: tariff.effectiveFrom.toISOString(),
+        effectiveUntil: tariff.effectiveUntil?.toISOString() ?? null,
+      },
+    };
+  } catch {
+    return { status: 'UNAVAILABLE' };
+  }
 }
 
 @Controller()
@@ -292,6 +342,24 @@ export class TariffController {
 
     const tariffs = await this.tariff.listTariffs(organizationId);
     return tariffs.map(toListedTariffResponse);
+  }
+
+  /**
+   * `GET /organizations/:organizationId/voice-pricing`
+   *
+   * Customer-facing pricing discovery returns only the currently effective
+   * approved tariff. Drafts, revoked tariffs and future windows are never
+   * published through this route.
+   */
+  @Get('organizations/:organizationId/voice-pricing')
+  @UseGuards(...Protected)
+  @RequireAcceptedTerms()
+  @RequireOrganizationPermission('billing:read')
+  async publishedVoicePricing(
+    @CurrentOrganization() context: { readonly organizationId: string },
+  ): Promise<PublishedVoicePricingResponse> {
+    const tariff = await this.tariff.findApprovedTariff(context.organizationId, new Date());
+    return toPublishedVoicePricingResponse(tariff);
   }
 
   /**
