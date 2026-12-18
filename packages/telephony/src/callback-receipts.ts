@@ -77,11 +77,7 @@ export interface CallbackSettlementInput {
 
 /** Outcome of an optional usage settlement side effect. */
 export type CallbackSettlementOutcome =
-  | 'SETTLED'
-  | 'UNBILLABLE'
-  | 'NO_QUOTE'
-  | 'INSUFFICIENT_FUNDS'
-  | 'RECONCILIATION_PENDING';
+  'SETTLED' | 'UNBILLABLE' | 'NO_QUOTE' | 'INSUFFICIENT_FUNDS' | 'RECONCILIATION_PENDING';
 
 /**
  * Optional side effect supplied by the application. It is invoked inside the
@@ -115,7 +111,11 @@ function providerDurationOf(value: number | undefined): number | null {
 
 /** Dispatch owns the transaction and supplies trusted source and tenant keys. */
 export async function bindCallbackSession(
-  tx: CallSql, source: string, session: string, organizationId: string, attemptId: string,
+  tx: CallSql,
+  source: string,
+  session: string,
+  organizationId: string,
+  attemptId: string,
 ): Promise<void> {
   const namespace = parseCallbackSource(opaque(source, 64));
   const sessionId = opaque(session, 160);
@@ -151,8 +151,11 @@ export class CallbackReceipts {
     options: ReceiveSyntheticOptions = {},
   ): Promise<SyntheticReceiptResult> {
     const sessionId = opaque(input.sessionId, 160);
-    if (!Object.hasOwn(CALL_TRANSITIONS, input.state) ||
-        !(input.occurredAt instanceof Date) || !Number.isFinite(input.occurredAt.getTime()))
+    if (
+      !Object.hasOwn(CALL_TRANSITIONS, input.state) ||
+      !(input.occurredAt instanceof Date) ||
+      !Number.isFinite(input.occurredAt.getTime())
+    )
       throw new CallPersistenceError('invalid_request');
 
     if (options.enforceChronology) {
@@ -169,7 +172,11 @@ export class CallbackReceipts {
     }
 
     const eventKey = fingerprint([
-      1, CALLBACK_SOURCES.synthetic, sessionId, input.state, input.occurredAt.toISOString(),
+      1,
+      CALLBACK_SOURCES.synthetic,
+      sessionId,
+      input.state,
+      input.occurredAt.toISOString(),
     ]);
     const receivedAt = new Date();
     await this.receive({
@@ -206,8 +213,15 @@ export class CallbackReceipts {
   }
 
   /** Dispatch supplies both tenant keys. A session may never be rebound. */
-  async bindSession(source: string, session: string, organizationId: string, attemptId: string): Promise<void> {
-    await this.db.$transaction((tx) => bindCallbackSession(tx, source, session, organizationId, attemptId));
+  async bindSession(
+    source: string,
+    session: string,
+    organizationId: string,
+    attemptId: string,
+  ): Promise<void> {
+    await this.db.$transaction((tx) =>
+      bindCallbackSession(tx, source, session, organizationId, attemptId),
+    );
   }
 
   async due(): Promise<string[]> {
@@ -305,17 +319,39 @@ export class CallbackReceipts {
 
   /** Seeds and processes due settlement reconciliations. Bounded and idempotent. */
   async processReconciliations(): Promise<number> {
-    const settlement = this.options.settlement as unknown as {
-      seedReconciliationsFromReceipts?: (tx: CallSql, limit?: number) => Promise<number>;
-      dueReconciliations?: (tx: CallSql, limit?: number) => Promise<Array<{
-        organization_id: string; attempt_id: string; source: string; session_id: string;
-        receipt_event_key: string; requested_state: string; provider_duration_seconds: number | null;
-      }>>;
-      reconcile?: (tx: CallSql, input: {
-        organization_id: string; attempt_id: string; source: string; session_id: string;
-        receipt_event_key: string; requested_state: string; provider_duration_seconds: number | null;
-      }) => Promise<string>;
-    } | undefined;
+    const settlement = this.options.settlement as unknown as
+      | {
+          seedReconciliationsFromReceipts?: (tx: CallSql, limit?: number) => Promise<number>;
+          dueReconciliations?: (
+            tx: CallSql,
+            limit?: number,
+          ) => Promise<
+            Array<{
+              organization_id: string;
+              attempt_id: string;
+              source: string;
+              session_id: string;
+              receipt_event_key: string;
+              requested_state: string;
+              provider_duration_seconds: number | null;
+              occurred_at: Date;
+            }>
+          >;
+          reconcile?: (
+            tx: CallSql,
+            input: {
+              organization_id: string;
+              attempt_id: string;
+              source: string;
+              session_id: string;
+              receipt_event_key: string;
+              requested_state: string;
+              provider_duration_seconds: number | null;
+              occurred_at: Date;
+            },
+          ) => Promise<string>;
+        }
+      | undefined;
     if (!settlement?.dueReconciliations || !settlement.reconcile) return 0;
 
     await this.db.$transaction(async (tx) => {

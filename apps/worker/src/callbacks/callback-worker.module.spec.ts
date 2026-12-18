@@ -124,6 +124,7 @@ describe('callback worker composition gates', () => {
       receipt_event_key: 'a'.repeat(64),
       requested_state: 'COMPLETED',
       provider_duration_seconds: 2,
+      occurred_at: new Date('2026-11-23T10:00:00.000Z'),
     };
     const stub = {
       settle: vi.fn(async () => 'SETTLED' as const),
