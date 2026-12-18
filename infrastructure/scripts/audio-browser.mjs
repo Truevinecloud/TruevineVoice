@@ -310,6 +310,27 @@ try {
       .getByLabel('Elapsed recording time')
       .filter({ hasText: /^0:0[1-9]$/ })
       .waitFor();
+    for (const width of [320, 375, 390, 480, 768, 900, 1024, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: width < 500 ? 700 : 900 });
+      const fits = await page.getByLabel('Elapsed recording time').evaluate((timer) => {
+        const modal = timer.closest('[role="dialog"]');
+        const range = timer.ownerDocument.createRange();
+        range.selectNodeContents(timer);
+        return (
+          range.getClientRects().length === 1 &&
+          modal.scrollWidth <= modal.clientWidth &&
+          [...modal.querySelectorAll('button')].every((button) => {
+            const rect = button.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= timer.ownerDocument.documentElement.clientWidth;
+          })
+        );
+      });
+      assert.ok(fits, `Recording timer or controls overflow at ${width}px`);
+      if ([390, 768, 1440].includes(width)) {
+        await page.screenshot({ path: `audio-browser-artifacts/recorder-${width}.png` });
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Stop recording' }).click();
     await page.getByLabel('Recording preview', { exact: true }).waitFor();
     assert.equal(uploadRequests, 0);

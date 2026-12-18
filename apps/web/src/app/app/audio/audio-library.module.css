@@ -149,10 +149,21 @@
 }
 
 .recording {
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
   background: #fff6f4;
   color: #853830;
+}
+
+.recording time {
+  white-space: nowrap;
+}
+
+.actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .recording meter {
