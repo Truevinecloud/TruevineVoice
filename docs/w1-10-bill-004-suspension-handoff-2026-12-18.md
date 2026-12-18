@@ -82,14 +82,14 @@ Resume only after the owner explicitly confirms the suspension is lifted:
 
 The authoritative `Truevine_Voice_MVP_Workplan_v4.csv` identifies:
 
-| Field | Value |
-| --- | --- |
-| Task | **W1-02 — Create/confirm monorepo** |
-| Priority | **P0** |
-| Dependency | W1-01 |
-| Acceptance | Fresh clone runs locally |
-| Owner/lane | Backend/DevOps |
-| Workplan status | In Progress |
+| Field            | Value                                                                                      |
+| ---------------- | ------------------------------------------------------------------------------------------ |
+| Task             | **W1-02 — Create/confirm monorepo**                                                        |
+| Priority         | **P0**                                                                                     |
+| Dependency       | W1-01                                                                                      |
+| Acceptance       | Fresh clone runs locally                                                                   |
+| Owner/lane       | Backend/DevOps                                                                             |
+| Workplan status  | In Progress                                                                                |
 | Current evidence | Workspaces and exact-SHA build pass; fresh-clone/local-startup evidence remains unverified |
 
 No dedicated W1-02 branch/worktree or open PR was found during this handoff.
