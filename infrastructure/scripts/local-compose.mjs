@@ -31,10 +31,42 @@ export function localBindHostFromEnv(
   environment = process.env,
   envFile = resolve(REPOSITORY_ROOT, '.env'),
 ) {
+  return localComposeConfig(environment, envFile).bindHost;
+}
+
+function localEnvValue(environment, envFileContents, key, fallback) {
+  return environment[key]?.trim() || readDotEnvValue(envFileContents, key) || fallback;
+}
+
+function assertPort(value, key) {
+  if (!/^(?:[1-9]\d{0,4})$/u.test(value) || Number(value) > 65535) {
+    throw new Error(`${key} must be a TCP port from 1 to 65535; received ${value}.`);
+  }
+  return value;
+}
+
+export function localComposeConfig(
+  environment = process.env,
+  envFile = resolve(REPOSITORY_ROOT, '.env'),
+) {
+  const envFileContents = existsSync(envFile) ? readFileSync(envFile, 'utf8') : '';
   const fileValue = existsSync(envFile)
-    ? readDotEnvValue(readFileSync(envFile, 'utf8'), 'LOCAL_BIND_HOST')
+    ? readDotEnvValue(envFileContents, 'LOCAL_BIND_HOST')
     : undefined;
-  return assertLoopbackBindHost(environment.LOCAL_BIND_HOST?.trim() || fileValue || '127.0.0.1');
+  const bindHost = assertLoopbackBindHost(
+    environment.LOCAL_BIND_HOST?.trim() || fileValue || '127.0.0.1',
+  );
+  return {
+    bindHost,
+    postgresPort: assertPort(
+      localEnvValue(environment, envFileContents, 'POSTGRES_PORT', '55432'),
+      'POSTGRES_PORT',
+    ),
+    redisPort: assertPort(
+      localEnvValue(environment, envFileContents, 'REDIS_PORT', '56379'),
+      'REDIS_PORT',
+    ),
+  };
 }
 
 export function composeArguments(
@@ -45,16 +77,20 @@ export function composeArguments(
   return ['compose', '-p', projectName, '-f', composeFile, ...args];
 }
 
-function createComposeFile(bindHost) {
+export function composeFileContents({ bindHost, postgresPort, redisPort }) {
   const source = readFileSync(BASE_COMPOSE_FILE, 'utf8');
   const postgresCount = source.split(POSTGRES_BIND_PREFIX).length - 1;
   const redisCount = source.split(REDIS_BIND_PREFIX).length - 1;
   if (postgresCount !== 1 || redisCount !== 1) {
     throw new Error('The local Compose bind templates changed; refusing to rewrite them.');
   }
-  const contents = source
-    .replace(POSTGRES_BIND_PREFIX, `${bindHost}:${'${POSTGRES_PORT:-55432}'}`)
-    .replace(REDIS_BIND_PREFIX, `${bindHost}:${'${REDIS_PORT:-56379}'}`);
+  return source
+    .replace(POSTGRES_BIND_PREFIX, `${bindHost}:${postgresPort}`)
+    .replace(REDIS_BIND_PREFIX, `${bindHost}:${redisPort}`);
+}
+
+function createComposeFile(config) {
+  const contents = composeFileContents(config);
   const directory = mkdtempSync(resolve(tmpdir(), 'truevine-compose-'));
   const file = resolve(directory, 'docker-compose.yml');
   writeFileSync(file, contents);
@@ -62,8 +98,8 @@ function createComposeFile(bindHost) {
 }
 
 export async function runCompose(args, options = {}) {
-  const bindHost = localBindHostFromEnv(options.environment ?? process.env, options.envFile);
-  const generated = createComposeFile(bindHost);
+  const config = localComposeConfig(options.environment ?? process.env, options.envFile);
+  const generated = createComposeFile(config);
   const environment = options.environment ?? process.env;
   try {
     const child = spawn(

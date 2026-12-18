@@ -23,7 +23,7 @@ Stage E is the only stage that exercises exactly that over HTTP.
 ## 1. Preconditions
 
 - A Linux host (or Windows with Docker Desktop) where `docker` is on `PATH` and
-  `docker compose` can start the repository stack.
+  `npm run infra:up` can start the repository stack.
 - Repository checkout plus `npm ci`, `npm run prisma:generate`.
 - `.env` copied from `.env.example` (gitignored). `EMAIL_TRANSPORT=development`
   keeps mail in `./.email-capture/`.
@@ -33,7 +33,7 @@ Stage E is the only stage that exercises exactly that over HTTP.
 ```bash
 npm ci
 npm run prisma:generate
-docker compose up -d --wait     # or: npm run infra:up
+npm run infra:up
 ```
 
 ## 2. Stage A — static and unit gates (fast, run first)
@@ -74,11 +74,11 @@ the Compose stack, so a staging run is a pre-flight confirmation rather than the
 first execution.
 
 ```bash
-docker compose up -d --wait
+npm run infra:up
 npm run prisma:migrate:deploy
 npm run build:packages && npm run build:api
 npm run test:e2e
-docker compose down --volumes
+npm run infra:reset
 ```
 
 Required environment: `DATABASE_URL` (loopback, port `55432`) and `REDIS_URL`
@@ -208,7 +208,7 @@ support.
 - The PASS/FAIL lines from `verify:journey`, `verify:boundaries`,
   `verify:frontend`.
 - The Stage E result per row, plus the audit rows for the ADMIN refusals.
-- `docker compose down --volumes` output showing the stack was discarded.
+- `npm run infra:reset` output showing the stack was discarded.
 
 No passphrase, activation token or invitation link belongs in any of it.
 

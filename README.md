@@ -358,8 +358,11 @@ npm run infra:up
 
 The `npm run infra:*` commands validate `LOCAL_BIND_HOST`, derive a unique
 Compose project name from the absolute clone path, and then invoke
-`docker compose`. This keeps same-basename clones from sharing containers or
-named volumes. `docker-compose.yml` reads `LOCAL_BIND_HOST`, `POSTGRES_PORT` and `REDIS_PORT` from `.env`. The
+`docker compose` with a generated local Compose file. This keeps same-basename
+clones from sharing containers or named volumes. The checked-in
+`docker-compose.yml` is fixed to the safe `127.0.0.1` bind; the wrapper reads
+`LOCAL_BIND_HOST`, `POSTGRES_PORT` and `REDIS_PORT` from `.env` when generating
+the local file. The
 container ports stay fixed at 5432 and 6379; only the published host ports
 change. Both services publish on the configured loopback address only, so local
 infrastructure is not reachable from the local network. If the standard
@@ -372,15 +375,15 @@ commands rather than invoking Compose directly.
 npm run infra:up
 
 # 5. Confirm both services are up
-docker compose ps
+npm run infra:ps
 ```
 
 Expected — both `healthy`, on the ports from your `.env`:
 
 ```
-NAME                    IMAGE                                              STATUS         PORTS
-<project>-postgres-1     public.ecr.aws/docker/library/postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
-<project>-redis-1        public.ecr.aws/docker/library/redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
+NAME                                  IMAGE                                              STATUS         PORTS
+truevine-<path-hash>-postgres-1      public.ecr.aws/docker/library/postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
+truevine-<path-hash>-redis-1         public.ecr.aws/docker/library/redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
 ```
 
 ```bash

@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { composeArguments, localBindHostFromEnv, projectNameForPath } from './local-compose.mjs';
+import {
+  composeArguments,
+  composeFileContents,
+  localComposeConfig,
+  projectNameForPath,
+} from './local-compose.mjs';
 
 describe('local Compose wrapper', () => {
   it('derives different project names for different clone paths', () => {
@@ -26,10 +31,21 @@ describe('local Compose wrapper', () => {
   it('validates the bind host from the repository environment file', () => {
     const root = mkdtempSync(join(tmpdir(), 'truevine-compose-env-'));
     const envFile = join(root, '.env');
-    writeFileSync(envFile, 'LOCAL_BIND_HOST=127.0.0.2\n');
-    expect(localBindHostFromEnv({}, envFile)).toBe('127.0.0.2');
+    writeFileSync(
+      envFile,
+      'LOCAL_BIND_HOST=127.0.0.2\nPOSTGRES_PORT=55433\nREDIS_PORT=56383\n',
+    );
+    const config = localComposeConfig({}, envFile);
+    expect(config).toEqual({
+      bindHost: '127.0.0.2',
+      postgresPort: '55433',
+      redisPort: '56383',
+    });
+    const contents = composeFileContents(config);
+    expect(contents).toContain("'127.0.0.2:55433:5432'");
+    expect(contents).toContain("'127.0.0.2:56383:6379'");
 
     writeFileSync(envFile, 'LOCAL_BIND_HOST=0.0.0.0\n');
-    expect(() => localBindHostFromEnv({}, envFile)).toThrow(/LOCAL_BIND_HOST/);
+    expect(() => localComposeConfig({}, envFile)).toThrow(/LOCAL_BIND_HOST/);
   });
 });
