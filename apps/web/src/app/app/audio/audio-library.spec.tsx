@@ -452,6 +452,20 @@ describe('audio library UI', () => {
     expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
   });
 
+  it('reports a recorder interruption without claiming permission was denied', async () => {
+    const start = vi.spyOn(FakeMediaRecorder.prototype, 'start');
+    try {
+      await startRecordingFlow();
+      await act(async () => start.mock.contexts[0]!.onerror?.());
+      const dialog = container.querySelector('[role="dialog"]');
+      expect(dialog?.textContent).toContain('Recording was interrupted');
+      expect(dialog?.textContent).not.toContain('permission was denied');
+      expect(api.upload).not.toHaveBeenCalled();
+    } finally {
+      start.mockRestore();
+    }
+  });
+
   it('rejects an empty recording', async () => {
     FakeMediaRecorder.emptyNext = true;
     await startRecordingFlow();

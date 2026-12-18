@@ -61,3 +61,8 @@ All three WAV uploads POST recordings 201, library GET 200, Ready 5/5. Baseline 
 
 ## Recorder milestone 2026-12-18, production 9a9674a
 Chrome played all 3 WAVs. Synthetic Web Audio stream confirmed in main world after cancelling an unverified microphone attempt without saving. Native MediaRecorder auto-stop decoded 300s, stored 299931ms, 4830599 bytes, 863046e7-c076-4e19-aad3-5d58902f51db. Track inactive. Paused 30s test decoded 30s, stored 29942ms, 483296 bytes, 8b784323-a20b-46d2-ba88-775472122652. Quota 7 files 22882607 bytes. Preview seek, replay, mute, discard/keep, simulated network error and retry exercised. Double retry dispatched two 201s, one asset. Timer advanced during pause and floored totals showed 4:59 and 0:29. Missing actions CSS and unstyled Stop/Save. Fix pending. Ten recording widths checked for overflow, PNGs local under .fe-007-acceptance.
+
+## Production recordings complete on 9a9674a, release retest pending
+- 71d93e72-e72f-4236-bd82-d3e68a0afdb5 1932394 bytes 119932ms decoded 120s, total 24815001.
+- a1a05d8f-fb97-4d11-b02f-096d037bcbc4 965362 bytes 59882ms decoded 59.94s, total 25780363.
+All four microphone streams inactive. Refresh confirmed all descriptions and names and 9 Ready. Browser download FE007-Mic-30.weba 483296 bytes SHA256 da14b8db218fba758e7c890d633536bd54c0689ee623a5af84caf5d7b73d520c matched HTTP 200 body decoded to 30s. No customer or synthetic assets deleted. Simulated denial correct, recorder error wrongly presented as denial. PR #346 covers timing, actions, duplicate submissions and error handling. Local npm test --workspace apps/web -- audio-library.spec.tsx blocked at Rolldown startup. Hosted CI mandatory. Protected owner authorization and live audit evidence outstanding. NO-GO.

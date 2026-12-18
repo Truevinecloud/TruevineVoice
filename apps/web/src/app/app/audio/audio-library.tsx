@@ -786,11 +786,11 @@ export function AudioLibrary({
       setPaused(false);
       stream.getTracks().forEach((track) => track.stop());
       recorder.current = null;
-      setMicStatus('denied');
+      setMicStatus('idle');
       if (!mounted.current) return;
       setRecording(false);
       setRecordedBlob(null);
-      setError('Recording was interrupted. Discard it and try again.');
+      setError('Recording was interrupted. Start a new recording.');
     };
     instance.onstop = () => {
       clearTimer();
@@ -1589,7 +1589,8 @@ export function AudioLibrary({
               </button>
             </div>
             <div className={styles.modalBody}>
-              {micStatus !== 'idle' && micStatus !== 'granted' && (
+              {!recordedBlob && micStatus === 'idle' && error && <p role="alert">{error}</p>}
+              {micStatus !== 'idle' && micStatus !== 'granted' && micStatus !== 'requesting' && (
                 <div className={styles.modalError} role="alert">
                   <ContactIcon name="alert" size={13} />
                   <span>
