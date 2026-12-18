@@ -58,3 +58,6 @@ All three WAV uploads POST recordings 201, library GET 200, Ready 5/5. Baseline 
 - 6fa23caf-1fdb-4722-a4a3-e35c0ee1b106 5242880 bytes 109226 ms total 7082952
 - 6098988f-2bbe-4042-807e-ca92080b7243 10485760 bytes 218452 ms total 17568712
 10485762-byte and 301s (9632044-byte) clips rejected in UI. No deletions. Live synthetic five-minute recorder test underway. In progress.
+
+## Recorder milestone 2026-12-18, production 9a9674a
+Chrome played all 3 WAVs. Synthetic Web Audio stream confirmed in main world after cancelling an unverified microphone attempt without saving. Native MediaRecorder auto-stop decoded 300s, stored 299931ms, 4830599 bytes, 863046e7-c076-4e19-aad3-5d58902f51db. Track inactive. Paused 30s test decoded 30s, stored 29942ms, 483296 bytes, 8b784323-a20b-46d2-ba88-775472122652. Quota 7 files 22882607 bytes. Preview seek, replay, mute, discard/keep, simulated network error and retry exercised. Double retry dispatched two 201s, one asset. Timer advanced during pause and floored totals showed 4:59 and 0:29. Missing actions CSS and unstyled Stop/Save. Fix pending. Ten recording widths checked for overflow, PNGs local under .fe-007-acceptance.
