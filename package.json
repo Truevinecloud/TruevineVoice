@@ -91,6 +91,8 @@
         "test:rbac-ci:checks": "vitest run --config infrastructure/vitest.config.mts infrastructure/scripts/rbac-database-ci.spec.ts",
         "test:restore-integration:checks": "vitest run --config infrastructure/vitest.config.mts infrastructure/scripts/restore-integration.spec.ts",
         "test:backup": "node infrastructure/scripts/run-backup-tests.mjs",
+        "test:backup:host": "vitest run --config infrastructure/vitest.config.mts infrastructure/backup/host-automation.spec.ts",
+        "backup:host:capacity": "bash infrastructure/backup/measure-host-capacity.sh",
         "test:rehearsal": "node infrastructure/scripts/run-rbac-001-rehearsal.mjs",
         "deploy:release": "bash infrastructure/scripts/deploy.sh",
         "deploy:rollback": "bash infrastructure/scripts/deploy.sh --rollback",

@@ -1,6 +1,10 @@
 import { createHash, createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
+const APPROVED_BUCKET = 'truevinevoice-prod-backups';
+const APPROVED_KEY_PREFIX = 'prod/postgres';
+const APPROVED_CONFIG_PREFIX = 'prod/config';
+
 try {
   const settings = JSON.parse(readFileSync(process.argv[2], 'utf8'));
   const { accountId, accessKeyId, secretAccessKey, bucket, endpoint, keyPrefix, configPrefix } =
@@ -22,6 +26,9 @@ try {
     ![accountId, `${accountId}.eu`, `${accountId}.us`, `${accountId}.fedramp`].some(
       (host) => url.hostname === `${host}.r2.cloudflarestorage.com`,
     ) ||
+    bucket !== APPROVED_BUCKET ||
+    keyPrefix !== APPROVED_KEY_PREFIX ||
+    configPrefix !== APPROVED_CONFIG_PREFIX ||
     ![accessKeyId, secretAccessKey, bucket, keyPrefix, configPrefix].every(
       (value) => typeof value === 'string' && value.length > 0,
     )

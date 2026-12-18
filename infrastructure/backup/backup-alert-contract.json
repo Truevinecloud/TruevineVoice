@@ -1,0 +1,18 @@
+{
+  "service": "truevine-backup-freshness",
+  "schedule": "06:00 UTC daily",
+  "freshnessThresholdHours": 30,
+  "failureConditions": [
+    "missing status file",
+    "state is not ok",
+    "non-zero exit_code",
+    "invalid or non-positive archive sizes",
+    "malformed, future-dated or stale timestamp"
+  ],
+  "syntheticTestLabel": "truevine-backup-freshness-synthetic",
+  "delivery": {
+    "route": "<owner-approved-alert-route>",
+    "acknowledgementRequired": true
+  },
+  "prohibitedValues": ["credentials", "age private keys", "database URLs", "customer identifiers"]
+}

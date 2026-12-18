@@ -26,6 +26,48 @@ Native Redis carries coordination state. The configuration backup does not
 treat Redis data as the source of record. Docker fixture support exists for
 GitHub-hosted tests and isolated recovery only.
 
+## Activation preparation
+
+- `r2-lock-rules.json` is the non-secret two-day lock policy for both backup
+  prefixes.
+- `r2-signer.json.example` is the placeholder-only signer configuration
+  template. `r2-signer-policy.json` records the exact bucket-scoped parent
+  permission and exact-object temporary credential contract. Never replace
+  placeholders with credentials in the repository.
+- The parent R2 token is Object Read & Write because that is Cloudflare's
+  bucket-scoped parent permission for local temporary-credential signing; it
+  stays only on the signer. Production receives no parent token and receives
+  only exact-object `PutObject`/`GetObject` temporary credentials.
+- `generate-install-manifest.sh` creates the checksum manifest for the
+  independently installed backup artifact.
+- `postgres-preflight.sh` performs the approved read-only role, version,
+  privilege and `pg_dump --schema-only` checks.
+- `backup-alert-contract.json` defines the non-secret freshness failure
+  contract and synthetic-test label; the alert route remains owner-approved
+  configuration.
+
+Use these artifacts with the
+[production activation runbook](../../docs/runbooks/production-backup-activation.md)
+only after the external bucket, signer, custody and recovery approvals exist.
+
+## Independent host automation
+
+The prepared [independent-host provisioning runbook](../../docs/runbooks/backup-host-provisioning.md)
+documents the plan-first, approval-bound scripts:
+
+| Script | Purpose |
+| --- | --- |
+| `provision-host.sh` | Harden a dedicated AMD64/ARM64 signer or recovery host |
+| `generate-host-manifest.sh` | Create a role-specific non-secret artifact manifest |
+| `install-backup-role.sh` | Install reviewed tooling and private role files by path |
+| `install-signer-ssh-client.sh` | Install production's pinned signer SSH boundary without connecting |
+| `accept-backup-host.sh` | Read-only host, SSH, firewall and file-permission acceptance |
+| `measure-host-capacity.sh` | Read-only recovery capacity calculation with safety margin |
+
+All mutating scripts require `--apply` plus an expiring owner approval record.
+They do not provision cloud resources, create credentials, enable backup timers
+or contact R2 during preparation.
+
 The approved retention target is the union of 14 daily, 4 weekly and 3 monthly
 points, pending reconciliation with authoritative Section 31. The off-host
 retention operator selects the newest complete point in each distinct UTC day,

@@ -1,8 +1,9 @@
 # BILL-004 voice usage pricing and charging
 
-Status: implementation complete locally as of 2026-12-17. No production tariff
-has been approved, no live provider call has been placed, and no live wallet
-has been charged by this change.
+Status: **In Progress — Blocked.** Implementation is complete in the repository,
+but production deployment and financial acceptance remain suspended. No
+production tariff has been approved, no live provider call has been placed, and
+no live wallet has been charged by this change.
 
 ## Implemented boundary
 

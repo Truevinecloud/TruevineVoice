@@ -879,7 +879,7 @@ echo
 echo "=== 15. retention maths (7 daily / 4 weekly / 3 monthly) ==="
 signer_settings="$WORK/signer.json"
 cat > "$signer_settings" <<'JSON'
-{"accountId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accessKeyId":"fixture-id","secretAccessKey":"fixture-only","bucket":"test","endpoint":"https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com","keyPrefix":"prod/postgres","configPrefix":"prod/config"}
+{"accountId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","accessKeyId":"fixture-id","secretAccessKey":"fixture-only","bucket":"truevinevoice-prod-backups","endpoint":"https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.r2.cloudflarestorage.com","keyPrefix":"prod/postgres","configPrefix":"prod/config"}
 JSON
 signer_stamp=$(date -u +%Y%m%dT%H%M%SZ)
 if SSH_ORIGINAL_COMMAND="$signer_stamp" node "$HERE/mint-r2-upload.mjs" "$signer_settings" |
@@ -910,6 +910,13 @@ if SSH_ORIGINAL_COMMAND=20200101T020000Z node "$HERE/mint-r2-upload.mjs" "$signe
   bad "R2 signer issued a credential for a historical point"
 else
   ok "R2 signer rejects historical points"
+fi
+bad_signer_settings="$WORK/signer-bad-prefix.json"
+sed 's/"keyPrefix":"prod\/postgres"/"keyPrefix":"prod\/other"/' "$signer_settings" > "$bad_signer_settings"
+if SSH_ORIGINAL_COMMAND="$signer_stamp" node "$HERE/mint-r2-upload.mjs" "$bad_signer_settings" >/dev/null 2>&1; then
+  bad "R2 signer accepted an unapproved prefix"
+else
+  ok "R2 signer rejects an unapproved prefix"
 fi
 
 monitor="$HERE/monitor-backup.sh"

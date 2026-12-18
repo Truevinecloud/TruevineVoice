@@ -13,6 +13,7 @@ Operational procedures for Truevine Voice: what to do when something breaks.
 | [Support-access audit failure monitoring](./support-access-audit-alerting.md) | Event collection, alerting requirements and verification evidence |
 | [First Platform Owner bootstrap](./platform-owner-bootstrap.md) | Approval, private activation, one-time claim and interrupted execution |
 | [PostgreSQL and Redis recovery](./postgres-redis-recovery.md) | Backup, verified restore, volume recreation, datastore isolation |
+| [Independent backup-host provisioning](./backup-host-provisioning.md) | Plan-first signer/recovery host hardening, custody and acceptance |
 | [Deployment audit](./deployment-audit.md) | Recorded findings from the initial deployment audit |
 | [RBAC-001 staging rehearsal](./rbac-001-staging-rehearsal.md) | Rehearsing the RBAC-001 migrations on a disposable database, and preflighting production |
 

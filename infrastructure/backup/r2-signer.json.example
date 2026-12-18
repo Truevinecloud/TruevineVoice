@@ -1,0 +1,9 @@
+{
+  "accountId": "12c61e809c4756b387f2639f0e84fbcf",
+  "accessKeyId": "<dedicated-r2-parent-read-write-access-key-id>",
+  "secretAccessKey": "<dedicated-r2-parent-read-write-secret>",
+  "bucket": "truevinevoice-prod-backups",
+  "endpoint": "https://12c61e809c4756b387f2639f0e84fbcf.r2.cloudflarestorage.com",
+  "keyPrefix": "prod/postgres",
+  "configPrefix": "prod/config"
+}
