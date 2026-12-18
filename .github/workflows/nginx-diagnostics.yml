@@ -74,6 +74,15 @@ jobs:
             test -r /etc/nginx/sites-available/voice.truevinecloud.online && echo "customer config readable" || echo "customer config not readable"
 
             echo ""
+            echo "=== LIVE CUSTOMER AND MAIN NGINX CONFIG (read-only) ==="
+            echo "--- customer vhost ---"
+            cat /etc/nginx/sites-available/voice.truevinecloud.online 2>&1 || echo "customer config not readable"
+            echo "--- main nginx.conf ---"
+            cat /etc/nginx/nginx.conf 2>&1 || echo "main config not readable"
+            echo "--- grep body directives in /etc/nginx ---"
+            grep -RInE 'client_max_body_size|client_body_buffer_size|client_body_temp_path' /etc/nginx 2>/dev/null || echo "none found or unreadable"
+
+            echo ""
             echo "=== EFFECTIVE CUSTOMER SERVER BLOCK AND BODY/PROXY DIRECTIVES ==="
             nginx -T 2>&1 | awk '
               /server_name[[:space:]]+voice\.truevinecloud\.online;/ { inblock=1 }
