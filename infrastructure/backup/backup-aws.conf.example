@@ -1,0 +1,3 @@
+[profile truevine-upload]
+region = auto
+credential_process = /usr/bin/bash /opt/truevine-backup/current/infrastructure/backup/request-r2-upload.sh

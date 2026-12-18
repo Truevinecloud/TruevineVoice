@@ -1,0 +1,45 @@
+{
+  "name": "truevine-backup-signer-parent",
+  "bucket": "truevinevoice-prod-backups",
+  "parentToken": {
+    "cloudflarePermission": "Object Read & Write",
+    "resourceScope": "this bucket only",
+    "otherBuckets": false,
+    "adminReadWrite": false,
+    "adminReadOnly": false,
+    "catalogAccess": false,
+    "storedOn": "independently administered signer host only"
+  },
+  "temporaryCredential": {
+    "ttlSeconds": 3600,
+    "actions": [
+      "PutObject",
+      "GetObject"
+    ],
+    "paths": {
+      "prefixPaths": [],
+      "objectPaths": [
+        "prod/postgres/{timestamp}.dump.age",
+        "prod/postgres/{timestamp}.manifest.json.age",
+        "prod/config/config-{timestamp}.tar.gz.age"
+      ]
+    },
+    "deniedActions": [
+      "DeleteObject",
+      "DeleteObjects",
+      "ListObjectsV2",
+      "ListBuckets",
+      "CreateBucket",
+      "DeleteBucket",
+      "PutBucketPolicy",
+      "PutBucketLifecycleConfiguration",
+      "PutBucketLock"
+    ]
+  },
+  "endpoint": {
+    "locationHint": "weur",
+    "jurisdiction": "automatic/default; not EU-restricted",
+    "standard": "https://12c61e809c4756b387f2639f0e84fbcf.r2.cloudflarestorage.com",
+    "euJurisdictional": "https://<account-id>.eu.r2.cloudflarestorage.com"
+  }
+}

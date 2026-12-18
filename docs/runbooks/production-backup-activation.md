@@ -1,9 +1,13 @@
 # W1-10 production backup activation
 
 **In Progress.** Approve the reviewed deployment SHA, private R2 bucket and
-jurisdiction, signer host, recovery host, custody, alert routing and PostgreSQL
-access before running the commands. This procedure is separate from application
-CI/CD. Use the approved release artifact wherever `SOURCE` appears.
+location/endpoint, signer host, recovery host, custody, alert routing and
+PostgreSQL access before running the commands. An existing bucket may be used
+only after its private-access, location/endpoint and lock configuration are
+read back and recorded. A separate legal or owner residency decision is
+required only if one is applicable; recovered Section 31 does not require EU
+jurisdiction. This procedure is separate from application CI/CD. Use the
+approved release artifact wherever `SOURCE` appears.
 
 ## Production installation
 
@@ -75,6 +79,30 @@ for name in "${units[@]}"; do
 done
 ```
 
+The reviewed release also contains non-secret activation helpers:
+
+```bash
+# Generate this on an independently verified checkout before copying it to
+# the VPS. The output contains checksums only.
+"$SOURCE/infrastructure/backup/generate-install-manifest.sh" \
+  "$SOURCE" "$TRUSTED_CHECKSUMS"
+
+# For a newly approved bucket, apply the complete policy from the
+# administrative storage host only. Do not run this until the bucket and
+# jurisdiction have been approved.
+LOCK_RULES="$SOURCE/infrastructure/backup/r2-lock-rules.json"
+wrangler r2 bucket lock set "$BUCKET" --file "$LOCK_RULES"
+wrangler r2 bucket lock list "$BUCKET"
+```
+
+For an existing bucket, list and record the current rules before any change.
+Do not use `lock set`/`locks replace` to make it match the repository policy
+until the storage owner has explicitly approved removal or shortening of every
+omitted rule. Cloudflare gives the longest retention rule precedence when rules
+overlap; preserving an existing indefinite rule is safer than silently
+weakening it. An additive `prod/config/` rule may be applied only as a separate
+owner-approved configuration change, followed by a readback.
+
 Generate the checksum manifest for these eight paths on an independent trusted
 checkout of the reviewed SHA. Include paths relative to the release root and
 provision the manifest into a root-owned directory on the VPS. Use the same
@@ -144,16 +172,127 @@ After the DBA validates the configuration with `pg_hba_file_rules` and
 access other application databases. Resolve missing read access with explicit
 grants or reviewed policy. An incomplete dump is a failed backup.
 
+After the role and authentication mapping are approved, run the release
+preflight as the backup OS account. It performs no grants, reloads, writes or
+application queries:
+
+```bash
+sudo -u truevine-backup \
+  env BACKUP_PG_BIN_DIR=/usr/lib/postgresql/18/bin \
+      BACKUP_PG_HOST=/var/run/postgresql \
+      BACKUP_PG_PORT=5432 \
+      BACKUP_PG_DB=truevine_voice \
+      BACKUP_PG_ROLE=truevine_backup \
+  bash /opt/truevine-backup/current/infrastructure/backup/postgres-preflight.sh
+```
+
+Expected output is one sanitized `PASS` line with
+`server_version_num=180007` and `read_only_tables=0`.
+
 ## R2 and key custody
 
-After resource approval, create a dedicated private R2 bucket with no public
-endpoint or public access. Use the jurisdiction endpoint and region `auto`.
-Apply two-day bucket locks (`172800` seconds) to `prod/postgres/` and
-`prod/config/`. Use the separately administered storage configuration identity
-on the admin host. For a new dedicated bucket, save this policy and apply it with
+### Signer-host readiness gate
+
+Do not create the Cloudflare token until all of these are recorded:
+
+1. The signer is an independently administered Linux host, not production or
+   the recovery host, with a pinned SSH host key and a dedicated
+   `truevine-backup-signer` account.
+2. The bucket's exact standard endpoint and automatic/default placement are
+   approved. The confirmed endpoint is
+   `https://12c61e809c4756b387f2639f0e84fbcf.r2.cloudflarestorage.com`.
+   `WEUR` does not select the `.eu` endpoint, and recovered Section 31 does
+   not require that jurisdiction.
+3. The bucket lock readback shows both `prod/postgres/` and `prod/config/`
+   enabled with `maxAgeSeconds: 172800`.
+
+The current repository evidence does not yet confirm all three gates. The
+credential incident gate in
+[`w1-10-r2-credential-incident.md`](../w1-10-r2-credential-incident.md) must
+also be closed before creating a replacement token. The following commands
+prepare the signer without creating a token or contacting R2. Run them only on
+the approved signer host:
+
+```bash
+set -eu
+test "$(uname -s)" = Linux
+getent passwd truevine-backup-signer >/dev/null || \
+  sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
+    --shell /usr/sbin/nologin truevine-backup-signer
+command -v /usr/bin/node >/dev/null
+/usr/bin/node --version
+sudo install -d -o root -g root -m 0755 /opt/truevine-backup
+sudo install -d -o root -g truevine-backup-signer -m 0750 /etc/truevine
+```
+
+Install the reviewed signer script from the approved release checkout. The
+script must be root-owned and not writable by the signer account:
+
+```bash
+SOURCE='<absolute-path-to-approved-release-checkout>'
+sudo install -o root -g root -m 0644 \
+  "$SOURCE/infrastructure/backup/mint-r2-upload.mjs" \
+  /opt/truevine-backup/mint-r2-upload.mjs
+sudo sha256sum /opt/truevine-backup/mint-r2-upload.mjs
+sudo stat -c '%U:%G %a %n' \
+  /opt/truevine-backup/mint-r2-upload.mjs /etc/truevine
+```
+
+Create the exact protected configuration path, then enter values through the
+approved secure editor or password-manager mechanism. Do not use a shell
+heredoc, command-line assignment, environment variable, terminal paste
+recording or chat message for the secret values:
+
+```bash
+sudo install -o truevine-backup-signer -g truevine-backup-signer -m 0600 \
+  /dev/null /etc/truevine/r2-signer.json
+sudo -u truevine-backup-signer -H \
+  env HISTFILE=/dev/null VISUAL=/usr/bin/vi EDITOR=/usr/bin/vi \
+  /usr/bin/vi -n -u NONE -i NONE /etc/truevine/r2-signer.json
+sudo chown truevine-backup-signer:truevine-backup-signer /etc/truevine/r2-signer.json
+sudo chmod 0600 /etc/truevine/r2-signer.json
+```
+
+The file contains exactly these fields. The confirmed bucket uses automatic
+placement and the standard endpoint below. Use a `.eu` endpoint only if a
+separate future bucket with an actual EU jurisdictional restriction is
+approved:
+
+```json
+{
+  "accountId": "12c61e809c4756b387f2639f0e84fbcf",
+  "accessKeyId": "<dedicated-r2-parent-read-write-access-key-id>",
+  "secretAccessKey": "<dedicated-r2-parent-read-write-secret>",
+  "bucket": "truevinevoice-prod-backups",
+  "endpoint": "https://12c61e809c4756b387f2639f0e84fbcf.r2.cloudflarestorage.com",
+  "keyPrefix": "prod/postgres",
+  "configPrefix": "prod/config"
+}
+```
+
+The file must be owned by `truevine-backup-signer`, mode `0600`, and must
+never be copied to production, recovery, GitHub, logs or shell history.
+
+After resource approval, use either a newly created dedicated private R2
+bucket or an already provisioned bucket whose private access and
+location/endpoint have been independently verified. There must be no public
+endpoint or public access. Use the approved standard endpoint and region
+`auto`.
+
+For a new bucket, apply two-day bucket locks (`172800` seconds) to
+`prod/postgres/` and `prod/config/` using the separately administered storage
+configuration identity on the admin host. Save the policy and apply it with
 `wrangler r2 bucket lock set "$BUCKET" --file "$LOCK_RULES"` using the approved
 Wrangler installation, then read it back with
 `wrangler r2 bucket lock list "$BUCKET"`.
+
+For an existing bucket, do not replace or remove an existing lock as part of
+this procedure. Record the current rules and obtain an explicit storage-policy
+decision if they differ from the reviewed policy. A separate additive
+`prod/config/` rule can be considered, but it does not change the disposition
+of an existing indefinite `prod/postgres/` rule until readback verifies the
+approved replacement. See the recorded
+[R2 bucket evidence](../w1-10-r2-bucket-evidence-2026-12-17.md).
 
 ```json
 {
@@ -168,11 +307,24 @@ Leave lifecycle expiration of both completed-object prefixes disabled. Retain
 the provider default abandoned multipart cleanup. Review lock status and
 verify lock behavior in an approved disposable prefix before acceptance.
 
-Use these independent credentials:
+### Credential incident gate
+
+The earlier R2 token and S3 credentials exposed in a screenshot are
+compromised. Do not create or install a replacement until revocation is
+confirmed through the approved Cloudflare administration path. Record only a
+sanitized revocation reference and timestamp. Never reuse or reproduce the
+exposed values. Do not place any R2 credential in GitHub Actions; the parent
+token belongs only in the protected signer file.
+
+Use these independent credentials after that gate is closed:
 
 - Signer host only. Keep the R2 parent Object Read & Write token in a dedicated
-  account’s mode-`0600` JSON file. Configure `accountId`, `accessKeyId`,
-  `secretAccessKey`, `bucket`, `endpoint`, `keyPrefix` and `configPrefix`.
+  account’s mode-`0600` JSON file, scoped by Cloudflare to the single
+  `truevinevoice-prod-backups` bucket. Configure `accountId`, `accessKeyId`,
+  `secretAccessKey`, the exact approved `bucket` and `endpoint`, and the exact
+  `prod/postgres` and `prod/config` prefixes. The non-secret contract is
+  recorded in
+  [`r2-signer-policy.json`](../../infrastructure/backup/r2-signer-policy.json).
   Install the reviewed `mint-r2-upload.mjs` on the signer. In its dedicated
   account’s authorized keys, configure the production backup SSH public key
   with `restrict,command="/usr/bin/node /opt/truevine-backup/mint-r2-upload.mjs /etc/truevine/r2-signer.json"`.
@@ -204,7 +356,8 @@ region = auto
 credential_process = /usr/bin/bash /opt/truevine-backup/current/infrastructure/backup/request-r2-upload.sh
 ```
 
-The signer scopes PutObject and GetObject to three exact keys for one run.
+The signer scopes `PutObject` and `GetObject` to three exact keys for one run.
+It must not mint a list, delete, bucket-administration or catalog permission.
 Conditional PUT prevents ordinary overwrite and the bucket lock enforces
 write protection even if the client omits that condition. Single PUT is
 bounded by R2's single-upload limit. A backup above that limit fails and

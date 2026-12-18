@@ -26,6 +26,30 @@ Native Redis carries coordination state. The configuration backup does not
 treat Redis data as the source of record. Docker fixture support exists for
 GitHub-hosted tests and isolated recovery only.
 
+## Activation preparation
+
+- `r2-lock-rules.json` is the non-secret two-day lock policy for both backup
+  prefixes.
+- `r2-signer.json.example` is the placeholder-only signer configuration
+  template. `r2-signer-policy.json` records the exact bucket-scoped parent
+  permission and exact-object temporary credential contract. Never replace
+  placeholders with credentials in the repository.
+- The parent R2 token is Object Read & Write because that is Cloudflare's
+  bucket-scoped parent permission for local temporary-credential signing; it
+  stays only on the signer. Production receives no parent token and receives
+  only exact-object `PutObject`/`GetObject` temporary credentials.
+- `generate-install-manifest.sh` creates the checksum manifest for the
+  independently installed backup artifact.
+- `postgres-preflight.sh` performs the approved read-only role, version,
+  privilege and `pg_dump --schema-only` checks.
+- `backup-alert-contract.json` defines the non-secret freshness failure
+  contract and synthetic-test label; the alert route remains owner-approved
+  configuration.
+
+Use these artifacts with the
+[production activation runbook](../../docs/runbooks/production-backup-activation.md)
+only after the external bucket, signer, custody and recovery approvals exist.
+
 The approved retention target is the union of 14 daily, 4 weekly and 3 monthly
 points, pending reconciliation with authoritative Section 31. The off-host
 retention operator selects the newest complete point in each distinct UTC day,
