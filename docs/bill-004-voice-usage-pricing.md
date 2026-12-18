@@ -1,8 +1,11 @@
 # BILL-004 voice usage pricing and charging
 
-Status: implementation complete locally as of 2026-12-17. No production tariff
-has been approved, no live provider call has been placed, and no live wallet
-has been charged by this change.
+Status: **BILL-004: In Progress — Engineering Complete, Production Acceptance
+Blocked.** Engineering verification was accepted on 2026-12-18 from the hosted
+CI, browser, database-integration and settlement-integrity evidence recorded in
+the [engineering closure and handover](./bill-004-engineering-closure-handover-2026-12-18.md).
+No production tariff has been approved, no live provider call has been placed,
+and no live wallet has been charged by this change.
 
 ## Implemented boundary
 
@@ -44,23 +47,30 @@ does not authorize production execution.
 
 ## Verification
 
-Local verification performed for this change:
+Engineering verification was accepted from the following evidence:
 
-- telephony callback and settlement unit tests;
-- API billing and billing-admin unit/HTTP tests;
-- customer and platform billing UI tests;
-- API, worker, web, and admin typechecks;
-- Prisma schema validation and generated client;
-- telephony package build.
-- `npm run test:deployment` passed its static deployment tests; Linux-only
-  database/backup runtime checks reported their documented platform skips.
+- PR #345 checks passed, including the billing-browser workflow; the merge
+  commit is `44f745dc50c988a1397375200f92a1be703f93ef`.
+- The verified current-main release candidate is
+  `ea87744578bb2524131cf32d0e9ec8b8d28f5548`. Its hosted CI run
+  [50331718846](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50331718846)
+  passed lint/typecheck/Prisma validation, production build, Redis-backed unit
+  tests, billing-browser, and Linux PostgreSQL/Redis E2E.
+- Billing screenshots and browser evidence are retained in artifact
+  [17225904503](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50298772694/artifacts/17225904503);
+  the current-main artifact is
+  [17242576868](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50331718846/artifacts/17242576868).
+- Pricing, callback timestamp preservation, replay idempotency, concurrent
+  exactly-once settlement and duplicate-charge prevention are covered by the
+  settlement and callback-receipt tests. The hosted E2E path separately
+  exercised the real NestJS/PostgreSQL/Redis integration.
+- `npm run test:deployment` passed 476 tests locally, with the three documented
+  Windows/Linux platform skips.
 
-Disposable database E2E, hosted CI, protected deployment, production tariff
-approval, provider callback delivery, live usage, and financial acceptance
-remain pending and require explicit authorization. Do not submit a real call or
-mutate a live wallet as part of acceptance.
-
-The repository-wide `npm test` run reached all relevant application and
-telephony suites, but exited non-zero because the Redis integration suite in
-`packages/shared/src/alert-tracker-store.redis.spec.ts` could not connect to
-the unavailable local Redis service. This is reported rather than suppressed.
+Production migration approval, independent retrospective review, W1-10
+encrypted off-site backup/recovery acceptance, production authorization,
+provider/tariff approval, live-call and wallet authorization, deployment and
+manual acceptance remain external gates. The migration manifest is an
+allow-list for review, not production execution approval. Do not submit a real
+call, mutate a live wallet, run the production migration or dispatch deployment
+as part of engineering verification.
