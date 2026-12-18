@@ -47,6 +47,38 @@ export class ApiError extends Error {
   }
 }
 
+function parseJson(text: string): unknown {
+  if (text.length === 0) return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Builds a stable, human-readable error from a JSON or non-JSON response. */
+export function parseApiError(status: number, text: string): ApiError {
+  const payload = parseJson(text);
+  const body = payload && typeof payload === 'object' ? (payload as ErrorBody) : undefined;
+
+  let message = body?.error?.message ?? 'Something went wrong. Please try again.';
+  if (!body?.error?.message) {
+    if (status === 413) {
+      message = 'The file is too large for the server. Record a shorter audio or choose a smaller file.';
+    } else if (status === 429) {
+      message = 'Too many requests. Wait a moment and try again.';
+    } else if (status >= 500) {
+      message = 'The server could not complete the request. Please try again.';
+    }
+  }
+
+  return new ApiError(
+    status,
+    body?.error?.code ?? 'unexpected_error',
+    message,
+  );
+}
+
 /** Reads the CSRF cookie the API issued. */
 export function readCsrfToken(): string | undefined {
   if (typeof document === 'undefined') return undefined;
@@ -122,16 +154,14 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   if (response.status === 204) return undefined as T;
 
   const text = await response.text();
-  const payload = text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
+  const payload = parseJson(text);
 
   if (!response.ok) {
-    const body = payload as ErrorBody | undefined;
+    throw parseApiError(response.status, text);
+  }
 
-    throw new ApiError(
-      response.status,
-      body?.error?.code ?? 'unexpected_error',
-      body?.error?.message ?? 'Something went wrong. Please try again.',
-    );
+  if (text.length > 0 && payload === undefined) {
+    throw new ApiError(response.status, 'invalid_json', 'The server returned an unreadable response. Please try again.');
   }
 
   return payload as T;
@@ -178,19 +208,24 @@ export async function upload<T>(
     }
     xhr.onload = () => {
       const text = xhr.responseText;
-      const payload = text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
+      const payload = parseJson(text);
+
       if (xhr.status >= 200 && xhr.status < 300) {
+        if (text.length > 0 && payload === undefined) {
+          reject(
+            new ApiError(
+              xhr.status,
+              'invalid_json',
+              'The server returned an unreadable response. Please try again.',
+            ),
+          );
+          return;
+        }
         resolve(payload as T);
-      } else {
-        const body = payload as ErrorBody | undefined;
-        reject(
-          new ApiError(
-            xhr.status,
-            body?.error?.code ?? 'unexpected_error',
-            body?.error?.message ?? 'Something went wrong. Please try again.',
-          ),
-        );
+        return;
       }
+
+      reject(parseApiError(xhr.status, text));
     };
     xhr.onerror = () =>
       reject(
