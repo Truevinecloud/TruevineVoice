@@ -1,6 +1,6 @@
 # W1-10 independent-host options
 
-**Date:** 2026-12-18  
+**Date:** 2026-12-18
 **Status:** Investigation complete; no host was provisioned or designated.
 
 W1-10 needs two operational roles outside the production Contabo VPS:
