@@ -47,3 +47,14 @@
 - Both P0 fixes merged to main; no uncommitted source changes.
 - Production deployment of merged fixes requires user approval via protected production environment.
 - Do not start FE-008; do not mark FE-007 Done until final acceptance passes.
+
+## 2026-12-18 16:23 UTC — Codex takeover, production upload gate
+Supersedes earlier pending nginx note. Owner applied 11m. No infrastructure edits.
+Production /health HTTP 200 at 16:23:20Z version 9a9674afcb43fd26f6cddca64628ff078d1f3d31, postgres and redis up.
+Main ea87744578bb2524131cf32d0e9ec8b8d28f5548, CI 50331718846 and audio 50331718682 green. Deployment requires owner authorization.
+Preserve pre-existing unstaged api.ts and api.spec.ts changes and untracked .fe-007-acceptance. Chrome tab 770510972.
+All three WAV uploads POST recordings 201, library GET 200, Ready 5/5. Baseline 2 files 267208 bytes.
+- 77ce03a4-dcf0-4fb3-ac03-d1a71fdbe583 1572864 bytes 32767 ms total 1840072
+- 6fa23caf-1fdb-4722-a4a3-e35c0ee1b106 5242880 bytes 109226 ms total 7082952
+- 6098988f-2bbe-4042-807e-ca92080b7243 10485760 bytes 218452 ms total 17568712
+10485762-byte and 301s (9632044-byte) clips rejected in UI. No deletions. Live synthetic five-minute recorder test underway. In progress.
