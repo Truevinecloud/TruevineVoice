@@ -597,6 +597,8 @@ hosted runner and an empty local Docker daemon, and fails elsewhere. See the
 | `npm run infra:down`  | Stop, keep data                           |
 | `npm run infra:reset` | Stop and **delete all local data**        |
 | `npm run db:reset`    | `infra:reset` then `infra:up`             |
+| `npm run test:backup:host` | Static checks for independent backup-host automation |
+| `npm run backup:host:capacity -- ...` | Linux-only read-only recovery capacity calculation |
 
 ### Database
 

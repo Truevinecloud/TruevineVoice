@@ -30,6 +30,12 @@ run's `truevine.verify.run` label, and it fails closed when ownership cannot be
 proven. See
 [`docs/runbooks/postgres-redis-recovery.md`](../../docs/runbooks/postgres-redis-recovery.md).
 
+Independent W1-10 signer/recovery host preparation lives under
+`infrastructure/backup/`; see
+[`docs/runbooks/backup-host-provisioning.md`](../../docs/runbooks/backup-host-provisioning.md).
+Those scripts are plan-first and do not provision cloud resources or activate
+backup timers.
+
 Run the checks with `npm run test:deployment` (Vitest static assertions plus the
 runtime suite) or `npm run test:db-verify` (runtime only). Run the RBAC-001
 rehearsal with `npm run test:rehearsal` (Linux and a container runtime only).

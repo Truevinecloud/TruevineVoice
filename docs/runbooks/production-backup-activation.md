@@ -9,6 +9,11 @@ required only if one is applicable; recovered Section 31 does not require EU
 jurisdiction. This procedure is separate from application CI/CD. Use the
 approved release artifact wherever `SOURCE` appears.
 
+The plan-first host automation, role installation, pinned SSH client and
+capacity checks are documented in
+[independent backup-host provisioning](backup-host-provisioning.md). It does
+not replace the approval gates below and does not provision cloud resources.
+
 ## Production installation
 
 Preflight the Ubuntu package sources. Require PostgreSQL 18 clients from the
@@ -218,12 +223,18 @@ set -eu
 test "$(uname -s)" = Linux
 getent passwd truevine-backup-signer >/dev/null || \
   sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
-    --shell /usr/sbin/nologin truevine-backup-signer
+    --shell /bin/sh truevine-backup-signer
 command -v /usr/bin/node >/dev/null
 /usr/bin/node --version
 sudo install -d -o root -g root -m 0755 /opt/truevine-backup
 sudo install -d -o root -g truevine-backup-signer -m 0750 /etc/truevine
 ```
+
+The signer account uses `/bin/sh` because OpenSSH invokes the user's shell for
+an authorized-key forced command. The account has no unrestricted key: its only
+root-owned authorized key uses `restrict`, a pinned source and the exact Node
+mint command below. Use `/usr/sbin/nologin` for the recovery service account,
+which never accepts SSH.
 
 Install the reviewed signer script from the approved release checkout. The
 script must be root-owned and not writable by the signer account:
