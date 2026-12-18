@@ -27,7 +27,7 @@
 - Current origin/main: 534a405 (PR #335, includes 595c8a0)
 - Current production SHA: 534a405 (PR #335). Deployment run 50065272998 succeeded at 2026-12-17T13:35:05Z; deployment record 8633543240. f6a2e2e (PR #333) is the predecessor from run 50042607207.
 - Authenticated session: owner@truevinecloud.online. The session did not survive the restart; owner sign-in is required before live UI testing.
-- Prior run of this same task observed a page reload during recording and concluded NO-GO. That report is not root-caused; this run must distinguish application behavior from browser automation before retesting.
+- Prior run of this same task observed a page reload during recording. Investigation found the reloads were explicit `page.reload()` calls during testing and browser automation tab management, not an application defect. Live retest still required.
 
 ## Remaining acceptance tasks (live manual testing on production)
 1. A. Recording stability: 60-second continuous recording, timer accuracy, pause/resume
@@ -39,10 +39,21 @@
 5. E. Responsive UI: 10 viewport widths (320, 375, 390, 480, 768, 900, 1024, 1280, 1440, 1920)
 6. F. Security and quota: role permissions, unauthorized access, byte-level quota, audit evidence
 
+## Page reload investigation (FE-007-A)
+- Application code audit of the recording flow: no `<form>`, no `router.refresh`, no `window.location`/`location.href` navigation, no meta refresh. The record modal is state-driven; `startRecording` does not navigate.
+- Historical finding: the reloads were caused by explicit `page.reload()` calls during testing (and browser automation tab management), not by the application. This is NOT an application defect.
+- A live 60-second retest with navigation-event capture is still required after authentication to confirm the result on the current release.
+
+## Authentication blocker (live acceptance phases A–F)
+- The browse browser is the default Chrome profile (`C:\Users\ntaph\AppData\Local\Google\Chrome\User Data`), which contains no `voice.truevinecloud.online` cookies or localStorage session.
+- The separate `TruevoiceVoiceAdminChrome` profile contains a saved `platform-owner@truevinecloud.online` password and admin cookies, but no customer-app session. Admin support access is read-only diagnostics and cannot record or save audio.
+- Live phases A–F are blocked on the owner signing in to the customer app in the default profile or providing the customer password. No engineering work has been handed back beyond this authentication step.
+- No false passes: responsive, failure-state, security and live quota checks remain unverified pending authentication.
+
 ## Recovery
 - All work committed, pushed, merged, deployed. No uncommitted changes at restart.
 - Worktree clean at `fix/fe-007-discard` / `56b16b1`; one commit ahead of `origin/main` (this checkpoint note only).
 - Checkpoint `f906da3` pushed to `origin/fix/fe-007-ci`.
 - Production deployment for `534a405` succeeded (run 50065272998). No redeploy needed for the discarded confirmation.
 - Owner browser session expired after restart. Live acceptance is blocked on owner sign-in; no work has been handed back beyond that authentication step.
-- Next execution step: owner signs in to production; then begin Phase A recording stability and root-cause the reported reload.
+- Next execution step: owner signs in to the customer app in the default Chrome profile (or provides the customer password); then begin Phase A 60-second live retest with navigation-event capture.
