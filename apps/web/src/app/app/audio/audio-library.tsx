@@ -422,8 +422,9 @@ export function AudioLibrary({
   const [paused, setPaused] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [savePhase, setSavePhase] = useState<'idle' | 'saving' | 'ready' | 'failed'>('idle');
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'denied' | 'blocked' | 'device-unavailable' | 'unsupported' | 'insecure'>('idle');
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
@@ -626,7 +627,7 @@ export function AudioLibrary({
       if (!mounted.current) return;
       setSavePhase('ready');
       setUploadProgress(null);
-       setNotice(fileKey ? 'Audio saved to this organization.' : 'Recording saved to this organization.');
+      setNotice(fileKey ? 'Audio saved to this organization.' : 'Recording saved to this organization.');
       if (fileKey) setSelectedFile(null);
       else {
         setName('');
@@ -699,7 +700,7 @@ export function AudioLibrary({
       return;
     }
 
-    let stream: MediaStream;
+    let stream: MediaStream | null = null;
     setMicStatus('requesting');
     setRequestingMic(true);
     try {
@@ -707,6 +708,7 @@ export function AudioLibrary({
     } catch (cause: unknown) {
       const domError = cause as DOMException | undefined;
       setRequestingMic(false);
+      stream?.getTracks().forEach((track) => track.stop());
       const name = domError?.name;
       let message = 'Microphone access was denied or unavailable. Allow microphone access in your browser settings, then try again, or choose an audio file.';
       if (name === 'NotAllowedError') {
@@ -733,6 +735,11 @@ export function AudioLibrary({
     } finally {
       if (mounted.current) setRequestingMic(false);
     }
+    if (!stream) {
+      setMicStatus('denied');
+      setError('Microphone access was denied or unavailable.');
+      return;
+    }
     if (!mounted.current) {
       stream.getTracks().forEach((track) => track.stop());
       return;
@@ -749,6 +756,8 @@ export function AudioLibrary({
       return;
     }
 
+    startedAt.current = Date.now();
+    pauseStartedAt.current = null;
     let instance: MediaRecorder;
     try {
       instance = new MediaRecorder(stream, { mimeType });
@@ -765,8 +774,6 @@ export function AudioLibrary({
     setRecordedBlob(null);
     setRecordedUrl(null);
     setPaused(false);
-    startedAt.current = Date.now();
-    pauseStartedAt.current = null;
 
     instance.ondataavailable = (event) => {
       if (event.data.size) chunks.current.push(event.data);
@@ -965,9 +972,24 @@ export function AudioLibrary({
   }
 
   function closeRecordModal(): void {
+    if (recordedBlob) {
+      setCloseConfirmOpen(true);
+      return;
+    }
+    releaseRecording();
     setRecordModalOpen(false);
-    discardRecording();
     setError('');
+  }
+
+  function confirmCloseRecording(): void {
+    setCloseConfirmOpen(false);
+    releaseRecording();
+    setRecordModalOpen(false);
+    setError('');
+  }
+
+  function cancelCloseRecording(): void {
+    setCloseConfirmOpen(false);
   }
 
   function openEditModal(asset: Asset): void {
@@ -1745,11 +1767,7 @@ export function AudioLibrary({
                         )
                       }
                     >
-                      {savePhase === 'failed'
-                        ? 'Retry save'
-                        : busyAction === 'recording'
-                          ? 'Saving…'
-                          : 'Save recording'}
+                      {savePhase === 'failed' ? 'Retry save' : busy ? 'Saving…' : 'Save recording'}
                     </button>
                     <button
                       className="button-secondary"
@@ -1777,28 +1795,6 @@ export function AudioLibrary({
                   <p className="field-hint">Maximum recording length is five minutes.</p>
                 </>
               ) : null}
-              {discardConfirmOpen && recordedBlob && (
-                <div
-                  className={styles.deleteConfirmMeta}
-                  style={{
-                    marginTop: '1rem',
-                    padding: '0.75rem',
-                    background: '#fff6f4',
-                    border: '1px solid #fecaca',
-                    borderRadius: '0.65rem',
-                  }}
-                >
-                  <p className={styles.modalText}>You have an unsaved recording. Discard it?</p>
-                  <div className={styles.actions} style={{ marginTop: '0.75rem', justifyContent: 'flex-end' }}>
-                    <button className="button-secondary" type="button" onClick={cancelDiscardRecording}>
-                      Keep recording
-                    </button>
-                    <button className="button-primary is-danger" type="button" onClick={confirmDiscardRecording}>
-                      Discard
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
             <div className={styles.modalFooter}>
               <button
@@ -1808,6 +1804,102 @@ export function AudioLibrary({
                 disabled={busy || recording}
               >
                 Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {discardConfirmOpen && recordedBlob && (
+        <div className={styles.modalOverlay} onClick={() => { setDiscardConfirmOpen(false); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="discard-confirm-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="discard-confirm-title" className={styles.modalTitle}>Discard recording</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close discard confirmation"
+                onClick={cancelDiscardRecording}
+                disabled={busy}
+              >
+                <ContactIcon name="x" size={14} />
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                <ContactIcon name="alert" size={24} />
+              </div>
+              <p className={styles.modalText}>
+                You have an unsaved recording. Discard it?
+              </p>
+              <p className={styles.modalText}>
+                The recording will not be saved and cannot be recovered.
+              </p>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={cancelDiscardRecording}
+                disabled={busy}
+              >
+                Keep recording
+              </button>
+              <button
+                type="button"
+                className="button-primary is-danger"
+                onClick={confirmDiscardRecording}
+                disabled={busy}
+              >
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {closeConfirmOpen && recordedBlob && (
+        <div className={styles.modalOverlay} onClick={() => { setCloseConfirmOpen(false); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="close-confirm-title" onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <h2 id="close-confirm-title" className={styles.modalTitle}>Close recording modal</h2>
+              <button
+                type="button"
+                className="audio-icon-button"
+                aria-label="Close close confirmation"
+                onClick={cancelCloseRecording}
+                disabled={busy}
+              >
+                <ContactIcon name="x" size={14} />
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.deleteConfirmIcon} aria-hidden="true">
+                <ContactIcon name="alert" size={24} />
+              </div>
+              <p className={styles.modalText}>
+                You have an unsaved recording. Close the modal anyway?
+              </p>
+              <p className={styles.modalText}>
+                The recording will not be saved and cannot be recovered.
+              </p>
+            </div>
+            <div className={styles.modalActions}>
+              <button
+                type="button"
+                className="button-secondary"
+                onClick={cancelCloseRecording}
+                disabled={busy}
+              >
+                Keep recording
+              </button>
+              <button
+                type="button"
+                className="button-primary is-danger"
+                onClick={confirmCloseRecording}
+                disabled={busy}
+              >
+                Close
               </button>
             </div>
           </div>
