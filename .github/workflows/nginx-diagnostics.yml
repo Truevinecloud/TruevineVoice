@@ -1,0 +1,84 @@
+name: Production nginx diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: truevinevoice-nginx-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+      SSH_USER: ${{ secrets.VPS_SSH_USER }}
+      SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+    steps:
+      - name: Prepare verified SSH
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = '77.216.129.196'
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/nginx-diag"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/nginx-diag/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/nginx-diag/known_hosts"
+
+      - name: Read effective nginx configuration, logs and TLS endpoints
+        run: |
+          set -euo pipefail
+          opts=(-i "$RUNNER_TEMP/nginx-diag/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/nginx-diag/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" 'bash -s' <<'REMOTE'
+            set -uo pipefail
+            echo "=== NGINX VERSION AND TEST ==="
+            nginx -v 2>&1
+            nginx -t 2>&1
+
+            echo ""
+            echo "=== CUSTOMER VHOST SYMLINK ==="
+            readlink -f /etc/nginx/sites-enabled/voice.truevinecloud.online 2>/dev/null || echo "customer vhost not enabled"
+
+            echo ""
+            echo "=== EFFECTIVE CUSTOMER SERVER BLOCK AND BODY/PROXY DIRECTIVES ==="
+            nginx -T 2>&1 | awk '
+              /server_name[[:space:]]+voice\.truevinecloud\.online;/ { inblock=1 }
+              inblock { print }
+              inblock && /^}/ { inblock=0 }
+            '
+            echo "--- all client_max_body_size directives ---"
+            nginx -T 2>&1 | grep -nE 'client_max_body_size' || echo "none"
+            echo "--- all request-buffering/body-path directives ---"
+            nginx -T 2>&1 | grep -nE 'client_body_buffer_size|client_body_temp_path|proxy_request_buffering|proxy_buffering|proxy_temp_path' || echo "none"
+
+            echo ""
+            echo "=== RECENT NGINX 413 / TOO-LARGE LOG ENTRIES ==="
+            tail -n 500 /var/log/nginx/error.log 2>/dev/null | grep -Ei 'too large|413|client intended to send' || echo "no matching error log entries"
+            echo "--- recent 413 access entries ---"
+            tail -n 500 /var/log/nginx/access.log 2>/dev/null | grep -E ' 413 ' || echo "no matching access log entries"
+
+            echo ""
+            echo "=== DNS AND RESPONSE HEADERS ==="
+            dig +short voice.truevinecloud.online A 2>/dev/null || true
+            dig +short voice.truevinecloud.online AAAA 2>/dev/null || true
+            curl -sS -I --max-time 10 https://voice.truevinecloud.online/ 2>&1 | grep -Ei '^(HTTP/|server:|cf-ray|cf-cache|cf-cache-status|x-|strict-transport)' || true
+
+            echo ""
+            echo "=== TLS HANDOFF, VALIDATION NOT DISABLED ==="
+            echo "--- voice host ---"
+            curl -sS -o /dev/null -D - --max-time 10 https://voice.truevinecloud.online/health 2>&1 | sed -n '1,20p' || true
+            echo "--- api host (expected to be investigated, not bypassed) ---"
+            curl -sS -o /dev/null -D - --max-time 10 https://api.truevinecloud.online/health 2>&1 | sed -n '1,20p' || true
+            echo "--- certificate/SNI for api host ---"
+            timeout 10 openssl s_client -connect api.truevinecloud.online:443 -servername api.truevinecloud.online </dev/null 2>&1 | grep -E 'subject=|issuer=|Verify return code|Protocol|Cipher' || true
+          REMOTE
