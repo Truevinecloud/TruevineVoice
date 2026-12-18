@@ -1,65 +1,41 @@
 # FE-007 Recovery Checkpoint
 
-## Branch / commit
-- Work branch: `fix/fe-007-discard` at `56b16b1` (recovery checkpoint after restart; clean tree)
-- Work commit `595c8a0` IS on `origin/main` (merged via PR #335 at `534a405`)
-- Checkpoint commit `f906da3` WAS pushed to `origin/fix/fe-007-ci` ✅ (verified)
-- PR #333 (CI fix) IS merged at `f6a2e2e`
-- PR #335 (discard branch merge) IS merged at `534a405` (current origin/main)
-- Original feature branch: `feat/fe-007` at `97a08a6`
-- Original merge commit (PR #331): `6c73d53`
+## Current state (2026-12-18T10:58Z)
+- Production deployed at `9a9674a` (PR #337 merge of fix `b7ce269`) via workflow run `50274038266` (success, updated 2026-12-18T10:23:35Z); deployment record `8659972491` at SHA `9a9674a`.
+- Work branch `fix/fe-007-discard` at `b7ce269`; PR #337 merged at `9a9674a` on `origin/main` (mergedAt 2026-12-18T10:07:54Z); all CI checks green.
+- Live QA tab `770510216`; org `9921d679-9394-4aae-9b24-9a518803edfb`; user `owner@truevinecloud.online`.
+- Library restored to 2 assets / 267,208 bytes (260.9 KiB) / 0.51% of 50 MiB; all synthetic QA assets deleted.
 
-## Completed milestones
-- All FE-007 engineering complete: recording, pause/resume, timer, mic permission errors,
-  local preview player (play/pause/seek/volume/mute/duration/retry), discard confirmation,
-  description field, storage quota bar, upload progress, saving/ready/failed phases,
-  recording retained across save failures, idempotency key reuse on retry.
-- All 9 CI checks passed on PR #333.
-- PR #333 merged; PR #335 merged; ALL FE-007 changes on `origin/main` at `534a405`.
-- PRODUCTION DEPLOYED and verified at https://voice.truevinecloud.online/app/audio
-  - Audio Library page loads: 2 assets, storage 260.9 KiB of 50 MiB
-  - Record/Upload buttons present
-  - Two existing recordings with play/download/delete controls
-  - TTS unavailable (expected, not a regression)
+## Completed
+- Fix `b7ce269`: safe `parseJson`/`parseApiError` in `apps/web/src/lib/api.ts`; `request()`/`upload()` reject non-JSON 413/500 with actionable messages; 2xx invalid JSON rejects instead of resolving `undefined`.
+- Regression tests `apps/web/src/lib/api.spec.ts`: non-JSON 413, JSON `audio_quota_exceeded` 413, non-JSON 500, `upload()` rejection on non-JSON 413. Earlier local run: 4/4 pass.
+- PR #337 merged; all CI checks successful; production deployment success; live build contains the fix.
+- Live acceptance:
+  - Non-JSON nginx 413: 1,573,154-byte `qa-1.5mib.wav` -> 413 `text/html` 578 bytes; idempotency `430d8d0c-...`; retry same key -> same 413; UI shows "The file is too large for the server. Record a shorter audio or choose a smaller file."; recording preserved with Retry save/Re-record/Discard; no stuck Saving.
+  - 60s WebM 246,082 bytes saved (201); playback duration 59.880601, seek 30.438779, volume 0.5, mute/replay; reload persisted; details dialog metadata; content URL 200 audio/webm 246,082; deleted -> 2 assets/260.9 KiB; toast "qa-60s.webm deleted."
+  - Upload modal/file handling: 8,044-byte 0.5s WAV selected; Save -> 201 asset `8784a421-...`; library refresh; cleanup deleted `8784a421-...` and earlier duplicate `3c48f427-...` -> 2 assets.
+  - Duplicate prevention: same idempotency key + same 600ms WebM -> first 201 id `98c969e5-...`; second 201 same id (idempotent replay); deleted -> 2 assets.
+  - Quota cleanup: 2 assets, 267,208 bytes, 0.51%; no QA data remains.
 
-## Production verification
-- Production URL: https://voice.truevinecloud.online/app/audio
-- Current origin/main: 534a405 (PR #335, includes 595c8a0)
-- Current production SHA: 534a405 (PR #335). Deployment run 50065272998 succeeded at 2026-12-17T13:35:05Z; deployment record 8633543240. f6a2e2e (PR #333) is the predecessor from run 50042607207.
-- Authenticated session: owner@truevinecloud.online. The session did not survive the restart; owner sign-in is required before live UI testing.
-- Prior run of this same task observed a page reload during recording. Investigation found the reloads were explicit `page.reload()` calls during testing and browser automation tab management, not an application defect. Live retest still required.
-
-## Remaining acceptance tasks (live manual testing on production)
-1. A. Recording stability: 60-second continuous recording, timer accuracy, pause/resume
-2. B. Unsaved recording protection: discard confirmation, cancel, re-record, intentional discard
-3. C. Live failure states: mic denial/recovery, empty recording, cancellation, preview failure,
-   save failure, retry, duplicate prevention, quota rejection
-4. D. Preview and download: playback progression, seek, replay, volume, mute, file validation,
-   name/description persistence
-5. E. Responsive UI: 10 viewport widths (320, 375, 390, 480, 768, 900, 1024, 1280, 1440, 1920)
-6. F. Security and quota: role permissions, unauthorized access, byte-level quota, audit evidence
-
-## Page reload investigation (FE-007-A)
-- Application code audit of the recording flow: no `<form>`, no `router.refresh`, no `window.location`/`location.href` navigation, no meta refresh. The record modal is state-driven; `startRecording` does not navigate.
-- Historical finding: the reloads were caused by explicit `page.reload()` calls during testing (and browser automation tab management), not by the application. This is NOT an application defect.
-- A live 60-second retest with navigation-event capture is still required after authentication to confirm the result on the current release.
-
-## Authentication blocker (live acceptance phases A–F)
-- The browse browser is the default Chrome profile (`C:\Users\ntaph\AppData\Local\Google\Chrome\User Data`), which contains no `voice.truevinecloud.online` cookies or localStorage session.
-- The separate `TruevoiceVoiceAdminChrome` profile contains a saved `platform-owner@truevinecloud.online` password and admin cookies, but no customer-app session. Admin support access is read-only diagnostics and cannot record or save audio.
-- Live phases A–F are blocked on the owner signing in to the customer app in the default profile or providing the customer password. No engineering work has been handed back beyond this authentication step.
-- No false passes: responsive, failure-state, security and live quota checks remain unverified pending authentication.
+## Findings / warnings
+- Production nginx/proxy returns HTML 413 around ~1.1 MiB, while API/UI limits are 10 MiB. A 1.5 MiB file and a default-bitrate ~60s UI recording can hit this proxy limit. The fix makes the error clear and retryable; size logic was not changed.
+- JSON quota 413 (`audio_quota_exceeded`) was not live-triggered: the org is at 0.51% of 50 MiB; triggering it would require filling quota or changing production config. Unit test covers the JSON 413 path; `page.route` interception is unsupported.
+- RBAC live limited-role: no limited-role account. Server guards `audio:create`/`audio:delete`/`audio:update` (`audio.controller.ts:62-66`, `:168-171`) and UI gating `canCreate/canDelete/canUpdate` (`audio-library.tsx:1273`, `page.tsx:28-30`) verified in code; no live forbidden test.
+- Audit live inspection: no customer audit UI/API access. Code writes `audio.asset.created` and `audio.asset.deleted` in the same DB transaction (`prisma-audio.store.ts:207-233`, `:445-455`); code evidence only.
+- Pause/resume UI works (Paused/Resume); blob duration includes stop-click latency, so timer vs blob duration differences are not a clear defect.
+- `/api/health` is not proxied by the web app; API host TLS fails `SEC_E_WRONG_PRINCIPAL`; deployment/build evidence used instead.
 
 ## Verification evidence
-- PR #333 and PR #335 were both merged by `benjatruevine` (collaborator) via normal merges; merge commits `f6a2e2e` and `534a405`. No administrator bypass observed in read-only PR queries.
-- Production deployment run `50065272998` job succeeded; deployment `8633543240` targets `534a405`. `GET /api/auth/registration-availability` returns HTTP 200 JSON on production.
-- Audio Library browser regression run `774` on `534a405` succeeded.
-- Local audio unit test could not start in this workspace because the shared `node_modules` lacks a complete `happy-dom` package; this is an environment module-resolution issue, not a code failure. The CI browser regression is the authoritative automated result for `534a405`.
+- PR #337: MERGED, mergeCommit `9a9674a...`, mergedAt 2026-12-18T10:07:54Z; all CI checks SUCCESS.
+- Deployment run `50274038266`: success, headSha `9a9674a...`, updatedAt 2026-12-18T10:23:35Z; deployment `8659972491` at the same SHA, created 10:14:53Z, updated 10:23:35Z.
+- Live build ID `FBqBD4tThzvl42wVv8VpM`; fix strings present in served chunks.
+- `api.spec.ts` earlier local run 4/4. Current sandbox Vitest startup fails: missing rolldown native binding (`@rolldown/binding-wasm32-wasi`); environment issue, not a code failure. CI unit-test check is green.
+- Upload modal network capture: POST 201, asset `8784a421-...`, byteSize 8044, durationMs 500; cleanup.
+- Duplicate capture: first/second 201, same id `98c969e5-...`, byteSize 10922, durationMs 600; cleanup.
+- 60s capture: save 201, 246,082-byte WebM; playback/seek/volume/refresh verified; deleted for cleanup.
 
 ## Recovery
-- All work committed, pushed, merged, deployed. No uncommitted changes at restart.
-- Worktree clean at `fix/fe-007-discard` / `56b16b1`; one commit ahead of `origin/main` (this checkpoint note only).
-- Checkpoint `f906da3` pushed to `origin/fix/fe-007-ci`.
-- Production deployment for `534a405` succeeded (run 50065272998). No redeploy needed for the discarded confirmation.
-- Owner browser session expired after restart. Live acceptance is blocked on owner sign-in; no work has been handed back beyond that authentication step.
-- Next execution step: owner signs in to the customer app in the default Chrome profile (or provides the customer password); then begin Phase A 60-second live retest with navigation-event capture.
+- Worktree clean except untracked `.fe-007-acceptance/` (QA artifacts/screenshots; not committed). Checkpoint update is the only new commit on `fix/fe-007-discard`.
+- Fix is merged/deployed; no uncommitted source changes.
+- No source changes after the deployed merge; checkpoint/docs only.
+- Next: optional separate follow-up for the nginx/proxy body limit vs 10 MiB API/UI limit; live RBAC/audit only if a limited-role account/audit access becomes available. No further FE-007 code work is required for the hang fix.
