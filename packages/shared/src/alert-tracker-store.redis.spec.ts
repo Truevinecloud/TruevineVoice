@@ -2,7 +2,9 @@ import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { Redis } from 'ioredis';
 import { RedisAlertTrackerStore } from './alert-tracker-store.js';
 import type { AlertRuleTracker } from './alert.js';
+import { loadEnvFiles } from './env.js';
 
+loadEnvFiles();
 const REDIS_URL = process.env['REDIS_URL'] ?? 'redis://localhost:6379';
 
 describe('Redis Alert Tracker Concurrency', () => {

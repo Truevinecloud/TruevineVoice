@@ -23,6 +23,7 @@ import {
 } from '@truevine/auth';
 import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient } from '@truevine/database';
+import { isLoopbackHostname } from './local-network-safety.mjs';
 
 export const BOOTSTRAP_SLOT = 'first_platform_owner';
 export const BOOTSTRAP_ACTION = 'platform.owner.bootstrapped';
@@ -30,13 +31,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/;
-
-function isLoopbackHostname(hostname) {
-  return LOOPBACK_HOSTNAMES.has(hostname) || IPV4_LOOPBACK.test(hostname);
-}
-
 export class BootstrapRefusal extends Error {
   constructor(code) {
     super(code);

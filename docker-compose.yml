@@ -19,9 +19,9 @@
 # To change them, set POSTGRES_PORT / REDIS_PORT in `.env` AND update
 # DATABASE_URL / REDIS_URL to the same ports. See `.env.example`.
 #
-# LOCAL_BIND_HOST defaults to 127.0.0.1. A loopback alias such as 127.0.0.2
-# permits an isolated clone to retain the standard development ports when
-# another local project already owns 127.0.0.1 on those ports.
+# The checked-in Compose file always binds to 127.0.0.1. The `npm run infra:*`
+# wrapper validates LOCAL_BIND_HOST and creates a temporary equivalent file when
+# a loopback alias such as 127.0.0.2 is requested.
 #
 # Usage:
 #   npm run infra:up       # start PostgreSQL + Redis and wait for health
@@ -30,8 +30,8 @@
 #   npm run infra:down     # stop (keeps data)
 #   npm run infra:reset    # stop and DELETE all development data
 #
-# Compose derives container and volume names from the project/clone directory.
-# Use `docker compose -p <unique-name> ...` when running multiple clones at once.
+# The `npm run infra:*` wrapper also supplies a project name derived from the
+# absolute clone path, so same-basename clones do not share volumes.
 
 services:
   postgres:
@@ -47,7 +47,7 @@ services:
       # HOST port is configurable (see header). CONTAINER port stays 5432.
       # Bound to loopback: local development infrastructure must not be
       # reachable from the local network.
-      - '${LOCAL_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-55432}:5432'
+      - '127.0.0.1:${POSTGRES_PORT:-55432}:5432'
     volumes:
       # PostgreSQL 18 stores its data in a major-version-specific subdirectory.
       # The image requires a single mount at /var/lib/postgresql; mounting
@@ -74,7 +74,7 @@ services:
       - '1'
     ports:
       # HOST port is configurable (see header). CONTAINER port stays 6379.
-      - '${LOCAL_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-56379}:6379'
+      - '127.0.0.1:${REDIS_PORT:-56379}:6379'
     volumes:
       - redis-data:/data
     healthcheck:

@@ -13,10 +13,10 @@ and keeps a single source of truth for service names, ports and volumes.
 | `redis`    | `public.ecr.aws/docker/library/redis:8-alpine`     | 6379 | BullMQ transport and coordination only |
 
 Both services use project-scoped named volumes so data survives
-`docker compose down`, while separate clones do not share local state. Both
-define health checks so `docker compose up --wait` returns only once they are
-actually accepting connections. Use `docker compose -p <unique-name>` when
-running multiple clones at once.
+`npm run infra:down`, while the repository's `npm run infra:*` wrapper derives
+a unique project name for each clone path. Both define health checks so
+`docker compose up --wait` returns only once they are actually accepting
+connections. Use the npm wrapper rather than invoking Compose directly.
 
 ## Commands
 

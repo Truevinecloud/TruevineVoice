@@ -9,6 +9,7 @@ import { INVENTORY } from './qa-role-test-kit.mjs';
 import { bootstrapPlatformOwner, readBootstrapApproval } from './bootstrap-platform-owner.mjs';
 import { readPinnedOwnerPublicKey, validFixtureWindow, verifyOwnerAuthorization } from './production-test-rollout-owner-auth.mjs';
 import { executePrivateHttp } from './production-test-http.mjs';
+import { isLoopbackHostname } from './local-network-safety.mjs';
 
 export const ROLLOUT_ACCOUNTS = INVENTORY.map(account => ({ ...account, email: account.email.replace('@example.invalid', '@truevoice.com') }));
 export const INVENTORY_DIGEST = createHash('sha256').update(JSON.stringify(ROLLOUT_ACCOUNTS)).digest('hex');
@@ -17,12 +18,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const OWNER = 'qa-platform-owner@truevoice.com';
 const ACTIONS = ['bootstrap', 'initialize', 'provision', 'verify', 'http', 'disable'];
-const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/;
-
-function isLoopbackHostname(hostname) {
-  return LOOPBACK_HOSTNAMES.has(hostname) || IPV4_LOOPBACK.test(hostname);
-}
 // NANP 555-0100 through 555-0199 are reserved for fictional use. These
 // contacts have no consent and are explicitly suppressed at creation.
 const FIXTURE_CONTACTS = [

@@ -343,10 +343,10 @@ Redis on those.
 
 ```dotenv
 POSTGRES_PORT=<free port>
-DATABASE_URL=postgresql://truevine:truevine@localhost:<same port>/truevine_voice?schema=public
+DATABASE_URL=postgresql://truevine:truevine@127.0.0.1:<same port>/truevine_voice?schema=public
 
 REDIS_PORT=<free port>
-REDIS_URL=redis://localhost:<same port>
+REDIS_URL=redis://127.0.0.1:<same port>
 ```
 
 Then restart the containers so they pick up the new mapping:
@@ -356,14 +356,16 @@ npm run infra:down
 npm run infra:up
 ```
 
-`docker-compose.yml` reads `LOCAL_BIND_HOST`, `POSTGRES_PORT` and `REDIS_PORT` from `.env`. The
+The `npm run infra:*` commands validate `LOCAL_BIND_HOST`, derive a unique
+Compose project name from the absolute clone path, and then invoke
+`docker compose`. This keeps same-basename clones from sharing containers or
+named volumes. `docker-compose.yml` reads `LOCAL_BIND_HOST`, `POSTGRES_PORT` and `REDIS_PORT` from `.env`. The
 container ports stay fixed at 5432 and 6379; only the published host ports
 change. Both services publish on the configured loopback address only, so local
 infrastructure is not reachable from the local network. If the standard
 ports are occupied, use another loopback address such as `127.0.0.2` and use
-that same address in `DATABASE_URL` and `REDIS_URL`. Compose namespaces containers and named
-volumes by the project/clone directory; use `docker compose -p <unique-name>`
-when running multiple clones at once.
+that same address in `DATABASE_URL` and `REDIS_URL`. Use the `npm run infra:*`
+commands rather than invoking Compose directly.
 
 ```bash
 # 4. Start PostgreSQL and Redis and wait until both report healthy
@@ -390,7 +392,7 @@ npm run prisma:migrate:deploy
 # 7. Quality gates
 npm run lint
 npm run typecheck
-npm test            # unit tests, no infrastructure needed
+npm test            # unit tests plus the Redis-backed shared test
 
 # 8. End-to-end tests (needs the containers from step 4)
 npm run test:e2e
@@ -414,7 +416,7 @@ curl http://localhost:3001/health
 > database and that Redis really is answering on the port from `REDIS_URL`, so a
 > wrong target fails loudly instead of passing by accident.
 
-On Windows without `nvm`, install Node 24.19.0 directly. `npm install` fails
+On Windows without `nvm`, install Node 24.19.0 directly. `npm ci` fails
 fast with a clear message if the runtime does not match `engines`.
 
 ### Ports
