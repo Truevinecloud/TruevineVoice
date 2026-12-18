@@ -314,14 +314,14 @@ try {
       await page.setViewportSize({ width, height: width < 500 ? 700 : 900 });
       const fits = await page.getByLabel('Elapsed recording time').evaluate((timer) => {
         const modal = timer.closest('[role="dialog"]');
-        const range = document.createRange();
+        const range = timer.ownerDocument.createRange();
         range.selectNodeContents(timer);
         return (
           range.getClientRects().length === 1 &&
           modal.scrollWidth <= modal.clientWidth &&
           [...modal.querySelectorAll('button')].every((button) => {
             const rect = button.getBoundingClientRect();
-            return rect.left >= 0 && rect.right <= window.innerWidth;
+            return rect.left >= 0 && rect.right <= timer.ownerDocument.documentElement.clientWidth;
           })
         );
       });
