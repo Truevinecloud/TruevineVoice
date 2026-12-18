@@ -4,11 +4,7 @@ import { CALLBACK_SOURCES, parseCallbackSource } from './callback-sources.js';
 import type { CallSql } from './call-event-persistence.js';
 
 export type UsageSettlementOutcome =
-  | 'SETTLED'
-  | 'UNBILLABLE'
-  | 'NO_QUOTE'
-  | 'INSUFFICIENT_FUNDS'
-  | 'RECONCILIATION_PENDING';
+  'SETTLED' | 'UNBILLABLE' | 'NO_QUOTE' | 'INSUFFICIENT_FUNDS' | 'RECONCILIATION_PENDING';
 
 export type UsageReversalOutcome = 'REVERSED' | 'ALREADY_REVERSED' | 'NOT_FOUND';
 
@@ -99,6 +95,7 @@ interface ReconciliationRow {
   readonly receipt_event_key: string;
   readonly requested_state: string;
   readonly provider_duration_seconds: number | null;
+  readonly occurred_at: Date;
 }
 
 const MAX_BIGINT = 9223372036854775807n;
@@ -266,14 +263,16 @@ export class UsageSettlement {
     const seconds = billedSeconds(input.billedSeconds);
     const rate = minor(input.ratePerSecondMinor, false);
     const charge = minor(input.customerChargeMinor, false);
-    const fixed = input.fixedChargeMinor === undefined || input.fixedChargeMinor === null
-      ? 0n
-      : minor(input.fixedChargeMinor, true);
+    const fixed =
+      input.fixedChargeMinor === undefined || input.fixedChargeMinor === null
+        ? 0n
+        : minor(input.fixedChargeMinor, true);
     if (charge !== fixed + rate * BigInt(seconds)) invalid();
 
-    const cost = input.providerCostMinor === undefined || input.providerCostMinor === null
-      ? null
-      : minor(input.providerCostMinor, true);
+    const cost =
+      input.providerCostMinor === undefined || input.providerCostMinor === null
+        ? null
+        : minor(input.providerCostMinor, true);
     const costCurrency = input.providerCostCurrency ?? null;
     if ((cost === null) !== (costCurrency === null)) invalid();
     if (costCurrency !== null && costCurrency !== 'UGX') invalid();
@@ -314,13 +313,15 @@ export class UsageSettlement {
     // Conflicting evidence for the same receipt key is rejected fail-closed
     // instead of silently overwriting the durable record: the same event key
     // must always describe the same attempt, session, state and duration.
-    const [existingRow] = await tx.$queryRaw<Array<{
-      attempt_id: string;
-      source: string;
-      session_id: string;
-      requested_state: string;
-      provider_duration_seconds: number | null;
-    }>>`
+    const [existingRow] = await tx.$queryRaw<
+      Array<{
+        attempt_id: string;
+        source: string;
+        session_id: string;
+        requested_state: string;
+        provider_duration_seconds: number | null;
+      }>
+    >`
       SELECT attempt_id::text AS attempt_id, source, session_id,
              requested_state::text AS requested_state, provider_duration_seconds
       FROM voice_settlement_reconciliations
@@ -549,7 +550,10 @@ export class UsageSettlement {
           sessionId: session,
           eventKey: key,
           state: String(input.state),
-          reasonCode: duration === null || duration <= 0 ? 'missing_or_invalid_duration' : 'missing_or_invalid_pricing_snapshot',
+          reasonCode:
+            duration === null || duration <= 0
+              ? 'missing_or_invalid_duration'
+              : 'missing_or_invalid_pricing_snapshot',
           providerDurationSeconds: duration,
         });
         return 'RECONCILIATION_PENDING';
@@ -703,16 +707,22 @@ export class UsageSettlement {
   /** Lists pending reconciliation rows due for an automated retry. */
   async dueReconciliations(tx: CallSql, limit = 100): Promise<ReconciliationRow[]> {
     return tx.$queryRaw<ReconciliationRow[]>`
-      SELECT organization_id::text, attempt_id::text, source, session_id, receipt_event_key,
-             requested_state::text, provider_duration_seconds
-      FROM voice_settlement_reconciliations
-      WHERE status IN ('PENDING', 'RETRYING') AND next_run_at <= now()
-      ORDER BY next_run_at, id
+      SELECT r.organization_id::text, r.attempt_id::text, r.source, r.session_id,
+             r.receipt_event_key, r.requested_state::text, r.provider_duration_seconds,
+             c.occurred_at
+      FROM voice_settlement_reconciliations r
+      JOIN voice_callback_receipts c
+        ON c.source = r.source AND c.event_key = r.receipt_event_key
+      WHERE r.status IN ('PENDING', 'RETRYING') AND r.next_run_at <= now()
+      ORDER BY r.next_run_at, r.id
       LIMIT ${limit}`;
   }
 
   /** Retries one reconciliation row idempotently. */
-  async reconcile(tx: CallSql, input: ReconciliationRow): Promise<UsageSettlementOutcome | 'EXHAUSTED'> {
+  async reconcile(
+    tx: CallSql,
+    input: ReconciliationRow,
+  ): Promise<UsageSettlementOutcome | 'EXHAUSTED'> {
     const organizationId = uuid(input.organization_id);
     const attemptId = uuid(input.attempt_id);
     const namespace = source(input.source);
@@ -747,7 +757,10 @@ export class UsageSettlement {
         sessionId: session,
         eventKey: key,
         state: input.requested_state,
-        occurredAt: new Date(),
+        // Reconciliation must retain the original provider callback time. Using
+        // the retry time would make the immutable usage event and customer
+        // history report when settlement recovered, not when the call occurred.
+        occurredAt: input.occurred_at,
         providerDurationSeconds: input.provider_duration_seconds,
       });
     } catch (error) {
@@ -813,10 +826,17 @@ export class UsageSettlement {
    * receipts processed before reconciliation existed.
    */
   async seedReconciliationsFromReceipts(tx: CallSql, limit = 100): Promise<number> {
-    const rows = await tx.$queryRaw<Array<{
-      organization_id: string; attempt_id: string; source: string; session_id: string;
-      event_key: string; requested_state: string; provider_duration_seconds: number | null;
-    }>>`
+    const rows = await tx.$queryRaw<
+      Array<{
+        organization_id: string;
+        attempt_id: string;
+        source: string;
+        session_id: string;
+        event_key: string;
+        requested_state: string;
+        provider_duration_seconds: number | null;
+      }>
+    >`
       SELECT b.organization_id::text, b.attempt_id::text, r.source, r.session_id, r.event_key,
              r.requested_state::text, r.provider_duration_seconds
       FROM voice_callback_receipts r
@@ -841,7 +861,10 @@ export class UsageSettlement {
         sessionId: sessionId(row.session_id),
         eventKey: eventKey(row.event_key),
         state: row.requested_state,
-        reasonCode: row.provider_duration_seconds == null ? 'missing_or_invalid_duration' : 'missing_or_invalid_pricing_snapshot',
+        reasonCode:
+          row.provider_duration_seconds == null
+            ? 'missing_or_invalid_duration'
+            : 'missing_or_invalid_pricing_snapshot',
         providerDurationSeconds: providerDurationSeconds(row.provider_duration_seconds),
       });
       count++;

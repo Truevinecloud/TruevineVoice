@@ -1,8 +1,11 @@
+import { Test } from '@nestjs/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { CampaignPricing } from '@truevine/pricing';
 
 import { DatabasePricingResolver } from './pricing-resolver.service.js';
+import { VoiceTariffService } from './voice-tariff.service.js';
+import { VOICE_TARIFF_STORE } from '../tokens.js';
 
 const ORG = 'org-123';
 
@@ -21,12 +24,15 @@ type TariffService = {
   estimateCampaignCost: ReturnType<typeof vi.fn>;
 };
 
-function tariffService(overrides: {
-  findApprovedTariff?: ReturnType<typeof vi.fn>;
-  estimateCampaignCost?: ReturnType<typeof vi.fn>;
-} = {}): TariffService {
+function tariffService(
+  overrides: {
+    findApprovedTariff?: ReturnType<typeof vi.fn>;
+    estimateCampaignCost?: ReturnType<typeof vi.fn>;
+  } = {},
+): TariffService {
   const findApprovedTariff = overrides.findApprovedTariff ?? (async () => undefined);
-  const estimateCampaignCost = overrides.estimateCampaignCost ?? (() => ({ amountMinor: 1000n, currency: 'UGX' }));
+  const estimateCampaignCost =
+    overrides.estimateCampaignCost ?? (() => ({ amountMinor: 1000n, currency: 'UGX' }));
   return {
     findApprovedTariff: vi.fn(findApprovedTariff),
     estimateCampaignCost: vi.fn(estimateCampaignCost),
@@ -38,10 +44,12 @@ type TariffStore = {
   findSpendingCap: ReturnType<typeof vi.fn>;
 };
 
-function store(overrides: {
-  findWalletBalance?: ReturnType<typeof vi.fn>;
-  findSpendingCap?: ReturnType<typeof vi.fn>;
-} = {}): TariffStore {
+function store(
+  overrides: {
+    findWalletBalance?: ReturnType<typeof vi.fn>;
+    findSpendingCap?: ReturnType<typeof vi.fn>;
+  } = {},
+): TariffStore {
   const findWalletBalance = overrides.findWalletBalance ?? (async () => 10000n);
   const findSpendingCap = overrides.findSpendingCap ?? (async () => 50000n);
   return {
@@ -64,6 +72,21 @@ function buildResolver(
 }
 
 describe('DatabasePricingResolver', () => {
+  it('resolves constructor dependencies through the explicit Nest injection tokens', async () => {
+    const tariff = tariffService();
+    const tariffStore = store();
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        DatabasePricingResolver,
+        { provide: VoiceTariffService, useValue: tariff },
+        { provide: VOICE_TARIFF_STORE, useValue: tariffStore },
+      ],
+    }).compile();
+
+    expect(moduleRef.get(DatabasePricingResolver)).toBeInstanceOf(DatabasePricingResolver);
+    await moduleRef.close();
+  });
+
   it('returns null when no approved tariff exists, keeping activation fail-closed', async () => {
     const { resolver, tariff } = buildResolver();
     tariff.findApprovedTariff.mockResolvedValue(undefined);

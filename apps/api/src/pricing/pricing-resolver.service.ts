@@ -16,16 +16,13 @@ import type { VoiceTariffStore } from './voice-tariff.service.js';
 import { VOICE_TARIFF_STORE } from '../tokens.js';
 
 export interface PricingResolver {
-  resolve(
-    organizationId: string,
-    recipientCount?: number,
-  ): Promise<CampaignPricing | null>;
+  resolve(organizationId: string, recipientCount?: number): Promise<CampaignPricing | null>;
 }
 
 @Injectable()
 export class DatabasePricingResolver implements PricingResolver {
   constructor(
-    private readonly tariff: VoiceTariffService,
+    @Inject(VoiceTariffService) private readonly tariff: VoiceTariffService,
     @Inject(VOICE_TARIFF_STORE) private readonly store: VoiceTariffStore,
   ) {}
 
@@ -50,7 +47,9 @@ export class DatabasePricingResolver implements PricingResolver {
         version: approved.id,
         expiresAt: approved.effectiveUntil ?? new Date('2099-12-31T23:59:59Z'),
         currency: approved.currency,
-        charges: [{ label: 'voice', amountMinor: estimated.amountMinor, currency: approved.currency }],
+        charges: [
+          { label: 'voice', amountMinor: estimated.amountMinor, currency: approved.currency },
+        ],
         wallet: { currency: 'UGX', amountMinor: wallet },
         spendingCap: { currency: 'UGX', amountMinor: cap },
       },
