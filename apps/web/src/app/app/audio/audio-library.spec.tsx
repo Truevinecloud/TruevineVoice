@@ -456,7 +456,9 @@ describe('audio library UI', () => {
     const start = vi.spyOn(FakeMediaRecorder.prototype, 'start');
     try {
       await startRecordingFlow();
-      await act(async () => start.mock.contexts[0]!.onerror?.());
+      const recorder = start.mock.contexts[0];
+      if (!(recorder instanceof FakeMediaRecorder)) throw new Error('Recorder did not start');
+      await act(async () => recorder.onerror?.());
       const dialog = container.querySelector('[role="dialog"]');
       expect(dialog?.textContent).toContain('Recording was interrupted');
       expect(dialog?.textContent).not.toContain('permission was denied');
