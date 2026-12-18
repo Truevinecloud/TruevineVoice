@@ -50,6 +50,12 @@
 - Live phases A–F are blocked on the owner signing in to the customer app in the default profile or providing the customer password. No engineering work has been handed back beyond this authentication step.
 - No false passes: responsive, failure-state, security and live quota checks remain unverified pending authentication.
 
+## Verification evidence
+- PR #333 and PR #335 were both merged by `benjatruevine` (collaborator) via normal merges; merge commits `f6a2e2e` and `534a405`. No administrator bypass observed in read-only PR queries.
+- Production deployment run `50065272998` job succeeded; deployment `8633543240` targets `534a405`. `GET /api/auth/registration-availability` returns HTTP 200 JSON on production.
+- Audio Library browser regression run `774` on `534a405` succeeded.
+- Local audio unit test could not start in this workspace because the shared `node_modules` lacks a complete `happy-dom` package; this is an environment module-resolution issue, not a code failure. The CI browser regression is the authoritative automated result for `534a405`.
+
 ## Recovery
 - All work committed, pushed, merged, deployed. No uncommitted changes at restart.
 - Worktree clean at `fix/fe-007-discard` / `56b16b1`; one commit ahead of `origin/main` (this checkpoint note only).
