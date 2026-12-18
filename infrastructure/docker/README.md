@@ -12,10 +12,11 @@ and keeps a single source of truth for service names, ports and volumes.
 | `postgres` | `public.ecr.aws/docker/library/postgres:18-alpine` | 5432 | System of record for all business data |
 | `redis`    | `public.ecr.aws/docker/library/redis:8-alpine`     | 6379 | BullMQ transport and coordination only |
 
-Both services use named volumes (`truevine-postgres-data`,
-`truevine-redis-data`) so data survives `docker compose down`, and both define
-health checks so `docker compose up --wait` returns only once they are actually
-accepting connections.
+Both services use project-scoped named volumes so data survives
+`docker compose down`, while separate clones do not share local state. Both
+define health checks so `docker compose up --wait` returns only once they are
+actually accepting connections. Use `docker compose -p <unique-name>` when
+running multiple clones at once.
 
 ## Commands
 

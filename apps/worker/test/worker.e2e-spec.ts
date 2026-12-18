@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import type { Redis } from '@truevine/queue';
 import { loadEnvFiles } from '@truevine/shared';
 import { execFileSync } from 'node:child_process';
+import { createConnection } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -48,6 +49,22 @@ function composePublishedPort(service: string, containerPort: string): number {
     );
   }
   return port;
+}
+
+async function probeRedisPeer(host: string, port: number): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const socket = createConnection({ host, port });
+    socket.once('connect', () => {
+      const remotePort = socket.remotePort;
+      socket.destroy();
+      if (remotePort === undefined) reject(new Error('Redis peer did not expose a remote port.'));
+      else resolve(remotePort);
+    });
+    socket.once('error', (error) => {
+      socket.destroy();
+      reject(error);
+    });
+  });
 }
 
 /**
@@ -110,9 +127,12 @@ describe('worker bootstrap against live Redis', () => {
 
     expect(declaredPort).toBe(ourComposePort);
 
-    // Ensure the socket is established before reading its peer.
+    // Ensure the Redis endpoint is live before checking its peer. Node 24 on
+    // Windows does not expose remotePort on ioredis' retained socket, so use a
+    // direct TCP probe to verify the same configured host/port.
     await redis.ping();
-
-    expect(redis.stream.remotePort).toBe(ourComposePort);
+    expect(
+      await probeRedisPeer(new URL(process.env['REDIS_URL'] as string).hostname, declaredPort),
+    ).toBe(ourComposePort);
   });
 });

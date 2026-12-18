@@ -327,8 +327,8 @@ in order; each step is verified by the next.
 # 1. Use the pinned Node version
 nvm use                       # reads .nvmrc -> 24.19.0
 
-# 2. Install dependencies
-npm install
+# 2. Install dependencies from the committed lockfile
+npm ci
 
 # 3. Create your local environment file
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
@@ -356,10 +356,14 @@ npm run infra:down
 npm run infra:up
 ```
 
-`docker-compose.yml` reads `POSTGRES_PORT` / `REDIS_PORT` from `.env`. The
+`docker-compose.yml` reads `LOCAL_BIND_HOST`, `POSTGRES_PORT` and `REDIS_PORT` from `.env`. The
 container ports stay fixed at 5432 and 6379; only the published host ports
-change. Both services publish on `127.0.0.1` only, so local infrastructure is
-not reachable from the local network.
+change. Both services publish on the configured loopback address only, so local
+infrastructure is not reachable from the local network. If the standard
+ports are occupied, use another loopback address such as `127.0.0.2` and use
+that same address in `DATABASE_URL` and `REDIS_URL`. Compose namespaces containers and named
+volumes by the project/clone directory; use `docker compose -p <unique-name>`
+when running multiple clones at once.
 
 ```bash
 # 4. Start PostgreSQL and Redis and wait until both report healthy
@@ -372,15 +376,16 @@ docker compose ps
 Expected — both `healthy`, on the ports from your `.env`:
 
 ```
-NAME                IMAGE                STATUS         PORTS
-truevine-postgres   public.ecr.aws/docker/library/postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
-truevine-redis      public.ecr.aws/docker/library/redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
+NAME                    IMAGE                                              STATUS         PORTS
+<project>-postgres-1     public.ecr.aws/docker/library/postgres:18-alpine   Up (healthy)   127.0.0.1:55432->5432/tcp
+<project>-redis-1        public.ecr.aws/docker/library/redis:8-alpine       Up (healthy)   127.0.0.1:56379->6379/tcp
 ```
 
 ```bash
-# 6. Validate the schema and generate the Prisma client
+# 6. Validate the schema, generate the Prisma client and apply committed migrations
 npm run prisma:validate
 npm run prisma:generate
+npm run prisma:migrate:deploy
 
 # 7. Quality gates
 npm run lint

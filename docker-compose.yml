@@ -19,19 +19,23 @@
 # To change them, set POSTGRES_PORT / REDIS_PORT in `.env` AND update
 # DATABASE_URL / REDIS_URL to the same ports. See `.env.example`.
 #
+# LOCAL_BIND_HOST defaults to 127.0.0.1. A loopback alias such as 127.0.0.2
+# permits an isolated clone to retain the standard development ports when
+# another local project already owns 127.0.0.1 on those ports.
+#
 # Usage:
 #   npm run infra:up       # start PostgreSQL + Redis and wait for health
 #   npm run infra:ps       # status
 #   npm run infra:logs     # tail logs
 #   npm run infra:down     # stop (keeps data)
 #   npm run infra:reset    # stop and DELETE all development data
-
-name: truevine-voice
+#
+# Compose derives container and volume names from the project/clone directory.
+# Use `docker compose -p <unique-name> ...` when running multiple clones at once.
 
 services:
   postgres:
     image: public.ecr.aws/docker/library/postgres:18-alpine
-    container_name: truevine-postgres
     restart: unless-stopped
     environment:
       POSTGRES_USER: truevine
@@ -43,7 +47,7 @@ services:
       # HOST port is configurable (see header). CONTAINER port stays 5432.
       # Bound to loopback: local development infrastructure must not be
       # reachable from the local network.
-      - '127.0.0.1:${POSTGRES_PORT:-55432}:5432'
+      - '${LOCAL_BIND_HOST:-127.0.0.1}:${POSTGRES_PORT:-55432}:5432'
     volumes:
       # PostgreSQL 18 stores its data in a major-version-specific subdirectory.
       # The image requires a single mount at /var/lib/postgresql; mounting
@@ -58,7 +62,6 @@ services:
 
   redis:
     image: public.ecr.aws/docker/library/redis:8-alpine
-    container_name: truevine-redis
     restart: unless-stopped
     command:
       - redis-server
@@ -71,7 +74,7 @@ services:
       - '1'
     ports:
       # HOST port is configurable (see header). CONTAINER port stays 6379.
-      - '127.0.0.1:${REDIS_PORT:-56379}:6379'
+      - '${LOCAL_BIND_HOST:-127.0.0.1}:${REDIS_PORT:-56379}:6379'
     volumes:
       - redis-data:/data
     healthcheck:
@@ -83,6 +86,4 @@ services:
 
 volumes:
   postgres-data:
-    name: truevine-postgres-data
   redis-data:
-    name: truevine-redis-data

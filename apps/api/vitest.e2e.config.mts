@@ -20,6 +20,10 @@ export default defineConfig({
     environment: 'node',
     include: ['test/**/*.e2e-spec.ts'],
     setupFiles: ['./test/setup.ts'],
+    // These suites share one disposable PostgreSQL database and some contracts
+    // intentionally use fixed fixture keys. Parallel files can deadlock or
+    // make one suite observe another suite's teardown.
+    fileParallelism: false,
     hookTimeout: 60_000,
     testTimeout: 60_000,
     env: {

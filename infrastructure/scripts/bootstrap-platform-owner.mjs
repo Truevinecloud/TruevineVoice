@@ -30,6 +30,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/;
+
+function isLoopbackHostname(hostname) {
+  return LOOPBACK_HOSTNAMES.has(hostname) || IPV4_LOOPBACK.test(hostname);
+}
 
 export class BootstrapRefusal extends Error {
   constructor(code) {
@@ -110,7 +116,7 @@ export function validateBootstrapApproval(options, environment, approval, now = 
   }
   if (
     options.environment === 'test' &&
-    (!['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) ||
+    (!isLoopbackHostname(database.hostname) ||
       !/^truevine_bootstrap_test_[a-f0-9]{16}$/.test(name))
   )
     refuse('test_database_not_disposable');

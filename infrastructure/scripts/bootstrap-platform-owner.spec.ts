@@ -94,6 +94,17 @@ describe('first Platform Owner authorization', () => {
       databaseName,
     });
   });
+  it.each(['127.0.0.2', '127.255.255.254'])(
+    'accepts a loopback alias for an isolated local target (%s)',
+    (hostname) => {
+      const { options, environment, approval } = inputs();
+      environment.DATABASE_URL = `postgresql://synthetic:synthetic@${hostname}:55432/${databaseName}`;
+      approval.database.hostname = hostname;
+      expect(validateBootstrapApproval(options, environment, approval, now)).toMatchObject({
+        databaseName,
+      });
+    },
+  );
   it.each(['', '0'])('refuses missing explicit opt-in (%s)', (flag) => {
     const { options, environment, approval } = inputs();
     environment.PLATFORM_OWNER_BOOTSTRAP_ENABLED = flag;

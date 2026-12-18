@@ -17,6 +17,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const OWNER = 'qa-platform-owner@truevoice.com';
 const ACTIONS = ['bootstrap', 'initialize', 'provision', 'verify', 'http', 'disable'];
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const IPV4_LOOPBACK = /^127(?:\.\d{1,3}){3}$/;
+
+function isLoopbackHostname(hostname) {
+  return LOOPBACK_HOSTNAMES.has(hostname) || IPV4_LOOPBACK.test(hostname);
+}
 // NANP 555-0100 through 555-0199 are reserved for fictional use. These
 // contacts have no consent and are explicitly suppressed at creation.
 const FIXTURE_CONTACTS = [
@@ -55,9 +61,9 @@ export function validateRollout(approval, credentials, environment, confirmProdu
     if (!confirmProduction || approval.productionAuthorized !== true || origin.origin !== 'https://voice.truevinecloud.online' || environment.NODE_TLS_REJECT_UNAUTHORIZED === '0' ||
         (approval.bootstrapApplicationOrigin && approval.bootstrapApplicationOrigin !== origin.origin)) fail();
   } else if (environment.ROLLOUT_E2E_DISPOSABLE !== '1' || confirmProduction ||
-      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !isLoopbackHostname(url.hostname) ||
       !/^truevine_bootstrap_test_[a-f0-9]{16}$/.test(approval.database.name) ||
-      !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || !['http:', 'https:'].includes(origin.protocol)) fail();
+      !isLoopbackHostname(origin.hostname) || !['http:', 'https:'].includes(origin.protocol)) fail();
   let pinnedKey = pinnedOwnerPublicKeyDer;
   if (approval.environment === 'production' && !pinnedKey) {
     try { pinnedKey = readPinnedOwnerPublicKey(); } catch { fail(); }

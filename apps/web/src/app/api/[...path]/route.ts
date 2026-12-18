@@ -26,7 +26,9 @@
  * cookie by the API and only ever travels as a cookie header.
  */
 
+import * as nextEnv from '@next/env';
 import { NextResponse, type NextRequest } from 'next/server';
+import { resolve } from 'node:path';
 
 import { apiRequest } from '../../../lib/api-target';
 import {
@@ -34,6 +36,11 @@ import {
   isAllowed,
 } from './allowlist';
 import { buildUpstreamResponse } from './proxy-test-utils';
+
+// Next's Turbopack/webpack route workers do not inherit values loaded while
+// evaluating next.config.ts. Load the repository environment in this
+// server-only proxy so a workspace-local `npm run dev` works from a fresh clone.
+nextEnv.loadEnvConfig(resolve(process.cwd(), '../..'));
 
 async function proxy(request: NextRequest): Promise<NextResponse> {
   const path = request.nextUrl.pathname.replace(/^\/api/, '') || '/';

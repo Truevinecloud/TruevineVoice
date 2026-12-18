@@ -1,6 +1,15 @@
+import * as nextEnv from '@next/env';
 import { NextResponse, type NextRequest } from 'next/server';
+import { resolve } from 'node:path';
 
 type RouteContext = { params: Promise<{ path: string[] }> };
+
+// Next's Turbopack route worker does not inherit values loaded while evaluating
+// next.config.ts. Load the repository environment in the server-only proxy as
+// well so a workspace-local `npm run dev` has the same behaviour as a root
+// `npm run dev`.
+nextEnv.loadEnvConfig(resolve(process.cwd(), '../..'));
+
 const ALLOWED = [
   /^auth\/(sign-in|sign-out)$/,
   /^me$/,
