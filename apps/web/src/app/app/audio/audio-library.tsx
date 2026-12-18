@@ -756,6 +756,8 @@ export function AudioLibrary({
       return;
     }
 
+    startedAt.current = Date.now();
+    pauseStartedAt.current = null;
     let instance: MediaRecorder;
     try {
       instance = new MediaRecorder(stream, { mimeType });
@@ -772,8 +774,6 @@ export function AudioLibrary({
     setRecordedBlob(null);
     setRecordedUrl(null);
     setPaused(false);
-    startedAt.current = Date.now();
-    pauseStartedAt.current = null;
 
     instance.ondataavailable = (event) => {
       if (event.data.size) chunks.current.push(event.data);
