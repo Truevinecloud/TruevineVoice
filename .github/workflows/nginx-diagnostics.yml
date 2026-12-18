@@ -49,6 +49,29 @@ jobs:
             echo "=== CUSTOMER VHOST SYMLINK ==="
             readlink -f /etc/nginx/sites-enabled/voice.truevinecloud.online 2>/dev/null || echo "customer vhost not enabled"
 
+            echo "=== PRIVILEGED NGINX ACCESS ==="
+            if sudo -n true 2>/dev/null; then
+              echo "passwordless sudo available"
+              echo "--- nginx -t as root ---"
+              sudo -n nginx -t 2>&1
+              echo "--- effective customer server block and body/proxy directives (root) ---"
+              sudo -n nginx -T 2>&1 | awk '
+                /server_name[[:space:]]+voice\.truevinecloud\.online;/ { inblock=1 }
+                inblock { print }
+                inblock && /^}/ { inblock=0 }
+              '
+              echo "--- all client_max_body_size directives (root) ---"
+              sudo -n nginx -T 2>&1 | grep -nE 'client_max_body_size' || echo "none"
+              echo "--- request-buffering/body-path directives (root) ---"
+              sudo -n nginx -T 2>&1 | grep -nE 'client_body_buffer_size|client_body_temp_path|proxy_request_buffering|proxy_buffering|proxy_temp_path' || echo "none"
+              echo "--- recent nginx 413/too-large error entries (root) ---"
+              sudo -n tail -n 500 /var/log/nginx/error.log 2>/dev/null | grep -Ei 'too large|413|client intended to send' || echo "no matching error log entries"
+              echo "--- recent 413 access entries (root) ---"
+              sudo -n tail -n 500 /var/log/nginx/access.log 2>/dev/null | grep -E ' 413 ' || echo "no matching access log entries"
+            else
+              echo "no passwordless sudo; nginx -T and protected logs require an administrator/sudo workflow"
+            fi
+
             echo ""
             echo "=== EFFECTIVE CUSTOMER SERVER BLOCK AND BODY/PROXY DIRECTIVES ==="
             nginx -T 2>&1 | awk '
