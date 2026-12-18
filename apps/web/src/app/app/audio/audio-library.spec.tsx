@@ -402,6 +402,39 @@ describe('audio library UI', () => {
     expect(container.textContent).toContain('Recording');
   }
 
+  it('freezes elapsed time while paused and resumes from the active duration', async () => {
+    vi.useFakeTimers();
+    try {
+      await startRecordingFlow();
+      const elapsed = () => container.querySelector('time[aria-label="Elapsed recording time"]')?.textContent;
+      await act(async () => { vi.advanceTimersByTime(5000); });
+      expect(elapsed()).toBe('0:05');
+      await act(async () => button('Pause').click());
+      await act(async () => { vi.advanceTimersByTime(300000); });
+      expect(elapsed()).toBe('0:05');
+      await act(async () => button('Resume').click());
+      await act(async () => { vi.advanceTimersByTime(1000); });
+      expect(elapsed()).toBe('0:06');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('submits once on rapid save and displays the nearest second for a WebM total', async () => {
+    await startRecordingFlow();
+    await act(async () => button('Stop recording').click());
+    const preview = container.querySelector('audio[aria-label="Recording preview"]')!;
+    Object.defineProperty(preview, 'duration', { value: 299.931 });
+    await act(async () => { preview.dispatchEvent(new Event('durationchange')); });
+    expect(container.textContent).toContain('5:00');
+    await act(async () => {
+      const save = button('Save recording');
+      save.click();
+      save.click();
+    });
+    expect(api.upload).toHaveBeenCalledTimes(1);
+  });
+
   it('pauses and resumes a recording when the browser supports it', async () => {
     await startRecordingFlow();
     await act(async () => {

@@ -110,8 +110,7 @@ function formatBytes(bytes: number): string {
 
 function formatDurationMs(ms: number | null): string {
   if (ms == null) return '—';
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  return formatDuration(Math.round(ms / 1000) * 1000);
 }
 
 function getMimeTypeLabel(mimeType: string): string {
@@ -279,7 +278,7 @@ function LocalAudioPlayer({
             }}
           />
           <span data-testid="audio-duration" className={styles.durationText}>
-            {formatDuration(position * 1000)} /{total === null ? '—' : formatDuration(total * 1000)}
+            {formatDuration(position * 1000)} /{total === null ? '—' : formatDuration(Math.round(total) * 1000)}
           </span>
         </div>
         <div className={styles.volumeControl}>
@@ -448,6 +447,7 @@ export function AudioLibrary({
   const pauseStartedAt = useRef<number | null>(null);
   const keepRecording = useRef(false);
   const recordingKey = useRef<string | null>(null);
+  const savingAudio = useRef(false);
   const ttsKey = useRef<string | null>(null);
   const recordedUrlRef = useRef<string | null>(null);
   const mounted = useRef(true);
@@ -605,6 +605,8 @@ export function AudioLibrary({
     }
 
     const key = fileKey ?? (recordingKey.current ??= crypto.randomUUID());
+    if (savingAudio.current) return;
+    savingAudio.current = true;
     setBusy(true);
     setBusyAction(fileKey ? 'upload' : 'recording');
     setSavePhase('saving');
@@ -642,6 +644,7 @@ export function AudioLibrary({
         setError(messageFor(cause));
       }
     } finally {
+      savingAudio.current = false;
       if (mounted.current) {
         setBusy(false);
         setBusyAction(null);
@@ -819,7 +822,7 @@ export function AudioLibrary({
     setElapsedMs(0);
     clearTimer();
     timer.current = window.setInterval(() => {
-      if (!mounted.current || paused) return;
+      if (!mounted.current || pauseStartedAt.current !== null) return;
       const elapsed = Date.now() - startedAt.current;
       setElapsedMs(Math.min(elapsed, MAX_AUDIO_DURATION_MS));
       if (elapsed >= MAX_AUDIO_DURATION_MS) stopRecording();
@@ -1463,7 +1466,7 @@ export function AudioLibrary({
               <h2 id="upload-modal-title" className={styles.modalTitle}>Upload audio</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close"
                 onClick={closeUploadModal}
                 disabled={busy}
@@ -1577,7 +1580,7 @@ export function AudioLibrary({
               <h2 id="record-modal-title" className={styles.modalTitle}>Record audio</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close"
                 onClick={closeRecordModal}
                 disabled={busy || recording}
@@ -1620,7 +1623,7 @@ export function AudioLibrary({
                     ) : null}
                     {!paused && (
                       <>
-                        <button type="button" onClick={stopRecording}>
+                        <button className="button-primary" type="button" onClick={stopRecording}>
                           Stop recording
                         </button>
                         <button className="button-secondary" type="button" onClick={discardRecording}>
@@ -1757,6 +1760,7 @@ export function AudioLibrary({
                   )}
                   <div className={styles.actions}>
                     <button
+                      className="button-primary"
                       type="button"
                       disabled={busy || !recordedBlob}
                       onClick={() =>
@@ -1817,7 +1821,7 @@ export function AudioLibrary({
               <h2 id="discard-confirm-title" className={styles.modalTitle}>Discard recording</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close discard confirmation"
                 onClick={cancelDiscardRecording}
                 disabled={busy}
@@ -1865,7 +1869,7 @@ export function AudioLibrary({
               <h2 id="close-confirm-title" className={styles.modalTitle}>Close recording modal</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close close confirmation"
                 onClick={cancelCloseRecording}
                 disabled={busy}
@@ -1913,7 +1917,7 @@ export function AudioLibrary({
               <h2 id="delete-confirm-title" className={styles.modalTitle}>Delete audio</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close delete confirmation"
                 onClick={() => { setDeleteConfirmOpen(false); setAssetToDelete(null); setDeleteError(''); setDeleteSuccess(false); }}
                 disabled={busy}
@@ -2009,7 +2013,7 @@ export function AudioLibrary({
               <h2 id="asset-details-title" className={styles.modalTitle}>{displayName(assetDetailsOpen.name)}</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close details"
                 onClick={closeAssetDetails}
               >
@@ -2088,7 +2092,7 @@ export function AudioLibrary({
               <h2 id="edit-modal-title" className={styles.modalTitle}>Edit audio</h2>
               <button
                 type="button"
-                className="audio-icon-button"
+                className={styles['audio-icon-button']}
                 aria-label="Close"
                 onClick={closeEditModal}
                 disabled={busy}

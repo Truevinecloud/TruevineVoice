@@ -123,7 +123,7 @@ export function SavedAudioPlayer({
             className={styles.durationText}
           >
             {formatDuration(position * 1000)} /{' '}
-            {total === null ? '—' : formatDuration(total * 1000)}
+            {total === null ? '—' : formatDuration(Math.round(total) * 1000)}
           </span>
         </div>
         <div className={styles.volumeControl}>
