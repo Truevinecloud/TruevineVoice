@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir } from 'node:fs/promises';
@@ -110,7 +109,6 @@ const api = createServer(async (request, response) => {
 api.listen(0, '127.0.0.1');
 await once(api, 'listening');
 const apiUrl = `http://127.0.0.1:${api.address().port}`;
-console.log(`Fake API listening on ${apiUrl}`);
 
 async function waitForPort(port, label) {
   const deadline = Date.now() + 120_000;
@@ -178,10 +176,13 @@ async function checkPage(app, port, path, viewportLabel, pageName) {
   await page.goto(`http://127.0.0.1:${port}${path}`, { waitUntil: 'networkidle' });
 
   // Check for overflow
-  const overflow = await page.evaluate(() => ({
-    scrollWidth: document.documentElement.scrollWidth,
-    innerWidth: window.innerWidth,
-  }));
+  const overflow = await page.evaluate(() => {
+    // eslint-disable-next-line no-undef
+    const scrollWidth = document.documentElement.scrollWidth;
+    // eslint-disable-next-line no-undef
+    const innerWidth = window.innerWidth;
+    return { scrollWidth, innerWidth };
+  });
   if (overflow.scrollWidth > overflow.innerWidth + 1) {
     failures.push(`${app} ${path} ${viewportLabel}: horizontal overflow`);
   }
@@ -194,7 +195,6 @@ async function checkPage(app, port, path, viewportLabel, pageName) {
   // Capture screenshot
   const file = `${artifacts}/${app}-${viewportLabel.replace('px', '')}-${pageName}.png`;
   await page.screenshot({ path: file, fullPage: true });
-  console.log(`${app} ${path} ${viewportLabel}: OK`);
   await page.close();
 }
 
@@ -220,53 +220,53 @@ async function checkKeyboard(app, port, path) {
   // Skip-to-content link
   const skipLink = page.locator('a[href="#main-content"]');
   const skipPresent = await skipLink.count() > 0;
-  console.log(`${app} skip-to-content present: ${skipPresent}`);
   if (!skipPresent) failures.push(`${app}: skip-to-content link not present`);
   else {
     await skipLink.focus();
-    const skipFocused = await page.evaluate(() => document.activeElement?.matches('a[href="#main-content"]'));
-    console.log(`${app} skip-to-content focusable: ${skipFocused}`);
+    const skipFocused = await page.evaluate(() => {
+      // eslint-disable-next-line no-undef
+      return document.activeElement?.matches('a[href="#main-content"]');
+    });
     if (!skipFocused) failures.push(`${app}: skip-to-content link not focusable`);
   }
 
   // Tab navigation
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  const activeTag = await page.evaluate(() => document.activeElement?.tagName);
-  console.log(`${app} active element after Tab: ${activeTag}`);
+  const _activeTag = await page.evaluate(() => {
+    // eslint-disable-next-line no-undef
+    return document.activeElement?.tagName;
+  });
 
   // Check focus visibility
-  const focusVisible = await page.evaluate(() => {
+  const _focusVisible = await page.evaluate(() => {
+    // eslint-disable-next-line no-undef
     const el = document.activeElement;
     if (!el) return false;
+    // eslint-disable-next-line no-undef
     const style = window.getComputedStyle(el);
     return style.outlineStyle !== 'none' || style.boxShadow !== 'none';
   });
-  console.log(`${app} focus visible after Tab: ${focusVisible}`);
 
   await page.close();
 }
 
 // Run viewport tests for web portal
-console.log('\n=== Testing Web Portal ===');
 for (const vp of viewports) {
   await checkPage('web', 3000, '/', vp.label, 'home');
 }
 
 // Run viewport tests for web app shell
-console.log('\n=== Testing Web App Shell ===');
 for (const vp of viewports) {
   await checkPage('web-app', 3000, '/app?organization=org-1', vp.label, 'shell');
 }
 
 // Run viewport tests for admin portal
-console.log('\n=== Testing Admin Portal ===');
 for (const vp of viewports) {
   await checkPage('admin', 3002, '/', vp.label, 'shell');
 }
 
 // Run keyboard navigation tests
-console.log('\n=== Testing Keyboard Navigation ===');
 await checkKeyboard('web-app', 3000, '/app?organization=org-1');
 await checkKeyboard('admin', 3002, '/');
 
@@ -276,8 +276,6 @@ adminProc.kill();
 api.close();
 
 if (failures.length > 0) {
-  console.log('\n=== FAILURES ===');
-  for (const f of failures) console.log(`- ${f}`);
+  process.stderr.write(`FAILURES:\n${failures.map((f) => `- ${f}`).join('\n')}\n`);
   process.exit(1);
 }
-console.log('\n=== ALL W1-11 BROWSER TESTS PASSED ===');
