@@ -90,7 +90,7 @@ changes.
 | `npm run prisma:validate` | Validates `schema.prisma` without a database     |
 | `npm run lint`            | ESLint across the whole monorepo                 |
 | `npm run typecheck`       | `tsc --noEmit` in every workspace                |
-| `npm test`                | Unit tests, no infrastructure required           |
+| `npm test`                | Unit tests against disposable CI infrastructure  |
 | `npm run test:e2e`        | End-to-end tests, requires PostgreSQL and Redis  |
 | `npm run build:packages`  | Builds `packages/*` (required before `test:e2e`) |
 | `npm run build`           | Builds packages, then apps                       |

@@ -70,8 +70,9 @@ nothing to do with the code under test.
 
 ## Consequences
 
-- The lint, typecheck, unit-test and build jobs need no database at all, and are
-  structured so that only the E2E job touches infrastructure.
+- The lint, typecheck and build jobs need no database. The unit-test and E2E
+  jobs use disposable Compose infrastructure, with the wrapper keeping each
+  job's resources isolated.
 - CI cost is four `npm ci` runs. The npm cache from `actions/setup-node` keeps
   this acceptable, and the jobs run in parallel.
 - If the Compose stack is replaced later (a different provisioner, or a decision

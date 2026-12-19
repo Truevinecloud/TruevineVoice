@@ -13,12 +13,24 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
+import { composeArguments } from './local-compose.mjs';
 
 /** Runs a read-only query against the local development database. */
 function psql(sql) {
   return execFileSync(
     'docker',
-    ['exec', 'truevine-postgres', 'psql', '-U', 'truevine', '-d', 'truevine_voice', '-tAc', sql],
+    composeArguments([
+      'exec',
+      '-T',
+      'postgres',
+      'psql',
+      '-U',
+      'truevine',
+      '-d',
+      'truevine_voice',
+      '-tAc',
+      sql,
+    ]),
     { encoding: 'utf8' },
   );
 }
@@ -479,9 +491,10 @@ const main = async () => {
 
   const refused = spawnSync(
     'docker',
-    [
+    composeArguments([
       'exec',
-      'truevine-postgres',
+      '-T',
+      'postgres',
       'psql',
       '-U',
       'truevine',
@@ -489,7 +502,7 @@ const main = async () => {
       'truevine_voice',
       '-tAc',
       `DELETE FROM security_audit_events WHERE organization_id = '${organizationId}'`,
-    ],
+    ]),
     { encoding: 'utf8' },
   );
 

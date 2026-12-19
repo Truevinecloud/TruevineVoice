@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient } from '@truevine/database';
+import { composeArguments } from './local-compose.mjs';
 
 if (process.env['GITHUB_ACTIONS'] !== 'true') {
   throw new Error('Refusing Operations Admin provisioning rehearsal outside GitHub Actions.');
@@ -37,11 +38,7 @@ function psql(database, sql) {
   execFileSync(
     'docker',
     [
-      'compose',
-      'exec',
-      '-T',
-      'postgres',
-      'psql',
+      ...composeArguments(['exec', '-T', 'postgres', 'psql']),
       '-v',
       'ON_ERROR_STOP=1',
       '-U',
