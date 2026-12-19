@@ -64,9 +64,34 @@ production build, API lint, disposable PostgreSQL/Redis health and API
 `/health` startup verification also passing. Evidence is in
 `docs/evidence/w2-01-custom-role-runtime-2026-12-20.md`.
 
-W2-01 remains **In Progress** in the CSV pending hosted CI, protected
-deployment and read-only live acceptance. No production data or provider
+At the time of this local addendum, W2-01 remained **In Progress** in the CSV
+pending hosted CI, protected deployment and read-only live acceptance. No
+production data or provider operation was performed.
+
+## W2-01 final hosted/live acceptance — 2026-12-20
+
+PR [#352](https://github.com/Truevinecloud/TruevineVoice/pull/352) merged the
+custom-role authorization fix to `main` at
+`6004026b5417f359f4e1dd6af0c3802330cfa00e`. Exact-main CI
+[50541906502](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50541906502)
+passed lint/typecheck/Prisma validation, unit tests, end-to-end tests and the
+production build. The protected deployment
+[50542651904](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50542651904)
+completed successfully for that exact SHA.
+
+Read-only live acceptance then confirmed `/health` HTTP 200 with the exact
+release version, API `ok`, PostgreSQL `up` and Redis `up`. The authenticated
+customer `/api/me` response reported accepted terms and the expected
+organization membership with effective campaign read/create permissions. Own
+organization and campaign reads returned HTTP 200; the foreign synthetic
+organization returned HTTP 403 for both organization and campaign reads. The
+customer and dedicated Admin portals loaded, and Admin health reported the
+same release SHA and healthy PostgreSQL/Redis dependencies. The voice provider
+remained `CONFIGURED_NOT_READY`; no provider, call, payment, wallet or SMS
 operation was performed.
+
+W2-01 is now **Complete** in the authoritative CSV. Evidence is in
+`docs/evidence/w2-01-custom-role-runtime-2026-12-20.md`.
 
 ## Workplan reconciliation
 
@@ -84,7 +109,7 @@ Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status di
 | W1-08 Environment secrets | Done | Successful deployment establishes usable deployment credentials. Current secret scan and exposure remediation attestation are outstanding. | Reopen for verification |
 | W1-09 PostgreSQL and Redis | Done | Live API reports both dependencies up. Persistence and network exposure remain unverified here. | Retain recorded status |
 | W1-10 Automated backup | In Progress | `infrastructure/backup/` contains timer, encrypted backup and restore tooling. Require evidence of nightly success, off-server retention, checksums and readable archives. | In Progress |
-| W2-01 Auth, orgs, RBAC and terms | In Progress | Root API wires auth, organizations, platform admin, support and audit. `CustomRolesModule` is absent from the root and lacks its role-store binding. The organization grant lookup returns an empty list and the HTTP guard checks built-in roles only. Acceptance requires proving that a tenant-scoped assignment changes the intended permission at each applicable entry point, including transactional write checks and revocation. | In Progress |
+| W2-01 Auth, orgs, RBAC and terms | Complete | Custom-role assignments are resolved by organization and user, effective permissions are enforced by the organization guard and transactional tenant-write checks, and `/me` projects the same effective permissions. Focused and full API tests, exact-main CI, protected deployment `50542651904`, live exact-SHA health, authenticated `/api/me`, own-tenant 200 reads and foreign-tenant 403 reads passed. See `docs/evidence/w2-01-custom-role-runtime-2026-12-20.md`. | Complete |
 | W2-02 Contacts, groups and import | In Progress | Root API wires `ContactsModule`. See `docs/w2-02-acceptance.md`. Import, suppression, tenant-safe export and user workflow acceptance still need direct evidence. | In Progress |
 | W2-03 Live test data policy | Not Started | `npm run rollout:test-accounts -- inventory` exited successfully and returned 11 named synthetic identities. `docs/runbooks/production-test-account-execution.md` documents separately signed enablement and cleanup via audited suspension and session revocation. The exact-SHA CI passed the isolated signed rollout rehearsal. Production fixture authorization and availability remain unverified. | In Progress, production fixture approval needed |
 | W3-01 Audio library and storage | In Progress | `AudioModule` is wired. RC1 integrated storage and quota controls. Verify production playback, persistence, quota, deletion and campaign references with approved fixtures. | In Progress |

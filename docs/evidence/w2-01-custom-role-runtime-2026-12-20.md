@@ -52,12 +52,41 @@ transaction-bound authorization.
 
 ## Acceptance and integration status
 
-The authoritative CSV remains **W2-01 In Progress** until hosted CI,
-protected deployment and read-only live acceptance complete. Local Prisma
-regeneration could not resolve `binaries.prisma.sh` in this environment; the
-build used the already-generated clean-clone artifact, so hosted Prisma
-generation remains a required independent gate.
+At the time of the local verification, the authoritative CSV remained
+**W2-01 In Progress** pending hosted CI, protected deployment and read-only
+live acceptance. Local Prisma regeneration could not resolve
+`binaries.prisma.sh` in this environment; the build used the already-generated
+clean-clone artifact.
 
 GitHub push/PR access was unavailable at verification time
 (`github.com:443` connection failure). No production operation or production
 data mutation was performed.
+
+## Final hosted and live acceptance — 2026-12-20
+
+- PR [#352](https://github.com/Truevinecloud/TruevineVoice/pull/352) merged to
+  `main` at `6004026b5417f359f4e1dd6af0c3802330cfa00e`.
+- Exact-main CI run
+  [50541906502](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50541906502)
+  passed lint/typecheck/Prisma validation, unit tests, end-to-end tests and the
+  production build. The main role-switch browser regression also passed.
+- Protected deployment run
+  [50542651904](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50542651904)
+  completed successfully for the exact release SHA.
+- Production `/health` returned HTTP 200 with application status `ok`,
+  environment `production`, version
+  `6004026b5417f359f4e1dd6af0c3802330cfa00e`, PostgreSQL `up` and Redis `up`.
+- The authenticated customer session returned HTTP 200 from `/api/me`, with
+  current terms accepted and the expected organization membership and
+  effective campaign read/create permissions.
+- Read-only own-tenant organization and campaign requests returned HTTP 200.
+  Read-only requests for the foreign synthetic organization
+  `ce121807-7f96-47c3-b4c2-eedd510a9155` returned HTTP 403 for both the
+  organization and campaign routes.
+- The customer portal and dedicated Admin portal loaded successfully. Admin
+  health reported the same release SHA and healthy PostgreSQL/Redis
+  dependencies. The existing voice provider remained `CONFIGURED_NOT_READY`;
+  no call, provider, payment, wallet or SMS operation was performed.
+
+W2-01 acceptance is complete. The authoritative CSV is reconciled to
+**Complete**. No production data was written during live acceptance.
