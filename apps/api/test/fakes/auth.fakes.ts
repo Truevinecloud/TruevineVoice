@@ -292,6 +292,7 @@ export class FakeOrganizationStore implements OrganizationStore {
   ];
   memberships: Mutable<MembershipRecord>[] = [];
   invitations: Mutable<InvitationRecord>[] = [];
+  customGrants = new Map<string, readonly string[]>();
   /** Every organization id passed to a method, for "was it scoped?" assertions. */
   scopedCalls: string[] = [];
   authStore: FakeAuthStore | undefined;
@@ -382,8 +383,11 @@ export class FakeOrganizationStore implements OrganizationStore {
     return { ok: true };
   }
 
-  async readCustomOrganizationGrants(_organizationId: string): Promise<readonly string[]> {
-    return [];
+  async readCustomOrganizationGrants(
+    organizationId: string,
+    userId: string,
+  ): Promise<readonly string[]> {
+    return this.customGrants.get(`${organizationId}:${userId}`) ?? [];
   }
 
   async transferOwnership(

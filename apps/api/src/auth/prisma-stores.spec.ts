@@ -18,7 +18,12 @@ vi.mock('node:os', async (importOriginal) => {
   };
 });
 
-import { PrismaAuditStore, PrismaProvisioningStore, type SecurityDatabase } from './prisma-stores.js';
+import {
+  PrismaAuditStore,
+  PrismaOrganizationStore,
+  PrismaProvisioningStore,
+  type SecurityDatabase,
+} from './prisma-stores.js';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const ORGANIZATION_ID = '00000000-0000-4000-8000-000000000002';
@@ -132,5 +137,56 @@ describe('PrismaAuditStore email verification vocabulary', () => {
 
     expect(create).toHaveBeenCalledOnce();
     expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ action }) });
+  });
+});
+
+describe('PrismaOrganizationStore custom-role grants', () => {
+  it('loads only active assignments for the requested organization and user', async () => {
+    const assignments = {
+      findMany: vi.fn().mockResolvedValue([{ roleId: 'role-1' }]),
+    };
+    const permissions = {
+      findMany: vi.fn().mockResolvedValue([
+        { permission: 'campaign:create' },
+        { permission: 'reporting:read' },
+      ]),
+    };
+    const store = new PrismaOrganizationStore({
+      roleAssignment: assignments,
+      rolePermission: permissions,
+    } as unknown as SecurityDatabase);
+
+    await expect(
+      store.readCustomOrganizationGrants(ORGANIZATION_ID, USER_ID),
+    ).resolves.toEqual(['campaign:create', 'reporting:read']);
+    expect(assignments.findMany).toHaveBeenCalledWith({
+      where: {
+        organizationId: ORGANIZATION_ID,
+        userId: USER_ID,
+        role: { archivedAt: null },
+      },
+      select: { roleId: true },
+    });
+    expect(permissions.findMany).toHaveBeenCalledWith({
+      where: {
+        organizationId: ORGANIZATION_ID,
+        roleId: { in: ['role-1'] },
+      },
+      select: { permission: true },
+    });
+  });
+
+  it('does not perform an unscoped permission lookup when no role is assigned', async () => {
+    const assignments = { findMany: vi.fn().mockResolvedValue([]) };
+    const permissions = { findMany: vi.fn() };
+    const store = new PrismaOrganizationStore({
+      roleAssignment: assignments,
+      rolePermission: permissions,
+    } as unknown as SecurityDatabase);
+
+    await expect(
+      store.readCustomOrganizationGrants(ORGANIZATION_ID, USER_ID),
+    ).resolves.toEqual([]);
+    expect(permissions.findMany).not.toHaveBeenCalled();
   });
 });

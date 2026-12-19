@@ -16,7 +16,7 @@ describe('GET /me organization permission projection', () => {
     for (const organizationId of ['org-1', 'org-b', 'org-c']) {
       organizations.memberships.push(aMembership({ organizationId, userId: 'user-1', role: 'VIEWER' }));
     }
-    const grants = new Map([['org-1', ['campaign:create', 'wallet:read']]]);
+    const grants = new Map([['org-1', ['campaign:create', 'campaign:read', 'wallet:read']]]);
     const lookup = vi.fn(async (organizationId: string) => grants.get(organizationId) ?? []);
     const store = Object.assign(organizations, { readCustomOrganizationGrants: lookup });
     const service = new OrganizationsService(
@@ -32,6 +32,7 @@ describe('GET /me organization permission projection', () => {
     const memberships = new Map(snapshot.memberships.map((membership) => [membership.organizationId, membership]));
     expect(memberships.get('org-1')?.role).toBe('VIEWER');
     expect(memberships.get('org-1')?.permissions).toContain('campaign:create');
+    expect(memberships.get('org-1')?.permissions).toContain('campaign:read');
     expect(memberships.get('org-1')?.permissions).not.toContain('wallet:read');
     expect(memberships.get('org-b')?.permissions).not.toContain('campaign:create');
     expect(memberships.get('org-c')?.permissions).toEqual([]);

@@ -30,14 +30,12 @@ import {
   delegableRoles,
   generateToken,
   hashToken,
-  isMutating,
   isSafeAuditMetadata,
-  ORGANIZATION_ROLE_PERMISSIONS,
-  ORGANIZATION_ROLES,
   passwordTooWeak,
   type OrganizationPermission,
   type OrganizationRole,
 } from '@truevine/auth';
+import { effectiveOrganizationPermissions } from '../auth/effective-organization-permissions.js';
 
 import type {
   AuditStore,
@@ -1080,18 +1078,20 @@ export class OrganizationsService {
   }
 
   /**
-   * Effective permissions for a membership: role permissions plus mutating
-   * custom organization grants. Read-only custom grants are excluded because
-   * read access is governed by the role alone.
+   * Effective permissions for a membership: built-in role permissions plus
+   * approved custom-role grants. The same resolver is used by the HTTP guard so
+   * the client projection cannot drift from server authorization.
    */
   async effectivePermissions(
     organizationId: string,
+    userId: string,
     role: OrganizationRole,
   ): Promise<readonly OrganizationPermission[]> {
-    const rolePermissions = ORGANIZATION_ROLE_PERMISSIONS[role as (typeof ORGANIZATION_ROLES)[number]];
-    const customGrants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
-    const mutatingGrants = customGrants.filter((permission) => isMutating(permission as OrganizationPermission)) as readonly OrganizationPermission[];
-    return [...new Set([...rolePermissions, ...mutatingGrants])];
+    const customGrants = await this.organizationStore.readCustomOrganizationGrants(
+      organizationId,
+      userId,
+    );
+    return effectiveOrganizationPermissions(role, customGrants);
   }
 
   private throwForMembershipFailure(reason: string): never {

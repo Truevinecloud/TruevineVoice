@@ -319,7 +319,10 @@ export class TariffController {
     // unavailable grant data fails closed (403 + denial audit), never open.
     let effective: readonly OrganizationPermission[];
     try {
-      const grants = await this.organizationStore.readCustomOrganizationGrants(organizationId);
+      const grants = await this.organizationStore.readCustomOrganizationGrants(
+        organizationId,
+        principal.userId,
+      );
       effective = effectiveOrganizationPermissions(membership.role, grants);
     } catch {
       await this.recordDenial(principal.userId, organizationId, 'billing:read', 'custom_grants_unavailable');
