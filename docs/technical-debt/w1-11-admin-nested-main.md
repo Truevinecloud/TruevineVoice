@@ -10,8 +10,9 @@ by a dedicated Admin semantics cleanup.
 
 `apps/admin/src/app/PlatformShell.tsx` provides the shell landmark
 `<main id="main-content">`. At the time of W1-11 acceptance, 22 pre-existing
-Admin source files still render 34 additional `<main>` elements inside that
-shell:
+Admin source files still render 32 page-level `<main>` elements inside that
+shell. The shell file also contains two alternate shell branches; those are
+excluded from the page-level count:
 
 - `apps/admin/src/app/billing/page.tsx`
 - `apps/admin/src/app/operations-dashboard.tsx`

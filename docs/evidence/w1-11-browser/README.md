@@ -17,6 +17,8 @@ errors on each page.
 ## Accessibility and interaction checks
 
 - Customer and Admin skip-to-content links are present and focusable.
+- The public customer homepage also has a skip-to-content link targeting its
+  `main-content` landmark.
 - Keyboard Tab moves focus to a visible element.
 - Customer and Admin mobile navigation drawers have dialog semantics.
 - Opening each drawer moves focus to its close control.

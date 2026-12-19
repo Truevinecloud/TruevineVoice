@@ -117,6 +117,31 @@ async function startFakeApi(admin) {
     }
 
     if (path.startsWith('/organizations/') && request.method === 'GET') {
+      if (path.match(/\/wallet$/)) {
+        return sendJson(response, 200, {
+          currency: 'UGX',
+          amountMinor: '0',
+          reservedMinor: '0',
+          availableMinor: '0',
+        });
+      }
+      if (path.match(/\/billing$/)) {
+        return sendJson(response, 200, {
+          profile: null,
+          topUps: [],
+          collectionAvailable: false,
+          collectionMessage: 'Billing collection is unavailable in browser fixtures.',
+        });
+      }
+      if (path.match(/\/wallet\/transactions$/)) {
+        return sendJson(response, 200, { entries: [], nextCursor: null });
+      }
+      if (path.match(/\/voice-usage$/)) {
+        return sendJson(response, 200, { events: [], nextCursor: null });
+      }
+      if (path.match(/\/voice-pricing$/)) {
+        return sendJson(response, 200, { status: 'UNAVAILABLE' });
+      }
       if (path.match(/\/members$/)) return sendJson(response, 200, []);
       if (path.match(/\/invitations$/)) return sendJson(response, 200, []);
       if (path.match(/\/roles/)) return sendJson(response, 200, { roles: [], total: 0 });
@@ -187,6 +212,45 @@ async function startApp(cwd, port, apiUrl, envOverrides) {
   await waitForPort(port, `app on port ${port}`);
   return proc;
 }
+
+async function runCommand(command, args, label) {
+  const child = spawn(command, args, {
+    cwd: process.cwd(),
+    stdio: 'inherit',
+    shell:
+      process.platform === 'win32' && command.toLowerCase().endsWith('.cmd')
+        ? (process.env.ComSpec ?? 'cmd.exe')
+        : false,
+  });
+  const [code] = await once(child, 'exit');
+  if (code !== 0) throw new Error(`${label} failed with exit code ${code}`);
+}
+
+async function ensureBuiltApps() {
+  const webBuild = join(process.cwd(), 'apps', 'web', '.next', 'BUILD_ID');
+  const adminBuild = join(process.cwd(), 'apps', 'admin', '.next', 'BUILD_ID');
+  if (existsSync(webBuild) && existsSync(adminBuild)) return;
+
+  const npmCommand = process.env.npm_execpath
+    ? process.execPath
+    : process.platform === 'win32'
+      ? 'npm.cmd'
+      : 'npm';
+  const npmPrefix = process.env.npm_execpath ? [process.env.npm_execpath] : [];
+  await runCommand(npmCommand, [...npmPrefix, 'run', 'build:packages'], 'package build');
+  await runCommand(
+    npmCommand,
+    [...npmPrefix, 'run', 'build', '--workspace', '@truevine/web'],
+    'web build',
+  );
+  await runCommand(
+    npmCommand,
+    [...npmPrefix, 'run', 'build', '--workspace', '@truevine/admin'],
+    'Admin build',
+  );
+}
+
+await ensureBuiltApps();
 
 const webApi = await startFakeApi(false);
 const adminApi = await startFakeApi(true);
@@ -298,6 +362,9 @@ async function checkKeyboard(app, port, path) {
       globalThis.document.activeElement?.matches('a[href="#main-content"]'),
     );
     if (!skipFocused) failures.push(`${app}: skip-to-content link not focusable`);
+  }
+  if (await page.locator('#main-content').count() === 0) {
+    failures.push(`${app}: skip-to-content target not present`);
   }
 
   // Tab must move focus off the skip link to the next focusable element.
@@ -413,6 +480,7 @@ for (const vp of viewports) {
 }
 
 // Run keyboard navigation tests
+await checkKeyboard('web', 3000, '/');
 await checkKeyboard('web-app', 3000, '/app?organization=org-1');
 await checkKeyboard('admin', 3002, '/admin');
 await checkMobileNavigation(

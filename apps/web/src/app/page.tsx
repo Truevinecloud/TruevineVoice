@@ -75,9 +75,12 @@ const SOLUTIONS = [
 export default function HomePage(): React.JSX.Element {
   return (
     <div className="mk-page">
+      <a className="skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <MarketingHeader />
 
-      <main className="mk-main">
+      <main className="mk-main" id="main-content" tabIndex={-1}>
         <section className="mk-hero" aria-labelledby="mk-hero-heading">
           <div className="mk-hero-copy">
             <p className="mk-eyebrow">Automated voice engagement for Uganda</p>
