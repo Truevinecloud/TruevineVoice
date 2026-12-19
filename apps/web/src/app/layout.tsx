@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
 import { WEB_APP_INFO } from '../lib/app-info';
+import '@truevine/ui/design-tokens.css';
+import '@truevine/ui/components.css';
 import './globals.css';
 import './app/design-system/tokens.css';
 
@@ -14,10 +16,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang='en'>
-      <body>
-        <a href='#main-content' className='skip-to-content'>Skip to main content</a>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }

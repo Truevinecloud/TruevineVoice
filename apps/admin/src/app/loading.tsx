@@ -1,7 +1,7 @@
 export default function AdminLoading() {
   return (
-    <main className="operations-shell" aria-busy="true">
+    <section className="operations-shell admin-loading" aria-busy="true">
       <p role="status">Loading platform workspace…</p>
-    </main>
+    </section>
   );
 }

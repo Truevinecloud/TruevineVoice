@@ -1,0 +1,498 @@
+/*
+ * @truevine/ui component baseline.
+ *
+ * Components use semantic --ds-* tokens so the customer and platform-admin
+ * applications can provide different themes without duplicating component
+ * behavior. Application styles may refine these primitives for a specific
+ * surface.
+ */
+
+.button {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-md, 0.6rem);
+  padding: 0.65rem 1rem;
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  transition:
+    background var(--ds-transition-fast, 120ms ease),
+    border-color var(--ds-transition-fast, 120ms ease),
+    color var(--ds-transition-fast, 120ms ease),
+    box-shadow var(--ds-transition-fast, 120ms ease);
+}
+
+.button:hover:not(:disabled) {
+  border-color: var(--ds-color-brand, #0f6757);
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button:focus-visible,
+.input:focus-visible,
+.select:focus-visible,
+.checkbox:focus-visible,
+.modal-close:focus-visible,
+.notification-close:focus-visible,
+.pagination-button:focus-visible,
+.pagination-page:focus-visible {
+  outline: var(--ds-focus-outline, 3px solid)
+    var(--ds-focus-customer-color, #1d4ed8);
+  outline-offset: var(--ds-focus-offset, 3px);
+}
+
+.button--primary {
+  border-color: var(--ds-color-brand, #0f6757);
+  background: var(--ds-color-brand, #0f6757);
+  color: #fff;
+}
+
+.button--primary:hover:not(:disabled) {
+  border-color: var(--ds-color-brand-dark, #0c4f45);
+  background: var(--ds-color-brand-dark, #0c4f45);
+}
+
+.button--secondary {
+  border-color: var(--ds-color-card-border, #dfe3e8);
+  background: var(--ds-color-card, #fff);
+}
+
+.button--danger {
+  border-color: var(--ds-color-danger, #9f302c);
+  background: var(--ds-color-danger, #9f302c);
+  color: #fff;
+}
+
+.button--danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.button--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.button--small {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.input-field,
+.select-field,
+.checkbox-field {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+}
+
+.input-label,
+.select-label,
+.checkbox-label {
+  color: var(--ds-color-ink, #14181f);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.input,
+.select {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-md, 0.6rem);
+  padding: 0.65rem 0.75rem;
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.input:disabled,
+.select:disabled,
+.checkbox:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.input-hint,
+.select-hint,
+.input-error,
+.select-error,
+.checkbox-error {
+  margin: 0;
+  color: var(--ds-color-muted, #5b6472);
+  font-size: 0.8125rem;
+}
+
+.input-error,
+.select-error,
+.checkbox-error {
+  color: var(--ds-color-danger, #9f302c);
+}
+
+.input[aria-invalid='true'],
+.select[aria-invalid='true'],
+.checkbox[aria-invalid='true'] {
+  border-color: var(--ds-color-danger, #9f302c);
+}
+
+.checkbox-field {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  column-gap: 0.6rem;
+}
+
+.checkbox-field .checkbox-label,
+.checkbox-field .checkbox-hint,
+.checkbox-field .checkbox-error {
+  grid-column: 2;
+}
+
+.checkbox-field .checkbox {
+  grid-row: 1 / span 3;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.15rem;
+  accent-color: var(--ds-color-brand, #0f6757);
+}
+
+.table-container {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-lg, 0.75rem);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+}
+
+.table caption {
+  padding: 0.75rem 1rem;
+  color: var(--ds-color-muted, #5b6472);
+  text-align: left;
+}
+
+.table th,
+.table td {
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--ds-color-line, #e3e8ef);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table th {
+  color: var(--ds-color-muted, #5b6472);
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.table tr:last-child td {
+  border-bottom: 0;
+}
+
+.card {
+  border: 1px solid var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-lg, 0.75rem);
+  padding: var(--ds-space-5, 1.25rem);
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+}
+
+.card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-4, 1rem);
+  margin-bottom: var(--ds-space-4, 1rem);
+}
+
+.card-title,
+.card-description {
+  margin: 0;
+}
+
+.card-description {
+  margin-top: 0.35rem;
+  color: var(--ds-color-muted, #5b6472);
+}
+
+.card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--ds-radius-full, 9999px);
+  padding: 0.25rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.badge--neutral {
+  background: var(--ds-color-line, #e3e8ef);
+  color: var(--ds-color-muted, #5b6472);
+}
+
+.badge--success {
+  background: var(--ds-color-success-bg, #e4f4ec);
+  color: var(--ds-color-success, #176345);
+}
+
+.badge--warning {
+  background: var(--ds-color-warning-bg, #fff3d9);
+  color: var(--ds-color-warning, #8a5b0c);
+}
+
+.badge--danger {
+  background: var(--ds-color-danger-bg, #ffebe9);
+  color: var(--ds-color-danger, #9f302c);
+}
+
+.badge--info {
+  background: var(--ds-color-info-bg, #e7f0ff);
+  color: var(--ds-color-info, #2d5798);
+}
+
+.modal-overlay,
+.confirmation-dialog-overlay {
+  position: fixed;
+  z-index: var(--ds-z-backdrop, 34);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: var(--ds-space-4, 1rem);
+  background: rgb(15 18 22 / 62%);
+}
+
+.modal,
+.confirmation-dialog {
+  width: min(100%, 36rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  border: 1px solid var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-lg, 0.75rem);
+  padding: var(--ds-space-6, 1.5rem);
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+  box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 22%);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.modal-title,
+.confirmation-title {
+  margin: 0;
+}
+
+.modal-close,
+.notification-close {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.modal-body {
+  margin-top: var(--ds-space-4, 1rem);
+}
+
+.confirmation-message,
+.confirmation-error {
+  margin: 0.75rem 0 0;
+}
+
+.confirmation-error {
+  color: var(--ds-color-danger, #9f302c);
+}
+
+.confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+}
+
+.notification {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid currentColor;
+  border-radius: var(--ds-radius-md, 0.6rem);
+  padding: 0.75rem 1rem;
+}
+
+.notification--success {
+  background: var(--ds-color-success-bg, #e4f4ec);
+  color: var(--ds-color-success, #176345);
+}
+
+.notification--warning {
+  background: var(--ds-color-warning-bg, #fff3d9);
+  color: var(--ds-color-warning, #8a5b0c);
+}
+
+.notification--danger {
+  background: var(--ds-color-danger-bg, #ffebe9);
+  color: var(--ds-color-danger, #9f302c);
+}
+
+.notification--info {
+  background: var(--ds-color-info-bg, #e7f0ff);
+  color: var(--ds-color-info, #2d5798);
+}
+
+.loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--ds-color-muted, #5b6472);
+}
+
+.loading-spinner {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  border: 2px solid var(--ds-color-line, #e3e8ef);
+  border-top-color: var(--ds-color-brand, #0f6757);
+  border-radius: 50%;
+  animation: tv-ui-spin 0.8s linear infinite;
+}
+
+.empty-state,
+.error-state {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  min-height: 10rem;
+  border: 1px dashed var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-lg, 0.75rem);
+  padding: var(--ds-space-8, 2rem);
+  background: var(--ds-color-canvas, #f5f7fa);
+  text-align: center;
+}
+
+.empty-state-symbol {
+  color: var(--ds-color-brand, #0f6757);
+  font-size: 1.5rem;
+}
+
+.empty-state-title,
+.error-state-title,
+.empty-state-description,
+.error-state-description,
+.error-state-details {
+  margin: 0;
+}
+
+.empty-state-description,
+.error-state-description,
+.error-state-details {
+  color: var(--ds-color-muted, #5b6472);
+}
+
+.error-state {
+  border-color: var(--ds-color-danger, #9f302c);
+  background: var(--ds-color-danger-bg, #ffebe9);
+}
+
+.error-state-title {
+  color: var(--ds-color-danger, #9f302c);
+}
+
+.pagination {
+  display: grid;
+  justify-items: center;
+  gap: 0.65rem;
+  margin-top: var(--ds-space-4, 1rem);
+}
+
+.pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.pagination-button,
+.pagination-page {
+  min-height: 2.5rem;
+  border: 1px solid var(--ds-color-card-border, #dfe3e8);
+  border-radius: var(--ds-radius-sm, 0.45rem);
+  padding: 0.45rem 0.7rem;
+  background: var(--ds-color-card, #fff);
+  color: var(--ds-color-fg, #14181f);
+  cursor: pointer;
+  font: inherit;
+}
+
+.pagination-page--current {
+  border-color: var(--ds-color-brand, #0f6757);
+  background: var(--ds-color-brand-soft, #e7f4f0);
+  color: var(--ds-color-brand-dark, #0c4f45);
+  font-weight: 700;
+}
+
+.pagination-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.pagination-info {
+  color: var(--ds-color-muted, #5b6472);
+  font-size: 0.8125rem;
+}
+
+@keyframes tv-ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .card-header,
+  .confirmation-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .confirmation-actions .button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .loading-spinner {
+    animation: none;
+    transition: none;
+  }
+}

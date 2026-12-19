@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { canActAsPlatform, PLATFORM_ROLES, type PlatformRole } from '@truevine/auth/client';
 
@@ -170,6 +170,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  const sidebar = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -194,6 +195,29 @@ export function PlatformShell({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      if (toggle.current) toggle.current.focus();
+      return;
+    }
+    const closeButton = sidebar.current?.querySelector<HTMLButtonElement>(
+      '.platform-sidebar-close',
+    );
+    closeButton?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open, toggle, sidebar]);
+
   const items = platformNavigationItems(role);
 
   async function signOut() {
@@ -215,17 +239,34 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   if (checked && !role) {
     // No platform session: no sidebar, no mobile header, no empty shell
     // space. The page (usually the dedicated sign-in) owns the full width.
-    return <main className="platform-main platform-main--unauthenticated">{children}</main>;
+    return (
+      <>
+        <a className="platform-skip-link" href="#main-content">
+          Skip to main content
+        </a>
+        <main
+          className="platform-main platform-main--unauthenticated"
+          id="main-content"
+          tabIndex={-1}
+        >
+          {children}
+        </main>
+      </>
+    );
   }
 
   return (
     <div className="platform-app-shell">
+      <a className="platform-skip-link" href="#main-content">
+        Skip to main content
+      </a>
       <header className="platform-mobile-header">
         <Link className="platform-shell-brand" href="/">
           Truevine Voice <span>Platform</span>
         </Link>
         {checked && role && items.length > 0 && (
           <button
+            ref={toggle}
             className="platform-shell-toggle"
             type="button"
             aria-controls="platform-sidebar"
@@ -238,9 +279,12 @@ export function PlatformShell({ children }: { children: ReactNode }) {
       </header>
 
       <aside
+        ref={sidebar}
         id="platform-sidebar"
         className="platform-sidebar"
         data-open={open}
+        role={open ? 'dialog' : undefined}
+        aria-modal={open ? true : undefined}
         aria-label="Platform administration"
       >
         <div className="platform-sidebar-header">
@@ -306,7 +350,9 @@ export function PlatformShell({ children }: { children: ReactNode }) {
         />
       )}
 
-      <main className="platform-main">{children}</main>
+      <main className="platform-main" id="main-content" tabIndex={-1}>
+        {children}
+      </main>
     </div>
   );
 }

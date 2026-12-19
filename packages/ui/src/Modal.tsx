@@ -7,7 +7,9 @@
  * attributes.
  */
 
-import type { ReactElement } from 'react';
+import { useId, useRef, type ReactElement } from 'react';
+
+import { useDialogFocus } from './dialog-focus.js';
 
 export interface ModalProps {
   readonly isOpen: boolean;
@@ -24,6 +26,11 @@ export function Modal({
   children,
   className = '',
 }: ModalProps): ReactElement {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const titleId = `modal-title-${useId()}`;
+
+  useDialogFocus(isOpen, onClose, dialogRef);
+
   if (!isOpen) {
     return <></>;
   }
@@ -33,11 +40,14 @@ export function Modal({
       className={`modal-overlay ${className}`.trim()}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
     >
-      <div className="modal">
+      <div ref={dialogRef} className="modal" tabIndex={-1}>
         <div className="modal-header">
-          <h2 id="modal-title" className="modal-title">
+          <h2 id={titleId} className="modal-title">
             {title}
           </h2>
           <button

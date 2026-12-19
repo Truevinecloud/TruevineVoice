@@ -52,4 +52,20 @@ describe('platform session logout', () => {
     expect(router.refresh).toHaveBeenCalledOnce();
     expect(host.querySelector('.platform-shell-signout')).toBeNull();
   });
+
+  it('focuses and traps the mobile navigation, then restores the menu trigger', async () => {
+    await mount();
+    const toggle = host.querySelector<HTMLButtonElement>('.platform-shell-toggle')!;
+    act(() => toggle.click());
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(
+      host.querySelector<HTMLButtonElement>('.platform-sidebar-close'),
+    );
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(toggle);
+  });
 });

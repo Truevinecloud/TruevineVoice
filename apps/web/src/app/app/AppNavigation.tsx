@@ -240,7 +240,7 @@ export function AppNavigation({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen]);
+  }, [mobileOpen, menuButton, sidebar]);
 
   const links = selected ? organizationNavigationItems(selected) : [];
   const groups: readonly NavGroup[] = ['Workspace', 'Organization', 'Account'];

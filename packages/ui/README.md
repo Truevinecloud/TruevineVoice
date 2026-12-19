@@ -1,12 +1,18 @@
 # @truevine/ui
 
-Reserved for shared, framework-agnostic UI primitives used by `apps/web` and
-`apps/admin`.
+Shared, framework-agnostic React primitives and semantic CSS used by
+`apps/web` and `apps/admin`.
 
-**Status: intentionally empty.** No component library, design token set or CSS
-framework has been chosen. Adding one now would be speculative; the two
-frontends currently ship hand-written CSS so that the foundation has no styling
-dependencies to unpick later.
+The package deliberately contains primitives rather than page or product
+components. Customer and platform-admin surfaces can theme the shared
+`--ds-*` tokens independently without coupling their navigation or business
+workflows. Import the stylesheets from an app root layout:
 
-When this package is populated, remember that `apps/admin` is a separate
-internal surface and must not be forced to consume customer-facing components.
+```tsx
+import '@truevine/ui/design-tokens.css';
+import '@truevine/ui/components.css';
+```
+
+The React components expose accessible structure and interaction patterns.
+Application-specific authorization, tenant context and data fetching remain in
+the consuming app.

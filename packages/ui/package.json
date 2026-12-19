@@ -12,10 +12,8 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./design-tokens": {
-      "types": "./dist/design-tokens.d.ts",
-      "default": "./dist/design-tokens.js"
-    }
+    "./design-tokens.css": "./src/design-tokens.css",
+    "./components.css": "./src/components.css"
   },
   "files": ["dist"],
   "scripts": {

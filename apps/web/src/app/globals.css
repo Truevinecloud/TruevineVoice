@@ -22,24 +22,24 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
-  --page-bg: #f6f7f9;
-  --page-fg: #14181f;
-  --card-bg: #ffffff;
-  --card-border: #dfe3e8;
-  --muted-fg: #5b6472;
-  --accent: #1f7a4d;
+  --page-bg: var(--ds-color-bg, #f6f7f9);
+  --page-fg: var(--ds-color-fg, #14181f);
+  --card-bg: var(--ds-color-card, #ffffff);
+  --card-border: var(--ds-color-card-border, #dfe3e8);
+  --muted-fg: var(--ds-color-muted, #5b6472);
+  --accent: var(--ds-color-brand, #1f7a4d);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --page-bg: #0f1216;
-    --page-fg: #e8eaed;
-    --card-bg: #171b21;
-    --card-border: #2a313a;
-    --muted-fg: #9aa4b2;
-    --accent: #4ade80;
+    /*
+     * Customer surfaces are intentionally light. The shared token stylesheet
+     * still provides a dark default for consumers that opt into it, while this
+     * app keeps marketing and authenticated workspace styling consistent.
+     */
+    color-scheme: light;
   }
 }
 
@@ -137,9 +137,8 @@ code {
 /* ---------------------------------------------------------------------------
    Organization Owner application (RBAC-001)
 
-   Hand-written, like the rest of this file. `packages/ui` is deliberately empty:
-   choosing a design system now would be speculative (AGENTS.md 4), so these are
-   the few primitives these screens actually need and nothing more.
+   Feature surfaces continue to use the existing app-specific class names while
+   shared primitives and semantic tokens come from `@truevine/ui`.
    --------------------------------------------------------------------------- */
 
 .auth-shell {
