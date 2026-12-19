@@ -58,9 +58,25 @@ describe('platform session logout', () => {
     const toggle = host.querySelector<HTMLButtonElement>('.platform-shell-toggle')!;
     act(() => toggle.click());
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
-    expect(document.activeElement).toBe(
-      host.querySelector<HTMLButtonElement>('.platform-sidebar-close'),
+    const close = host.querySelector<HTMLButtonElement>('.platform-sidebar-close')!;
+    expect(document.activeElement).toBe(close);
+
+    const sidebar = host.querySelector<HTMLElement>('#platform-sidebar')!;
+    const focusable = Array.from(
+      sidebar.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'),
     );
+    const first = focusable[0]!;
+    const last = focusable.at(-1)!;
+    last.focus();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true }));
+    });
+    expect(document.activeElement).toBe(last);
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));

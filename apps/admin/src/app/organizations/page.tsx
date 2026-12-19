@@ -12,6 +12,7 @@ import {
   OnboardingField,
   OnboardingStep,
   REQUIRED_FIELDS,
+  RestoreStatus,
   STEP_FIELDS,
   STEP_TITLES,
   TransitionAction,
@@ -39,8 +40,6 @@ type OwnerCandidate = {
   lastName: string | null;
   organizations: { name: string; role: string }[];
 };
-
-type RestoreStatus = 'SUSPENDED' | 'PENDING_ACTIVATION';
 
 const REASON_OPTIONS = [
   { value: 'routine_administration', label: 'Routine administration' },

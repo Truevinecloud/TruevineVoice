@@ -44,6 +44,7 @@
         "test:auth-ui:browser": "node infrastructure/scripts/auth-ui-browser.mjs",
         "test:admin-organizations:browser": "node infrastructure/scripts/admin-organizations-browser.mjs",
         "test:role-switch:browser": "node infrastructure/scripts/role-switch-browser.mjs",
+        "test:w1-11:browser": "node infrastructure/scripts/w1-11-browser.mjs",
         "test:sensitive-audit:e2e": "npm run test:e2e --workspace @truevine/api -- sensitive-audit.e2e-spec.ts",
         "test:tenant-isolation:e2e": "npm run test:e2e --workspace @truevine/api -- tenant-isolation.e2e-spec.ts",
         "test:rbac-012:qa": "npm run build:packages && node infrastructure/scripts/run-tenant-isolation-qa.mjs",

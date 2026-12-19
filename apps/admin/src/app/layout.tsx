@@ -12,6 +12,7 @@ import './platform-shell.css';
 export const metadata: Metadata = {
   title: `${ADMIN_APP_INFO.product} - Admin`,
   description: `${ADMIN_APP_INFO.surface} - operations console`,
+  icons: { icon: '/admin/favicon.ico' },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
