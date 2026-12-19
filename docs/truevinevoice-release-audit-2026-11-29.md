@@ -17,7 +17,7 @@ completed successfully for that exact SHA.
 Post-deployment read-only acceptance reported the exact SHA from `/health`, with
 PostgreSQL and Redis up. Authenticated customer and Admin sessions loaded their
 production shells; customer `/`, `/health`, `/app`, contacts, campaigns, audio,
-billing and reports routes returned HTTP 200, while Admin `/admin`, `/api/me`
+billing and reports routes returned HTTP 200, while Admin `/admin`, `/admin/api/me`
 and the operations identity endpoint returned HTTP 200. The responsive
 acceptance matrix and 15 screenshots are retained in
 `docs/evidence/w1-11-browser/`. The pre-existing nested Admin `<main>` issue
