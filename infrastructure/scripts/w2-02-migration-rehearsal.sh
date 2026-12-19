@@ -9,7 +9,7 @@ fi
 database='w202_migration_rehearsal'
 w2_migration='packages/database/prisma/migrations/20261022120000_contacts_groups_import_w2_02/migration.sql'
 psql_ci() {
-  docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U truevine "$@"
+  npm --silent run infra:exec -- postgres psql -X -v ON_ERROR_STOP=1 -U truevine "$@"
 }
 cleanup() {
   psql_ci -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${database}' AND pid <> pg_backend_pid();" >/dev/null || true

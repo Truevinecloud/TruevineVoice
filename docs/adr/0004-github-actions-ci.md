@@ -32,9 +32,11 @@ safety and would require editing application tests to make a pipeline pass.
 
 **The E2E CI job starts the repository's own Compose stack.**
 
-- `npm run infra:up`, then `npm run test:e2e`, then `npm run infra:reset` with
+- Infrastructure jobs use `npm run infra:up` and `npm run infra:reset` with
   `if: always()`. The wrapper supplies a path-scoped Compose project name so
-  every helper, including the security harness, addresses this job's stack.
+  every helper, including migration rehearsals and the security harness,
+  addresses its job's stack. The E2E sequence is `npm run infra:up`, then
+  `npm run test:e2e`, then `npm run infra:reset`.
 - The stack is created on an ephemeral GitHub-hosted runner, is bound to
   loopback only, and uses the disposable credentials already committed in
   `docker-compose.yml` (`truevine` / `truevine`). They are local development

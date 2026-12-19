@@ -42,7 +42,7 @@ pushes to `main`.
 | Job          | Gate                                                      | Needs PostgreSQL / Redis |
 | ------------ | --------------------------------------------------------- | ------------------------ |
 | `quality`    | `prisma:generate`, `prisma:validate`, `lint`, `typecheck` | no                       |
-| `unit-tests` | `npm test`                                                | no                       |
+| `unit-tests` | `npm test`                                                | yes                      |
 | `e2e-tests`  | `npm run test:e2e` against a real Compose stack           | yes                      |
 | `build`      | `npm run build`                                           | no                       |
 

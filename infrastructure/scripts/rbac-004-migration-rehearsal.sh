@@ -11,7 +11,7 @@ fi
 
 database='rbac004_migration_rehearsal'
 psql_ci() {
-  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U truevine "$@"
+  npm --silent run infra:exec -- postgres psql -v ON_ERROR_STOP=1 -U truevine "$@"
 }
 cleanup() {
   psql_ci -d postgres -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${database}' AND pid <> pg_backend_pid();" >/dev/null || true
@@ -57,7 +57,7 @@ if [[ "$partial_objects" != '0' || "$partial_function" != '0' ]]; then
   exit 1
 fi
 
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U truevine -d "$database" -f - \
+psql_ci -d "$database" -f - \
   < "$migration" >/dev/null
 objects="$(psql_ci -d "$database" -Atc "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('wallet_entries','top_up_requests','billing_profiles');")"
 triggers="$(psql_ci -d "$database" -Atc "SELECT count(*) FROM pg_trigger WHERE tgname IN ('wallet_entries_append_only','wallet_entries_no_truncate','top_up_requests_append_only','top_up_requests_no_truncate') AND NOT tgisinternal;")"
