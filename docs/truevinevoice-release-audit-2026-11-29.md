@@ -25,6 +25,28 @@ remains explicitly deferred in `docs/technical-debt/w1-11-admin-nested-main.md`;
 it was not silently waived. No calls, provider operations, payments, wallet
 mutations or production data mutations were performed.
 
+## W1-02 completion addendum — 2026-12-19
+
+W1-02 is complete. The existing monorepo implementation was recovered rather
+than duplicated from PR #348, `chore: make W1-02 monorepo acceptance
+reproducible`, merged at `d9c6416203efc10fc28d3bf35ed155c15bf730ae`.
+Its hosted checks and current exact-main CI run
+[50500054257](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50500054257)
+passed Prisma generation/validation, lint/typecheck, unit tests, end-to-end
+tests and production build.
+
+An independent clean clone of `4c661f4e76e42bcc72d91dcae24a66808b5f4303`
+installed successfully under Node `24.19.0` and npm `11.17.0`. Its isolated
+Compose stack reached healthy PostgreSQL and Redis on loopback ports `57432`
+and `57379`. The local replay could not redownload Prisma's schema engine
+because `binaries.prisma.sh` was unavailable through the execution
+environment's DNS; the same step is green in PR #348 and current exact-main
+ CI, with no checksum bypass. A separate Docker bind-mount lint replay hit
+host-resource contention; its targeted removal did not return a Docker exit
+event, but it did not alter repository files.
+Full evidence is in
+`docs/evidence/w1-02-fresh-clone-acceptance-2026-12-19.md`.
+
 ## Workplan reconciliation
 
 Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status differs from the assignment for several items. The baseline below applies to the deployed SHA above. “Retain” preserves the historical label pending the additional evidence shown. The assignment covers 29 workplan entries through W6-04. The CSV additionally contains ten entries for later milestones and overlapping UI, RBAC and release work. This evidence supplements the CSV.
@@ -32,7 +54,7 @@ Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status di
 | Task | CSV status | Implementation, verification and remaining acceptance | Recommended status |
 | --- | --- | --- | --- |
 | W1-01 Freeze MVP boundaries | Done | CSV is present in the local branch. Confirm signed scope and separate authoritative MVP specification. | Retain recorded status pending sign-off evidence |
-| W1-02 Monorepo | In Progress | Workspaces and exact-SHA build pass. Fresh developer clone and local startup remain unverified in this audit. | In Progress |
+| W1-02 Monorepo | Complete | PR #348 and current exact-main CI pass the clean-checkout install, Prisma generation/validation, lint/typecheck, test and production-build gates. Independent clone install and isolated PostgreSQL/Redis health checks passed; the local Prisma rerun was DNS-blocked without weakening the hosted evidence. See `docs/evidence/w1-02-fresh-clone-acceptance-2026-12-19.md`. | Complete |
 | W1-03 Contabo VPS | Done | Live endpoint and existing deployment proven. SSH and baseline resource evidence remain unverified. | Retain recorded status |
 | W1-04 VPS hardening | Done | Deployment runbook records access constraints. Host hardening checklist and restricted-network denial remain unverified. | Retain recorded status |
 | W1-05 Domain and HTTPS | Done | Customer and Admin hostnames and API health responded over HTTPS. | Done |
