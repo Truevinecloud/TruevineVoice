@@ -5,7 +5,11 @@ describe('tenant write authorization', () => {
   it.each([{ rows: [] }, { rows: [{ role: 'VIEWER' }] }, { rows: [{ role: 'BILLING' }] }])(
     'refuses missing or unauthorized membership before writing (%j)',
     async ({ rows }) => {
-      const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce(rows);
+      const query = vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(rows)
+        .mockResolvedValueOnce([]);
       await expect(
         authorizeTenantWrite({ $queryRaw: query }, 'org-a', 'user-a', 'campaign:update'),
       ).rejects.toMatchObject({ status: 403 });
@@ -27,5 +31,43 @@ describe('tenant write authorization', () => {
       authorizeTenantWrite({ $queryRaw: failed }, 'a', 'user', 'billing:update'),
     ).rejects.toBe(failure);
     expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a delegable custom-role permission after the membership recheck', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ role: 'VIEWER' }])
+      .mockResolvedValueOnce([{ permission: 'campaign:create' }]);
+
+    await expect(
+      authorizeTenantWrite({ $queryRaw: query }, 'org-a', 'user-a', 'campaign:create'),
+    ).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+
+  it('refuses a revoked custom-role permission on the next transaction', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ role: 'VIEWER' }])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      authorizeTenantWrite({ $queryRaw: query }, 'org-a', 'user-a', 'campaign:create'),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('keeps custom-role lookup scoped to the requested organization and user', async () => {
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ role: 'VIEWER' }])
+      .mockResolvedValueOnce([]);
+
+    await expect(
+      authorizeTenantWrite({ $queryRaw: query }, 'org-a', 'user-a', 'campaign:create'),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(query).toHaveBeenNthCalledWith(3, expect.any(Array), 'org-a', 'user-a');
   });
 });

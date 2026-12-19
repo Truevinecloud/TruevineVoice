@@ -313,14 +313,16 @@ export interface OrganizationStore {
   removeMembership(organizationId: string, userId: string): Promise<MembershipChangeResult>;
 
   /**
-   * Custom organization grants for one organization.
+   * Custom organization grants for one organization member.
    *
-   * These are additional permissions granted outside the role registry, for
-   * example a time-limited campaign:create grant to a VIEWER. Only mutating
-   * permissions (not ending in `:read`) are effective; read access is governed
-   * by the role alone.
+   * These are permissions granted through custom roles assigned to this member.
+   * The lookup is deliberately scoped by both organization and user so one
+   * member's grants can never become another member's authority.
    */
-  readCustomOrganizationGrants(organizationId: string): Promise<readonly string[]>;
+  readCustomOrganizationGrants(
+    organizationId: string,
+    userId: string,
+  ): Promise<readonly string[]>;
 
   /**
    * Moves ownership from one member to another.

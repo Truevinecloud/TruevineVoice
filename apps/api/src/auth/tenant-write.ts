@@ -1,6 +1,7 @@
 import {
   can,
   canActAsPlatform,
+  isCustomDelegablePermission,
   type PlatformPermission,
   type PlatformRole,
   permissionDenied,
@@ -29,7 +30,29 @@ export async function authorizeTenantWrite(
     WHERE m.organization_id=${organizationId}::uuid AND m.user_id=${actorUserId}::uuid
       AND o.suspended_at IS NULL AND u.status='ACTIVE'
     FOR SHARE OF m,u`;
-  if (!rows[0] || !can(rows[0].role, permission)) throw permissionDenied();
+  if (!rows[0]) throw permissionDenied();
+  if (can(rows[0].role, permission)) return;
+
+  const grants = await tx.$queryRaw<{ permission: string }[]>`
+    SELECT DISTINCT rp.permission
+    FROM role_assignments ra
+    JOIN role_permissions rp
+      ON rp.organization_id = ra.organization_id AND rp.role_id = ra.role_id
+    JOIN custom_roles cr
+      ON cr.organization_id = ra.organization_id AND cr.id = ra.role_id
+    WHERE ra.organization_id=${organizationId}::uuid
+      AND ra.user_id=${actorUserId}::uuid
+      AND cr.archived_at IS NULL`;
+
+  if (
+    !grants.some(
+      (grant) =>
+        grant.permission === permission &&
+        isCustomDelegablePermission(permission),
+    )
+  ) {
+    throw permissionDenied();
+  }
 }
 
 /** A platform grant is re-read and locked, never replaced by a tenant role. */

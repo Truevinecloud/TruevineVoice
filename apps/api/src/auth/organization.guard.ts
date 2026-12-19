@@ -55,6 +55,7 @@ import {
   ORGANIZATION_PERMISSION,
   PLATFORM_PERMISSION,
 } from './permission.decorators.js';
+import { effectiveOrganizationPermissions } from './effective-organization-permissions.js';
 import { ORGANIZATION_CONTEXT, PRINCIPAL, type AuthenticatedRequest } from './principal.js';
 import { mutationAudit } from './sensitive-audit.js';
 import { AUDIT_STORE, AUTH_STORE, ORGANIZATION_STORE, TERMS_VERSION } from './tokens.js';
@@ -140,8 +141,27 @@ export class OrganizationGuard implements CanActivate {
     }
 
     if (!can(membership.role, permission)) {
-      await this.deny(principal.userId, organizationId, permission, 'insufficient_permission');
-      throw permissionDenied();
+      let effectivePermissions: readonly OrganizationPermission[];
+      try {
+        const grants = await this.organizationStore.readCustomOrganizationGrants(
+          organizationId,
+          principal.userId,
+        );
+        effectivePermissions = effectiveOrganizationPermissions(membership.role, grants);
+      } catch {
+        await this.deny(
+          principal.userId,
+          organizationId,
+          permission,
+          'custom_grants_unavailable',
+        );
+        throw permissionDenied();
+      }
+
+      if (!effectivePermissions.includes(permission)) {
+        await this.deny(principal.userId, organizationId, permission, 'insufficient_permission');
+        throw permissionDenied();
+      }
     }
 
     request[ORGANIZATION_CONTEXT] = {

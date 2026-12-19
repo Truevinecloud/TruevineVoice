@@ -264,7 +264,7 @@ describe('TariffController listTariffs authorization', () => {
 
     await controller.listTariffs(makePrincipal(), ORG_ID);
 
-    expect(organizationStore.readCustomOrganizationGrants).toHaveBeenCalledWith(ORG_ID);
+    expect(organizationStore.readCustomOrganizationGrants).toHaveBeenCalledWith(ORG_ID, 'user-1');
   });
 
   it('denies a custom billing:read grant because billing:read is not delegable', async () => {

@@ -355,10 +355,11 @@ export class OrganizationsController {
    */
   private async effectivePermissionsOrUnavailable(
     organizationId: string,
+    userId: string,
     role: OrganizationRole,
   ): Promise<readonly OrganizationPermission[]> {
     try {
-      return await this.organizations.effectivePermissions(organizationId, role);
+      return await this.organizations.effectivePermissions(organizationId, userId, role);
     } catch {
       throw new HttpException(
         {
@@ -386,6 +387,7 @@ export class OrganizationsController {
           ? []
           : await this.effectivePermissionsOrUnavailable(
               membership.organization.id,
+              userId,
               membership.role as OrganizationRole,
             );
         return {

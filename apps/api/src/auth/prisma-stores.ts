@@ -518,8 +518,30 @@ export class PrismaOrganizationStore implements OrganizationStore {
     });
   }
 
-  async readCustomOrganizationGrants(_organizationId: string): Promise<readonly string[]> {
-    return [];
+  async readCustomOrganizationGrants(
+    organizationId: string,
+    userId: string,
+  ): Promise<readonly string[]> {
+    const assignments = await this.prisma.roleAssignment.findMany({
+      where: {
+        organizationId,
+        userId,
+        role: { archivedAt: null },
+      },
+      select: { roleId: true },
+    });
+
+    if (assignments.length === 0) return [];
+
+    const permissions = await this.prisma.rolePermission.findMany({
+      where: {
+        organizationId,
+        roleId: { in: assignments.map((assignment) => assignment.roleId) },
+      },
+      select: { permission: true },
+    });
+
+    return permissions.map(({ permission }) => permission);
   }
 
   async transferOwnership(

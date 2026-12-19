@@ -305,7 +305,10 @@ export class FakeOrganizationStoreForCustomRoles {
     return { ok: true };
   }
 
-  async readCustomOrganizationGrants(_organizationId: string): Promise<readonly string[]> {
+  async readCustomOrganizationGrants(
+    _organizationId: string,
+    _userId: string,
+  ): Promise<readonly string[]> {
     return [];
   }
 
