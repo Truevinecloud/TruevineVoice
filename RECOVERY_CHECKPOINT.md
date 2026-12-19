@@ -78,3 +78,6 @@ Live customer session expired after loading new release. GET /api/me and organiz
 
 ## 2026-12-19 live acceptance after sign-in
 See FE-007-ACCEPTANCE.md. Customer API 200. All six UI corrections exercised, ten widths checked, server limits 413 and 400. Double retry verified with intercepted network sends. Successful persistence evidence carried forward. Six authorized synthetic IDs deleted via API. 60s QA ID already missing (404). Two originals unchanged by content and metadata hashes, quota 267208 bytes. Admin 403, host backup journals unavailable. NO-GO for closure. Do not repeat deletion or deployment.
+
+## 2026-12-19 03:04 UTC — final retry passed
+One additional authorized synthetic asset 1a3a8e96-4ced-4f0d-9142-94b977007708 created once on retry, verified, downloaded and deleted. See FE-007-ACCEPTANCE.md for evidence. Baseline restored, originals unchanged. Do not repeat. Current admin /admin URL reaches separate sign-in. Platform audit, settlement/provider and backup journal evidence remain external gates. Workplan In Progress. Preserve inherited API edits.
