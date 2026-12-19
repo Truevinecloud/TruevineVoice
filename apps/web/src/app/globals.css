@@ -4458,9 +4458,6 @@ button:disabled {
 @media (max-width: 640px) { .workspace-skeleton { grid-template-columns: 1fr; } }
 
 
-.skip-to-content { position: absolute; top: -100%; left: 0; z-index: 100; padding: 0.5rem 1rem; background: #0f6757; color: #fff; font-weight: 600; text-decoration: none; border-radius: 0 0 0.5rem 0; transition: top 0.1s ease; }
-.skip-to-content:focus { top: 0; }
-
 /* ==========================================================================
    W1-11 Professional UI Enhancements
    ========================================================================== */
@@ -4853,25 +4850,6 @@ h1, h2, h3, h4, h5, h6 {
 
 .metric-card__trend--up { color: #176345; }
 .metric-card__trend--down { color: #9f302c; }
-
-/* Skip to content */
-.skip-to-content {
-  position: absolute;
-  top: -100%;
-  left: 0;
-  z-index: 100;
-  padding: 0.5rem 1rem;
-  background: #0f6757;
-  color: #fff;
-  font-weight: 600;
-  text-decoration: none;
-  border-radius: 0 0 0.5rem 0;
-  transition: top 0.1s ease;
-}
-
-.skip-to-content:focus {
-  top: 0;
-}
 
 /* ==========================================================================
    End W1-11 Professional UI Enhancements

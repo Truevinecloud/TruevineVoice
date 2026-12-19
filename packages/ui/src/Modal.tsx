@@ -1,10 +1,9 @@
 /**
  * Modal — accessible modal dialog.
  *
- * Renders a backdrop and a dialog container. Focus management, escape key
- * handling and click-to-close on backdrop are the responsibility of the
- * consuming application; this component provides the structure and ARIA
- * attributes.
+ * Renders a backdrop and a dialog container. Focus moves into the dialog on
+ * open, Tab is trapped inside it, Escape and a backdrop click close it, and
+ * focus is restored to the previously focused element on close.
  */
 
 import { useId, useRef, type ReactElement } from 'react';
