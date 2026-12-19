@@ -4,6 +4,27 @@ The live production API now reports `f2fce6defd1a3d7f088bb8b4978752d5703639b7`, 
 
 The PR [CI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/46267680295) and exact-merge [main CI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/46268149247) passed production build, lint/typecheck/Prisma validation, unit tests and E2E with disposable PostgreSQL/Redis and migration rehearsals. These results establish the CI gate, with functional acceptance tracked separately below. Direct VPS process inspection, production migration ledger inspection, authenticated portal workflows and production backup inspection remain outstanding. W3-02 evidence is in `docs/w3-02-release-verification-2026-11-29.md`. PR #151 hosted CI [46273937564](https://github.com/Truevinecloud/TruevineVoice/actions/runs/46273937564) and exact-merge [main CI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/46274725131) passed for `f2fce6defd1a3d7f088bb8b4978752d5703639b7`; W3-03 evidence is in `docs/w3-03-campaign-builder-release-verification-2026-11-29.md`.
 
+## W1-11 completion addendum — 2026-12-19
+
+W1-11 is complete. PR #349 and its browser-acceptance follow-up PR #350 merged
+to `main`; the exact merge SHA is `442eb7a0414e9c799c66fb0472c576732945b225`.
+Main CI run [50462813530](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50462813530)
+passed lint/typecheck/Prisma validation, unit tests, production build, billing
+browser checks and E2E/security/remediation tests. Protected deployment run
+[50463402899](https://github.com/Truevinecloud/TruevineVoice/actions/runs/50463402899)
+completed successfully for that exact SHA.
+
+Post-deployment read-only acceptance reported the exact SHA from `/health`, with
+PostgreSQL and Redis up. Authenticated customer and Admin sessions loaded their
+production shells; customer `/`, `/health`, `/app`, contacts, campaigns, audio,
+billing and reports routes returned HTTP 200, while Admin `/admin`, `/admin/api/me`
+and the operations identity endpoint returned HTTP 200. The responsive
+acceptance matrix and 15 screenshots are retained in
+`docs/evidence/w1-11-browser/`. The pre-existing nested Admin `<main>` issue
+remains explicitly deferred in `docs/technical-debt/w1-11-admin-nested-main.md`;
+it was not silently waived. No calls, provider operations, payments, wallet
+mutations or production data mutations were performed.
+
 ## Workplan reconciliation
 
 Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status differs from the assignment for several items. The baseline below applies to the deployed SHA above. “Retain” preserves the historical label pending the additional evidence shown. The assignment covers 29 workplan entries through W6-04. The CSV additionally contains ten entries for later milestones and overlapping UI, RBAC and release work. This evidence supplements the CSV.
@@ -39,7 +60,7 @@ Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status di
 | W6-02 Logs, metrics and alerts | In Progress | RC1 integrates observability services. Verify alert configuration, delivery and production log evidence. | In Progress |
 | W6-03 Backup restore drill | Not Started | [Exact-SHA isolated restore CI](https://github.com/Truevinecloud/TruevineVoice/actions/runs/46236461409) passed encrypted backup tests, safety and Docker stub regressions, real PostgreSQL restores and cleanup on `53fb9437c010314ed92cbc44859988f5c08d9c6e`. Require an authorized production-backup restore to an isolated target with measured time, tenant, wallet and relationship reconciliation, and Redis recovery evidence. | In Progress, restore authorization required |
 | W6-04 Resource review | Not Started | `packages/shared/src/resource-collector.ts` and Admin resource UI exist. Require measured host baseline and reviewed thresholds. | In Progress |
-| W1-11 Design system and shell | Not Started | RC1 integrates shared components and design tokens. Responsive shell and component baseline need review. | In Progress |
+| W1-11 Design system and shell | Complete | Deployed at `442eb7a0414e9c799c66fb0472c576732945b225` through protected deployment `50463402899`. Responsive customer/Admin shells, shared component baseline, keyboard/focus behavior, ARIA drawer behavior and authenticated read-only production routes were accepted. Pre-existing nested Admin `<main>` elements remain separately documented technical debt. | Complete |
 | W2-04 Customer RBAC | Not Started | Existing permission matrices, HTTP authorization tests and organization scoping provide source and CI evidence. Verify exact deny-case coverage and reconcile with W2-01. | In Progress |
 | W3-05 Core workflow UI | Not Started | Customer, campaign and analytics surfaces are deployed. Review the authenticated end-to-end browser workflows with the owner. | In Progress |
 | W5-05 MVP Admin console | Not Started | Dedicated Admin portal and operations routes are deployed. Pilot organization administration through approved accounts remains unverified. | In Progress |
