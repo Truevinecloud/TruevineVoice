@@ -13,7 +13,6 @@
  * independently while sharing the same component semantics.
  */
 
-export * from './design-tokens.css';
 export * from './Button.js';
 export * from './Input.js';
 export * from './Select.js';
@@ -28,3 +27,4 @@ export * from './EmptyState.js';
 export * from './ErrorState.js';
 export * from './ConfirmationDialog.js';
 export * from './Pagination.js';
+export * from './dialog-focus.js';

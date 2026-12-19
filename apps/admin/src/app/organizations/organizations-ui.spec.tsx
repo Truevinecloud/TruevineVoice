@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptyOnboardingForm, validateOnboardingFields, type OnboardingForm } from './page';
+import { emptyOnboardingForm, validateOnboardingFields, type OnboardingForm } from './page-utils';
 
 describe('organization onboarding form validation', () => {
   it('reports field-specific required and email errors', () => {

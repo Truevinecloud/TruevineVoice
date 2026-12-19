@@ -1,13 +1,10 @@
 /* ==========================================================================
    Truevine Voice — Common Semantic Token Convention (Customer Portal)
    ==========================================================================
-   These semantic tokens follow the common design-system token convention.
-   Customer theme values preserve the existing green brand and light canvas.
-   This file is consumed by apps/web only and imported directly by
-   apps/web/src/app/globals.css. apps/admin maintains an independent copy
-   with its own theme values; the two files share a convention, not an
-   implementation.
-   Do not change package manifests — this file lives inside apps/web.
+   These are customer-specific theme overrides for the shared @truevine/ui
+   token convention. The package owns the common scale, focus, motion and
+   layering tokens; this file owns the customer green theme and marketing
+   aliases.
    ========================================================================== */
 
 /* ---------- Color semantics ---------- */
@@ -48,73 +45,6 @@
   --ds-marketing-gold-300: #ffd76e;
   --ds-marketing-gold-400: #f6c445;
   --ds-marketing-gold-500: #e5ae1c;
-}
-
-/* ---------- Spacing scale ---------- */
-:root {
-  --ds-space-1: 0.25rem;
-  --ds-space-2: 0.5rem;
-  --ds-space-3: 0.75rem;
-  --ds-space-4: 1rem;
-  --ds-space-5: 1.25rem;
-  --ds-space-6: 1.5rem;
-  --ds-space-8: 2rem;
-  --ds-space-10: 2.5rem;
-  --ds-space-12: 3rem;
-}
-
-/* ---------- Border radius ---------- */
-:root {
-  --ds-radius-sm: 0.55rem;
-  --ds-radius-md: 0.65rem;
-  --ds-radius-lg: 0.75rem;
-  --ds-radius-xl: 0.85rem;
-  --ds-radius-full: 9999px;
-}
-
-/* ---------- Focus indicators (WCAG 2.2 AA) ---------- */
-:root {
-  --ds-focus-outline: 3px solid;
-  --ds-focus-offset: 2px;
-  --ds-focus-customer-color: #1d4ed8;
-  --ds-focus-admin-color: #f0b429;
-}
-
-/* ---------- Transitions / motion ---------- */
-:root {
-  --ds-transition-fast: 120ms ease;
-  --ds-transition-base: 160ms ease;
-  --ds-transition-slow: 240ms ease;
-  --ds-animation-duration-base: 160ms;
-}
-
-/* ---------- Z-index scale ---------- */
-:root {
-  --ds-z-dropdown: 10;
-  --ds-z-sticky: 20;
-  --ds-z-drawer: 30;
-  --ds-z-backdrop: 34;
-  --ds-z-toast: 40;
-}
-
-/* ---------- Media queries (breakpoints) ---------- */
-/* Kept app-specific; not unified arbitrarily per W1-11 requirement 10. */
-
-/* ---------- Reduced motion ---------- */
-@media (prefers-reduced-motion: reduce) {
-  :root {
-    --ds-transition-fast: 0ms;
-    --ds-transition-base: 0ms;
-    --ds-transition-slow: 0ms;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
 }
 
 /* ---------- Compatibility aliases (preserve existing app variable names) ---------- */

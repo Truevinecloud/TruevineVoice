@@ -6,14 +6,14 @@
  * sign-in additionally uses utilities for layout (see PlatformSignIn).
  */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --page-bg: #14161a;
-  --page-fg: #eef0f3;
-  --card-bg: #1c1f25;
-  --card-border: #2f343c;
-  --muted-fg: #a0a8b4;
-  --accent: #f0b429;
+  --page-bg: var(--ds-color-bg, #14161a);
+  --page-fg: var(--ds-color-fg, #eef0f3);
+  --card-bg: var(--ds-color-card, #1c1f25);
+  --card-border: var(--ds-color-card-border, #2f343c);
+  --muted-fg: var(--ds-color-muted, #a0a8b4);
+  --accent: var(--ds-color-brand, #f0b429);
 }
 
 * {

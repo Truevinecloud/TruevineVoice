@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 
 import { ADMIN_APP_INFO } from '../lib/app-info';
 import { PlatformShell } from './PlatformShell';
+import '@truevine/ui/design-tokens.css';
+import '@truevine/ui/components.css';
 import './globals.css';
+import './design-system/tokens.css';
 import './platform-shell.css';
 
 export const metadata: Metadata = {

@@ -225,6 +225,38 @@ describe('Modal', () => {
     fireEvent.click(screen.getByLabelText('Close dialog') as HTMLButtonElement);
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
+
+  it('moves focus into the dialog, traps tab navigation and restores focus', () => {
+    const trigger = document.createElement('button');
+    trigger.textContent = 'Open dialog';
+    document.body.append(trigger);
+    trigger.focus();
+    const handleClose = vi.fn();
+    const { rerender } = render(
+      <Modal isOpen title="Accessible dialog" onClose={handleClose}>
+        <button type="button">Continue</button>
+      </Modal>,
+    );
+
+    const close = screen.getByLabelText('Close dialog');
+    const action = screen.getByRole('button', { name: 'Continue' });
+    expect(document.activeElement).toBe(close);
+
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(document.activeElement).toBe(action);
+    fireEvent.keyDown(action, { key: 'Tab' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(handleClose).toHaveBeenCalledOnce();
+
+    rerender(
+      <Modal isOpen={false} title="Accessible dialog" onClose={handleClose}>
+        <span />
+      </Modal>,
+    );
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
 });
 
 describe('Notification', () => {

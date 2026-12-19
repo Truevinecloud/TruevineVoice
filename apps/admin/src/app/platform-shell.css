@@ -3,6 +3,25 @@
   min-height: 100vh;
 }
 
+.platform-skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 0.75rem;
+  left: 0.75rem;
+  transform: translateY(-160%);
+  border-radius: 0.5rem;
+  padding: 0.7rem 1rem;
+  background: var(--page-fg);
+  color: var(--page-bg);
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform var(--ds-transition-fast, 120ms ease);
+}
+
+.platform-skip-link:focus-visible {
+  transform: translateY(0);
+}
+
 .platform-mobile-header {
   display: none;
 }
@@ -125,6 +144,23 @@
   max-width: none;
   width: 100%;
   padding: clamp(1rem, 3vw, 2rem);
+}
+
+.platform-main:focus {
+  outline: none;
+}
+
+.admin-loading,
+.platform-error {
+  margin: 0 auto;
+}
+
+.platform-error h1 {
+  margin-top: 0;
+}
+
+.platform-error button {
+  margin-top: 0.75rem;
 }
 
 @media (max-width: 768px) {
