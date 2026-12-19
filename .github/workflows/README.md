@@ -71,11 +71,12 @@ Each job runs `npm ci` independently and in parallel.
 - **Production `prisma migrate deploy` is never run here.** PR and `main` CI
   use disposable databases only. Migration rehearsals in CI apply to those
   ephemeral databases and have no access to production configuration.
-- **E2E uses `docker compose`, not `services:`.** The infrastructure E2E tests
+- **E2E uses the repository's `npm run infra:*` Compose wrapper, not
+  `services:`.** The infrastructure E2E tests
   assert that _this project's_ Compose stack owns the configured host ports, via
   `docker compose port`. A `services:` container has no Compose project and would
-  fail those assertions. Teardown is `docker compose down --volumes` against the
-  ephemeral runner only. See [ADR 0004](../../docs/adr/0004-github-actions-ci.md).
+  fail those assertions. Teardown is `npm run infra:reset` against the ephemeral
+  runner only. See [ADR 0004](../../docs/adr/0004-github-actions-ci.md).
 
 ### Scripts the pipeline relies on
 

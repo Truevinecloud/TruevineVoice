@@ -32,8 +32,9 @@ safety and would require editing application tests to make a pipeline pass.
 
 **The E2E CI job starts the repository's own Compose stack.**
 
-- `docker compose up -d --wait`, then `npm run test:e2e`, then
-  `docker compose down --volumes` with `if: always()`.
+- `npm run infra:up`, then `npm run test:e2e`, then `npm run infra:reset` with
+  `if: always()`. The wrapper supplies a path-scoped Compose project name so
+  every helper, including the security harness, addresses this job's stack.
 - The stack is created on an ephemeral GitHub-hosted runner, is bound to
   loopback only, and uses the disposable credentials already committed in
   `docker-compose.yml` (`truevine` / `truevine`). They are local development

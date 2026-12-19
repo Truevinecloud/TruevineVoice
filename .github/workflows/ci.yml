@@ -21,7 +21,7 @@
 # ---------------
 # - `prisma migrate deploy` is never run here. It is a controlled-environment
 #   command (AGENTS.md section 12) and must never execute on a pull request.
-# - The only teardown command is `docker compose down --volumes`, and it runs
+# - The only teardown command is `npm run infra:reset`, and it runs
 #   exclusively against the ephemeral Compose stack this job started on a
 #   throwaway GitHub-hosted runner. It can never reach a production database.
 # - `npm run test:security` creates and drops its own databases
@@ -204,7 +204,7 @@ jobs:
       # stack is started here instead. It is disposable, runner-local, and
       # bound to loopback.
       - name: Start PostgreSQL and Redis
-        run: docker compose up -d --wait
+        run: npm run infra:up
 
       # Applies migrations to the disposable database this job just started on a
       # throwaway runner. This is not production and not an operator action: the
@@ -268,7 +268,7 @@ jobs:
 
       - name: Stop and discard the test infrastructure
         if: always()
-        run: docker compose down --volumes
+        run: npm run infra:reset
 
   build:
     name: Production build
