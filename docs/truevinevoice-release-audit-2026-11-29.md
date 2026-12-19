@@ -48,6 +48,26 @@ not a lint result and did not alter repository files.
 Full evidence is in
 `docs/evidence/w1-02-fresh-clone-acceptance-2026-12-19.md`.
 
+## W2-01 custom-role runtime addendum — 2026-12-20
+
+The W2-01 runtime gap identified in this audit has been implemented at commit
+`087c52e`. Existing custom-role management was present, but the organization
+guard, transactional tenant-write recheck and `/me` projection did not consume
+assigned user-scoped grants; the Prisma organization grant lookup was also an
+empty stub. The implementation now resolves active non-archived assignments by
+organization and user, uses the shared effective-permission resolver in the
+guard and `/me`, and rechecks approved delegable grants after the existing
+organization lock inside tenant-write transactions.
+
+The full API suite passed 99 files and 1,554 tests, with repository typecheck,
+production build, API lint, disposable PostgreSQL/Redis health and API
+`/health` startup verification also passing. Evidence is in
+`docs/evidence/w2-01-custom-role-runtime-2026-12-20.md`.
+
+W2-01 remains **In Progress** in the CSV pending hosted CI, protected
+deployment and read-only live acceptance. No production data or provider
+operation was performed.
+
 ## Workplan reconciliation
 
 Original status comes from `Truevine_Voice_MVP_Workplan_v4.csv`, whose status differs from the assignment for several items. The baseline below applies to the deployed SHA above. “Retain” preserves the historical label pending the additional evidence shown. The assignment covers 29 workplan entries through W6-04. The CSV additionally contains ten entries for later milestones and overlapping UI, RBAC and release work. This evidence supplements the CSV.
