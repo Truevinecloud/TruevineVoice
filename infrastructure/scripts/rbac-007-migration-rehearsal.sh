@@ -11,7 +11,7 @@ fi
 database='rbac007_migration_rehearsal'
 lock_error_file=''
 psql_ci() {
-  docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U truevine "$@"
+  npm --silent run infra:exec -- postgres psql -v ON_ERROR_STOP=1 -U truevine "$@"
 }
 
 cleanup() {
@@ -63,7 +63,7 @@ if [[ "$lock_acquired" != true ]]; then
 fi
 lock_error_file="$(mktemp)"
 set +e
-{ printf "SET lock_timeout = '5s';\n"; cat "$migration"; } | docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -U truevine -d "$database" >/dev/null 2>"$lock_error_file"
+{ printf "SET lock_timeout = '5s';\n"; cat "$migration"; } | psql_ci -v VERBOSITY=verbose -d "$database" >/dev/null 2>"$lock_error_file"
 lock_timeout_status=$?
 set -e
 if [[ "$lock_timeout_status" -eq 0 ]] || ! grep -q '55P03.*lock timeout' "$lock_error_file"; then
@@ -81,7 +81,7 @@ if [[ "$lock_rollback_column" != '0' ]]; then
 fi
 
 # Retry the exact reviewed SQL after PostgreSQL rolled back the failed attempt.
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U truevine -d "$database" -f - \
+psql_ci -d "$database" -f - \
   < "$migration" >/dev/null
 trigger_count="$(psql_ci -d "$database" -Atc "SELECT count(*) FROM pg_trigger WHERE tgname='campaigns_emergency_stop_guard' AND NOT tgisinternal;")"
 if [[ "$trigger_count" != '1' ]]; then

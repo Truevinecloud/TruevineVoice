@@ -11,6 +11,7 @@ import { APP_CONFIG } from '../src/config/app-config.module.js';
 import { RATE_LIMITER } from '../src/auth/tokens.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
+import { isLoopbackHostname } from './disposable-database.js';
 
 /** Real Prisma/HTTP journey. Run only on an explicitly disposable loopback test database. */
 describe('RBAC-004 disposable PostgreSQL journey', () => {
@@ -32,7 +33,7 @@ describe('RBAC-004 disposable PostgreSQL journey', () => {
     const url = requireEnv('DATABASE_URL');
     if (
       process.env['NODE_ENV'] !== 'test' ||
-      !['localhost', '127.0.0.1', '[::1]'].includes(new URL(url).hostname) ||
+      !isLoopbackHostname(new URL(url).hostname) ||
       (process.env['CI'] !== 'true' && process.env['BILLING_E2E_DISPOSABLE'] !== '1')
     )
       throw new Error(

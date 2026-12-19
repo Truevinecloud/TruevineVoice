@@ -6,6 +6,7 @@ import { writeFileSync } from 'node:fs';
 import ts from 'typescript';
 const baseline = process.argv.includes('--baseline');
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
+import { composeArguments } from './local-compose.mjs';
 
 loadEnvFiles();
 const configured = new URL(requireEnv('DATABASE_URL'));
@@ -37,9 +38,7 @@ function psql(database, sql, expectFailure = false) {
   const result = spawnSync(
     'docker',
     [
-      'exec',
-      '-i',
-      'truevine-postgres',
+      ...composeArguments(['exec', '-T', 'postgres']),
       'psql',
       '-X',
       '-v',

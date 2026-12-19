@@ -32,8 +32,11 @@ safety and would require editing application tests to make a pipeline pass.
 
 **The E2E CI job starts the repository's own Compose stack.**
 
-- `docker compose up -d --wait`, then `npm run test:e2e`, then
-  `docker compose down --volumes` with `if: always()`.
+- Infrastructure jobs use `npm run infra:up` and `npm run infra:reset` with
+  `if: always()`. The wrapper supplies a path-scoped Compose project name so
+  every helper, including migration rehearsals and the security harness,
+  addresses its job's stack. The E2E sequence is `npm run infra:up`, then
+  `npm run test:e2e`, then `npm run infra:reset`.
 - The stack is created on an ephemeral GitHub-hosted runner, is bound to
   loopback only, and uses the disposable credentials already committed in
   `docker-compose.yml` (`truevine` / `truevine`). They are local development
@@ -67,8 +70,9 @@ nothing to do with the code under test.
 
 ## Consequences
 
-- The lint, typecheck, unit-test and build jobs need no database at all, and are
-  structured so that only the E2E job touches infrastructure.
+- The lint, typecheck and build jobs need no database. The unit-test and E2E
+  jobs use disposable Compose infrastructure, with the wrapper keeping each
+  job's resources isolated.
 - CI cost is four `npm ci` runs. The npm cache from `actions/setup-node` keeps
   this acceptable, and the jobs run in parallel.
 - If the Compose stack is replaced later (a different provisioner, or a decision

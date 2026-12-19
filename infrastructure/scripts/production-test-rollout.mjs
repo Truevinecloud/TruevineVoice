@@ -9,6 +9,7 @@ import { INVENTORY } from './qa-role-test-kit.mjs';
 import { bootstrapPlatformOwner, readBootstrapApproval } from './bootstrap-platform-owner.mjs';
 import { readPinnedOwnerPublicKey, validFixtureWindow, verifyOwnerAuthorization } from './production-test-rollout-owner-auth.mjs';
 import { executePrivateHttp } from './production-test-http.mjs';
+import { isLoopbackHostname } from './local-network-safety.mjs';
 
 export const ROLLOUT_ACCOUNTS = INVENTORY.map(account => ({ ...account, email: account.email.replace('@example.invalid', '@truevoice.com') }));
 export const INVENTORY_DIGEST = createHash('sha256').update(JSON.stringify(ROLLOUT_ACCOUNTS)).digest('hex');
@@ -55,9 +56,9 @@ export function validateRollout(approval, credentials, environment, confirmProdu
     if (!confirmProduction || approval.productionAuthorized !== true || origin.origin !== 'https://voice.truevinecloud.online' || environment.NODE_TLS_REJECT_UNAUTHORIZED === '0' ||
         (approval.bootstrapApplicationOrigin && approval.bootstrapApplicationOrigin !== origin.origin)) fail();
   } else if (environment.ROLLOUT_E2E_DISPOSABLE !== '1' || confirmProduction ||
-      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !isLoopbackHostname(url.hostname) ||
       !/^truevine_bootstrap_test_[a-f0-9]{16}$/.test(approval.database.name) ||
-      !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || !['http:', 'https:'].includes(origin.protocol)) fail();
+      !isLoopbackHostname(origin.hostname) || !['http:', 'https:'].includes(origin.protocol)) fail();
   let pinnedKey = pinnedOwnerPublicKeyDer;
   if (approval.environment === 'production' && !pinnedKey) {
     try { pinnedKey = readPinnedOwnerPublicKey(); } catch { fail(); }

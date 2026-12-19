@@ -188,6 +188,17 @@ describe('platform session proxy', () => {
   });
 
   it('allows only the reviewed payment routes', async () => {
+    vi.stubEnv('TRUEVINE_API_URL', 'https://api.example.test');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (..._args: Parameters<typeof fetch>) =>
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      ),
+    );
     const activation = await GET(new NextRequest('https://admin.example.test/admin/api/x'), {
       params: Promise.resolve({
         path: [

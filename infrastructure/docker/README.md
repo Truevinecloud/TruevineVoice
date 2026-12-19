@@ -12,10 +12,11 @@ and keeps a single source of truth for service names, ports and volumes.
 | `postgres` | `public.ecr.aws/docker/library/postgres:18-alpine` | 5432 | System of record for all business data |
 | `redis`    | `public.ecr.aws/docker/library/redis:8-alpine`     | 6379 | BullMQ transport and coordination only |
 
-Both services use named volumes (`truevine-postgres-data`,
-`truevine-redis-data`) so data survives `docker compose down`, and both define
-health checks so `docker compose up --wait` returns only once they are actually
-accepting connections.
+Both services use project-scoped named volumes so data survives
+`npm run infra:down`, while the repository's `npm run infra:*` wrapper derives
+a unique project name for each clone path. Both define health checks so
+`docker compose up --wait` returns only once they are actually accepting
+connections. Use the npm wrapper rather than invoking Compose directly.
 
 ## Commands
 
@@ -23,6 +24,7 @@ accepting connections.
 npm run infra:up      # start and wait for health
 npm run infra:ps      # status
 npm run infra:logs    # tail logs
+npm run infra:exec -- postgres psql -U truevine -d truevine_voice  # service command
 npm run infra:down    # stop, keep data
 npm run infra:reset   # stop and DELETE all local data
 ```

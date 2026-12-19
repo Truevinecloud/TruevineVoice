@@ -42,7 +42,7 @@ pushes to `main`.
 | Job          | Gate                                                      | Needs PostgreSQL / Redis |
 | ------------ | --------------------------------------------------------- | ------------------------ |
 | `quality`    | `prisma:generate`, `prisma:validate`, `lint`, `typecheck` | no                       |
-| `unit-tests` | `npm test`                                                | no                       |
+| `unit-tests` | `npm test`                                                | yes                      |
 | `e2e-tests`  | `npm run test:e2e` against a real Compose stack           | yes                      |
 | `build`      | `npm run build`                                           | no                       |
 
@@ -71,11 +71,12 @@ Each job runs `npm ci` independently and in parallel.
 - **Production `prisma migrate deploy` is never run here.** PR and `main` CI
   use disposable databases only. Migration rehearsals in CI apply to those
   ephemeral databases and have no access to production configuration.
-- **E2E uses `docker compose`, not `services:`.** The infrastructure E2E tests
+- **E2E uses the repository's `npm run infra:*` Compose wrapper, not
+  `services:`.** The infrastructure E2E tests
   assert that _this project's_ Compose stack owns the configured host ports, via
   `docker compose port`. A `services:` container has no Compose project and would
-  fail those assertions. Teardown is `docker compose down --volumes` against the
-  ephemeral runner only. See [ADR 0004](../../docs/adr/0004-github-actions-ci.md).
+  fail those assertions. Teardown is `npm run infra:reset` against the ephemeral
+  runner only. See [ADR 0004](../../docs/adr/0004-github-actions-ci.md).
 
 ### Scripts the pipeline relies on
 
@@ -89,7 +90,7 @@ changes.
 | `npm run prisma:validate` | Validates `schema.prisma` without a database     |
 | `npm run lint`            | ESLint across the whole monorepo                 |
 | `npm run typecheck`       | `tsc --noEmit` in every workspace                |
-| `npm test`                | Unit tests, no infrastructure required           |
+| `npm test`                | Unit tests against disposable CI infrastructure  |
 | `npm run test:e2e`        | End-to-end tests, requires PostgreSQL and Redis  |
 | `npm run build:packages`  | Builds `packages/*` (required before `test:e2e`) |
 | `npm run build`           | Builds packages, then apps                       |

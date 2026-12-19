@@ -11,6 +11,8 @@ export default defineConfig({
     environment: 'node',
     include: ['test/**/*.e2e-spec.ts'],
     setupFiles: ['./test/setup.ts'],
+    // Worker suites share the disposable PostgreSQL and Redis instances.
+    fileParallelism: false,
     hookTimeout: 60_000,
     testTimeout: 60_000,
   },

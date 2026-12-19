@@ -23,6 +23,7 @@ import {
 } from '@truevine/auth';
 import { hashPassword } from '@truevine/auth/passwords';
 import { createDatabaseClient } from '@truevine/database';
+import { isLoopbackHostname } from './local-network-safety.mjs';
 
 export const BOOTSTRAP_SLOT = 'first_platform_owner';
 export const BOOTSTRAP_ACTION = 'platform.owner.bootstrapped';
@@ -30,7 +31,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const REFERENCE = /^[A-Z][A-Z0-9_-]{2,63}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-
 export class BootstrapRefusal extends Error {
   constructor(code) {
     super(code);
@@ -110,7 +110,7 @@ export function validateBootstrapApproval(options, environment, approval, now = 
   }
   if (
     options.environment === 'test' &&
-    (!['127.0.0.1', 'localhost', '[::1]'].includes(database.hostname) ||
+    (!isLoopbackHostname(database.hostname) ||
       !/^truevine_bootstrap_test_[a-f0-9]{16}$/.test(name))
   )
     refuse('test_database_not_disposable');

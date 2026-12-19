@@ -123,6 +123,12 @@ describe('production test rollout executor', () => {
     expect(event.metadata.ownerAuthorizationDigest).toBe(result.ownerAuthorizationDigest);
     await expect(executeRollout(f.approval, f.credentials, {}, f.dependencies)).rejects.toThrow();
   });
+  it('accepts a loopback alias for an isolated local database', async () => {
+    const f = await rolloutFixture();
+    f.environment.DATABASE_URL = f.environment.DATABASE_URL.replace('127.0.0.1', '127.0.0.2');
+    f.approval.database.hostname = '127.0.0.2';
+    expect(() => validateRollout(f.approval, f.credentials, f.environment)).not.toThrow();
+  });
   it('creates ten exact identities with durable operation provenance and never replaces credentials on rerun', async () => {
     const f = await rolloutFixture();
     const result = await executeRollout(f.approval, f.credentials, {}, f.dependencies);

@@ -19,6 +19,7 @@ import {
   PrismaSecurityTransaction,
 } from '../src/auth/prisma-stores.js';
 import type { ProvisioningStore, NewUser, NewOrganization, UserRecord, OrganizationRecord } from '@truevine/auth';
+import { isLoopbackHostname } from './disposable-database.js';
 
 const mockProvisioningStore: ProvisioningStore = {
   async createUserWithOrganization(
@@ -42,7 +43,7 @@ beforeAll(async () => {
   const url = new URL(configured);
   const ciDatabase = /^\/(truevine_voice|rbac_security_\d+_\d+_[a-z]+)$/.test(url.pathname);
   if (
-    !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+    !isLoopbackHostname(url.hostname) ||
     [...url.searchParams.keys()].some((key) => !['schema', 'sslmode'].includes(key)) ||
     (explicit
       ? process.env['BOOTSTRAP_E2E_DISPOSABLE'] !== '1' || url.pathname !== '/postgres'

@@ -21,9 +21,9 @@
 # ---------------
 # - `prisma migrate deploy` is never run here. It is a controlled-environment
 #   command (AGENTS.md section 12) and must never execute on a pull request.
-# - The only teardown command is `docker compose down --volumes`, and it runs
-#   exclusively against the ephemeral Compose stack this job started on a
-#   throwaway GitHub-hosted runner. It can never reach a production database.
+# - Infrastructure teardown uses `npm run infra:reset` exclusively against
+#   ephemeral Compose stacks started by these jobs on throwaway GitHub-hosted
+#   runners. It can never reach a production database.
 # - `npm run test:security` creates and drops its own databases
 #   (`rbac_security_<timestamp>_<pid>_<suffix>`) inside that same stack. The
 #   harness drops each one in a `finally` block and checks the name pattern
@@ -148,13 +148,17 @@ jobs:
 
       # `npm test` has a `pretest` hook that runs `build:packages`, which is why
       # the gitignored Prisma client has to exist before this step.
-      - name: Start Redis for integration tests
-        run: docker compose up -d redis --wait
+      - name: Start disposable PostgreSQL and Redis for integration tests
+        run: npm run infra:up
       - name: Set Redis URL
         run: echo "REDIS_URL=redis://localhost:56379" >> $GITHUB_ENV
 
       - name: Run unit tests
         run: npm test
+
+      - name: Stop and discard the test infrastructure
+        if: always()
+        run: npm run infra:reset
 
   e2e-tests:
     name: End-to-end tests
@@ -204,7 +208,7 @@ jobs:
       # stack is started here instead. It is disposable, runner-local, and
       # bound to loopback.
       - name: Start PostgreSQL and Redis
-        run: docker compose up -d --wait
+        run: npm run infra:up
 
       # Applies migrations to the disposable database this job just started on a
       # throwaway runner. This is not production and not an operator action: the
@@ -268,7 +272,7 @@ jobs:
 
       - name: Stop and discard the test infrastructure
         if: always()
-        run: docker compose down --volumes
+        run: npm run infra:reset
 
   build:
     name: Production build
