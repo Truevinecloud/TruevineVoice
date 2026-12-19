@@ -346,7 +346,20 @@ async function checkMobileNavigation(app, port, path, toggleSelector, sidebarSel
   if (await sidebar.getAttribute('role') !== 'dialog') {
     failures.push(`${app} mobile navigation: open sidebar is not a dialog`);
   }
+  if (await sidebar.getAttribute('aria-modal') !== 'true') {
+    failures.push(`${app} mobile navigation: dialog is missing aria-modal`);
+  }
+  if (!((await sidebar.getAttribute('aria-label')) ?? '').trim()) {
+    failures.push(`${app} mobile navigation: dialog is missing an accessible label`);
+  }
+  if ((await toggle.getAttribute('aria-controls')) !== (await sidebar.getAttribute('id'))) {
+    failures.push(`${app} mobile navigation: toggle aria-controls does not target the drawer`);
+  }
   const close = page.locator(closeSelector);
+  const closeLabel = (
+    (await close.getAttribute('aria-label')) ?? (await close.textContent()) ?? ''
+  ).trim();
+  if (!closeLabel) failures.push(`${app} mobile navigation: close control has no accessible name`);
   const closeFocused = await close.evaluate((element) => globalThis.document.activeElement === element);
   if (!closeFocused) failures.push(`${app} mobile navigation: close control did not receive focus`);
 
