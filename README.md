@@ -604,6 +604,7 @@ hosted runner and an empty local Docker daemon, and fails elsewhere. See the
 | `npm run infra:up`    | Start PostgreSQL + Redis, wait for health |
 | `npm run infra:ps`    | Service status                            |
 | `npm run infra:logs`  | Tail logs                                 |
+| `npm run infra:exec -- ...` | Run a command in a service                  |
 | `npm run infra:down`  | Stop, keep data                           |
 | `npm run infra:reset` | Stop and **delete all local data**        |
 | `npm run db:reset`    | `infra:reset` then `infra:up`             |

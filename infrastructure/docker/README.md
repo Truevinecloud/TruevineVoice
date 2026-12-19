@@ -24,6 +24,7 @@ connections. Use the npm wrapper rather than invoking Compose directly.
 npm run infra:up      # start and wait for health
 npm run infra:ps      # status
 npm run infra:logs    # tail logs
+npm run infra:exec -- postgres psql -U truevine -d truevine_voice  # service command
 npm run infra:down    # stop, keep data
 npm run infra:reset   # stop and DELETE all local data
 ```

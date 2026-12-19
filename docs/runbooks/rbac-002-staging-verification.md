@@ -118,9 +118,10 @@ npm run test:security             # creates rbac_security_* disposable databases
 npm run test:security:baseline    # expected to fail by design; record the output
 ```
 
-Requirements, all enforced by the harness itself: loopback `DATABASE_URL` on
-port `55432`, a running container named `truevine-postgres`, and `docker` on
-`PATH`. It creates throwaway databases named `rbac_security_<ts>_<pid>*`, applies
+Requirements, all enforced by the harness itself: a loopback `DATABASE_URL`
+using the configured PostgreSQL port, a running PostgreSQL service from
+`npm run infra:up`, and `docker` on `PATH`. It creates throwaway databases named
+`rbac_security_<ts>_<pid>*`, applies
 migrations up to the security-atomicity boundary, then the remediation
 migrations, and drops what it created. Every database it creates is dropped in a
 `finally` block, and the drop is preceded by a name check (`rbac_security_…` with
@@ -191,7 +192,7 @@ Sign each account in and `POST /auth/terms/accept`, then exercise the matrix.
 ### Audit rows written (read-only inspection)
 
 ```bash
-docker exec truevine-postgres psql -U truevine -d truevine_voice -tAc \
+npm run infra:exec -- postgres psql -U truevine -d truevine_voice -tAc \
   "SELECT action, outcome, metadata FROM security_audit_events ORDER BY occurred_at DESC LIMIT 20;"
 ```
 

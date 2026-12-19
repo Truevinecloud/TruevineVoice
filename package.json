@@ -56,6 +56,7 @@
         "infra:restart": "node infrastructure/scripts/local-compose.mjs restart",
         "infra:logs": "node infrastructure/scripts/local-compose.mjs logs -f",
         "infra:ps": "node infrastructure/scripts/local-compose.mjs ps",
+        "infra:exec": "node infrastructure/scripts/local-compose.mjs exec",
         "infra:reset": "node infrastructure/scripts/local-compose.mjs down --volumes",
         "db:reset": "npm run infra:reset && npm run infra:up",
         "provision:owner": "node infrastructure/scripts/provision-owner-cli.mjs",
