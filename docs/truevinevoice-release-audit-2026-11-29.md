@@ -41,9 +41,10 @@ Compose stack reached healthy PostgreSQL and Redis on loopback ports `57432`
 and `57379`. The local replay could not redownload Prisma's schema engine
 because `binaries.prisma.sh` was unavailable through the execution
 environment's DNS; the same step is green in PR #348 and current exact-main
- CI, with no checksum bypass. A separate Docker bind-mount lint replay hit
+CI, with no checksum bypass. A separate Docker bind-mount lint replay hit
 host-resource contention; its targeted removal did not return a Docker exit
-event, but it did not alter repository files.
+event and the command exited while still at its `eslint .` start line. This is
+not a lint result and did not alter repository files.
 Full evidence is in
 `docs/evidence/w1-02-fresh-clone-acceptance-2026-12-19.md`.
 

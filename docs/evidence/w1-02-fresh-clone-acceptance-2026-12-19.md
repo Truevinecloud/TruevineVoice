@@ -57,9 +57,9 @@ truevine-66c26bcb1ce3-redis-1     Up (healthy)  127.0.0.1:57379->6379/tcp
   suppression was used.
 - A second Docker bind-mounted lint replay stalled because the host was heavily
   loaded by unrelated agent-owned Compose stacks. Its targeted removal was
-  requested, but Docker did not return an exit event; it remained isolated and
-  did not alter repository files. The hosted lint/typecheck/build gates are
-  green.
+  requested, but Docker did not return an exit event; the command later exited
+  while still at the `eslint .` start line. This is not a lint result and did
+  not alter repository files. The hosted lint/typecheck/build gates are green.
 - An obsolete overlapping clean-clone container was identified and stopped
   before it could affect the active replay. No primary-workspace files changed.
 - No production database, provider, call, payment or wallet operation was
