@@ -4,6 +4,7 @@ export type RolloutAccount =
   | { scope: 'platform'; role: PlatformRole; email: string };
 export const ROLLOUT_ACCOUNTS: readonly RolloutAccount[];
 export const INVENTORY_DIGEST: string;
+export function parseRolloutOptions(argv: string[], action: string): Record<string, string | boolean>;
 export interface RolloutState {
   operationId?: string;
   organizationId?: string;
@@ -15,6 +16,7 @@ export interface RolloutState {
   fixtureContactCount?: number;
   state?: string;
   initialized?: boolean;
+  dryRun?: boolean;
 }
 export function validateRollout(approval: unknown, credentials: unknown, environment: NodeJS.ProcessEnv, confirmProduction?: boolean, now?: number, pinnedOwnerPublicKeyDer?: Buffer): { origin: string; ownerAuthorization?: { keyId: string; digest: string } };
 export function executeRollout(approval: unknown, credentials: unknown, options?: unknown, dependencies?: unknown): Promise<RolloutState>;

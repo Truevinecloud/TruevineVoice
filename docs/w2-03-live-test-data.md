@@ -4,6 +4,18 @@
 
 The existing [production test-account executor](runbooks/production-test-account-execution.md) owns this lifecycle. A signed action provisions the named batch into a dedicated organization with a sole owner. A separately authorized existing synthetic organization supplies the foreign-tenant boundary for access tests.
 
+The unsigned owner-approval package is documented in
+[w2-03-owner-approval-package-2026-12-20.md](w2-03-owner-approval-package-2026-12-20.md).
+It contains no fabricated signature, credentials, production URL, database
+fingerprint or tenant UUID.
+
+`provision --dry-run` is the required first rehearsal for any target. It runs
+the same release, database, preserved-admin, bootstrap, isolation-tenant,
+candidate-identity and fixture-window checks as provisioning, then returns
+without creating or changing users, organizations, contacts or audit rows.
+It does not consume the provision operation and is not evidence that a live
+fixture exists.
+
 ## Fixture tracking and retirement
 
 - A provision action signs the fixture custodian reference and UTC expiry. The transaction commits the named accounts, memberships, primary synthetic tenant and two suppressed contacts together with their batch audit. The fixtures use reserved fictional North American numbers with no voice consent and explicit SMS denial.

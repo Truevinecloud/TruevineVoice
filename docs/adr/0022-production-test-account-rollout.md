@@ -34,6 +34,9 @@ advisory transaction lock and serializable preflight fence retries/concurrency
 without a new schema. That record binds exact role/user/tenant IDs, inventory,
 bootstrap and initial release. A later approved active tool release may verify or
 disable the original batch by its initial release and operation provenance.
+The same preflight is available as `provision --dry-run`; it performs no
+database writes and does not consume the provision audit UUID, so a rehearsal
+cannot be mistaken for a committed fixture.
 Unrelated matching emails/slugs are never adopted. No audit or claim is deleted.
 
 W2-03 binds a custodian reference and UTC fixture expiry to each signed provision
