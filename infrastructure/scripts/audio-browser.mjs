@@ -431,7 +431,7 @@ try {
         active.getBoundingClientRect().top >= header.bottom;
     });
     await campaign.getByRole('button', { name: 'Save draft' }).click();
-    await campaign.getByRole('button', { name: 'Run preflight' }).click();
+    await campaign.getByRole('button', { name: 'Check readiness' }).click();
     await campaign.getByText('Choose a schedule before execution.').waitFor();
     assert.equal(campaigns.length, 1);
     assert.deepEqual(campaigns[0].audienceGroupIds, ['members']);
