@@ -84,6 +84,9 @@ describe('CampaignBuilder', () => {
   it('renders the draft sections and never offers a launch action', async () => {
     await mount();
 
+    expect(host!.querySelector('[aria-label="Campaign setup steps"]')).not.toBeNull();
+    expect(host!.textContent).toContain('Draft workspace');
+    expect(host!.textContent).toContain('No outbound activity');
     for (const section of [
       'Campaign details',
       'Message audio',
@@ -272,9 +275,7 @@ describe('CampaignBuilder', () => {
     );
     await mount(baseCampaign);
     async function click(label: string): Promise<void> {
-      const el = [...host!.querySelectorAll('button')].find(
-        (item) => item.textContent === label,
-      )!;
+      const el = [...host!.querySelectorAll('button')].find((item) => item.textContent === label)!;
       await act(async () => el.click());
     }
     await click('Continue');
@@ -296,7 +297,9 @@ describe('CampaignBuilder', () => {
       id: `group-${i + 1}`,
       name: `Group ${i + 1}`,
     }));
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify(baseCampaign), { status: 200 }));
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(baseCampaign), { status: 200 }),
+    );
     vi.stubGlobal('fetch', fetchMock);
     document.cookie = 'tv_csrf=test-token';
     host = document.createElement('div');
@@ -334,13 +337,13 @@ describe('CampaignBuilder', () => {
   });
 
   function visibleStepTitle(): string | null {
-    return host!.querySelector('form section[aria-labelledby]:not([hidden]) h3')?.textContent ?? null;
+    return (
+      host!.querySelector('form section[aria-labelledby]:not([hidden]) h3')?.textContent ?? null
+    );
   }
 
   async function clickButton(label: string): Promise<void> {
-    const el = [...host!.querySelectorAll('button')].find(
-      (item) => item.textContent === label,
-    )!;
+    const el = [...host!.querySelectorAll('button')].find((item) => item.textContent === label)!;
     await act(async () => el.click());
   }
 

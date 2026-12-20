@@ -152,6 +152,8 @@ describe('CampaignsWorkspace', () => {
       campaign('3', 'Spring reminder', 'COMPLETED'),
     ]);
 
+    expect(host.textContent).toContain('Campaign control center');
+    expect(host.querySelector('[aria-label="Campaign summary"]')).not.toBeNull();
     expect(host.textContent).toContain('Total records');
     expect(host.textContent).toContain('October members');
     expect(host.textContent).toContain('Spring reminder');
