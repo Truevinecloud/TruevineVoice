@@ -17,7 +17,7 @@ W2-01,2,Identity,Auth/org/RBAC/terms,"Implement tenant-safe auth, organization m
 W2-02,2,Contacts,Contacts/groups/import,"CSV mapping, E.164 normalization, duplicates, consent/suppression.",Full-stack,W2-01,P0,In Progress,Import report and suppression verified,Local→Live,"§7, §24"
 W3-01,3,Audio,Audio library + storage,Direct/signed upload design; file validation; StorageObject; quota enforcement; reuse asset references.,Full-stack,W2,P0,In Progress,Upload/play/delete/quota tested,Local→Live,v5.1 Storage
 W3-02,3,Audio,Recording + basic TTS,Browser recording and TTS provider abstraction; usage metadata.,Full-stack,W3-01,P0,In Progress,Recording/TTS asset usable in campaign,Live,"§7, §14"
-W3-03,3,Campaign,Campaign builder,"Basics, message/audience, schedule/retry, review.",Full-stack,W2;W3-01,P0,In Progress,Draft and preflight complete,Live,§11–13
+W3-03,3,Campaign,Campaign builder,"Basics, message/audience, schedule/retry, review.",Full-stack,W2;W3-01,P0,In Progress,"Draft, server-authoritative pricing preflight, activation idempotency and fail-closed launch safeguards verified in PR #357 hosted CI; independent migration review and production acceptance remain pending.",Live,§11–13
 W3-04,3,Pricing,Pricing Engine v1,"Versioned quote, itemized estimate, wallet shortfall, spending cap.",Backend,W3-03,P0,In Progress,"UI uses server quote, not client arithmetic",Live,§16
 W4-01,4,Voice,Africa's Talking adapter,Implement VoiceProvider adapter; provider-specific payloads remain isolated.,Backend,W3,P0,In Progress,Controlled real call initiated,Live,§14
 W4-02,4,Execution,BullMQ workers,"Campaign expansion, call initiation, retries, concurrency/rate limits.",Backend,W4-01,P0,In Progress,Worker restart does not duplicate attempts,Live,§13
