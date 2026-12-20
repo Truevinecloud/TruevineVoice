@@ -54,6 +54,7 @@ export interface CampaignPreflightIssue {
     | 'audio_unavailable'
     | 'audience_required'
     | 'no_eligible_contacts'
+    | 'pricing_unavailable'
     | 'schedule_required'
     | 'schedule_too_soon'
     | 'schedule_too_far'
@@ -233,9 +234,7 @@ export class CampaignsService {
     // Re-read the tenant's current library. The store checked the asset when
     // the draft was saved, but preflight must not approve an asset that has
     // since become unavailable.
-    const availableAssets = campaign.audioAssetId
-      ? await this.audio.list(organizationId)
-      : [];
+    const availableAssets = campaign.audioAssetId ? await this.audio.list(organizationId) : [];
     const audioAvailable =
       campaign.audioAssetId !== null &&
       availableAssets.some((asset) => asset.id === campaign.audioAssetId);
@@ -244,30 +243,36 @@ export class CampaignsService {
     if (campaign.status !== 'DRAFT' || campaign.emergencyStoppedAt) {
       issues.push({
         code: 'campaign_not_draft',
-        message: 'Only an unstopped draft can pass preparation preflight.',
+        message: 'This campaign cannot be launched in its current state.',
       });
     }
     if (!campaign.audioAssetId) {
-      issues.push({ code: 'audio_required', message: 'Select a message audio asset.' });
+      issues.push({ code: 'audio_required', message: 'Choose a voice message.' });
     } else if (!audioAvailable) {
       issues.push({
         code: 'audio_unavailable',
-        message: 'The selected audio asset is no longer available. Choose another one.',
+        message: 'The selected voice message is no longer available. Choose another one.',
       });
     }
     if (groupIds.length === 0 || groupIds.length > MAX_AUDIENCE_GROUPS) {
       issues.push({
         code: 'audience_required',
-        message: `Select between 1 and ${MAX_AUDIENCE_GROUPS} contact groups.`,
+        message: `Choose between 1 and ${MAX_AUDIENCE_GROUPS} contact groups for your recipients.`,
       });
     } else if (eligibleContactCount === 0) {
       issues.push({
         code: 'no_eligible_contacts',
-        message: 'The selected groups currently contain no consented, unsuppressed contacts.',
+        message:
+          'No eligible recipients were found. Check consent and suppression for the selected groups.',
       });
     }
-    const scheduleIssue = this.scheduleIssue(campaign.scheduledAt ?? null, now);
-    if (scheduleIssue) issues.push(scheduleIssue);
+    // A blank schedule is a valid preparation choice: the activation endpoint
+    // can start the campaign immediately. Only a proposed schedule needs
+    // future-window validation.
+    if (campaign.scheduledAt) {
+      const scheduleIssue = this.scheduleIssue(campaign.scheduledAt, now);
+      if (scheduleIssue) issues.push(scheduleIssue);
+    }
     if (!this.validRetryConfiguration(campaign.retryMaxAttempts, campaign.retryDelayMinutes)) {
       issues.push({
         code: 'retry_configuration_invalid',
@@ -277,11 +282,19 @@ export class CampaignsService {
 
     // Resolve pricing using approved tariff, wallet balance, and spending cap.
     const pricing = await this.pricing.resolve(organizationId, eligibleContactCount);
+    if (pricing?.status !== 'estimated') {
+      issues.push({
+        code: 'pricing_unavailable',
+        message:
+          'A cost estimate is unavailable right now. Try again later or contact your organization owner.',
+      });
+    }
 
     // Determine activation status based on preflight validation.
-    const activation = issues.length === 0 && pricing?.status === 'estimated'
-      ? { status: 'ready' as const }
-      : { status: 'unavailable' as const };
+    const activation =
+      issues.length === 0 && pricing?.status === 'estimated'
+        ? { status: 'ready' as const }
+        : { status: 'unavailable' as const };
 
     return {
       campaignId,
@@ -437,7 +450,7 @@ export class CampaignsService {
       typeof value !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
     ) {
-      throw invalidCampaign('Choose a valid audio asset.');
+      throw invalidCampaign('Choose a valid voice message.');
     }
     return value;
   }

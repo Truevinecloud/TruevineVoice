@@ -82,11 +82,11 @@ afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(
 describe('CampaignDetail activation/scheduling', () => {
   it('hides launch controls for unauthorized users', async () => {
     await mount(false);
-    expect(host.textContent).toContain('Your role cannot launch or schedule campaigns.');
+    expect(host.textContent).toContain('You don’t have permission to launch or schedule campaigns.');
     expect([...host.querySelectorAll('button')].map((b) => b.textContent?.trim())).not.toContain('Start now');
   });
 
-  it('disables launch controls when preflight says activation is unavailable', async () => {
+  it('disables launch controls when readiness says activation is unavailable', async () => {
     respond = (url, method) =>
       url.endsWith('/preflight') && method === 'POST'
         ? json({
@@ -98,14 +98,14 @@ describe('CampaignDetail activation/scheduling', () => {
           })
         : undefined;
     await mount(true);
-    await click('Run preflight');
+    await click('Check readiness');
     await settle();
-    expect(host.textContent).toContain('Starting and scheduling are unavailable.');
+    expect(host.textContent).toContain('Launch isn’t available right now.');
     expect(button('Start now').disabled).toBe(true);
     expect(button('Schedule campaign').disabled).toBe(true);
   });
 
-  it('disables launch controls when the estimate exceeds the spending cap', async () => {
+  it('disables launch controls when the estimate exceeds the spending limit', async () => {
     respond = (url, method) =>
       url.endsWith('/preflight') && method === 'POST'
         ? json({
@@ -127,16 +127,16 @@ describe('CampaignDetail activation/scheduling', () => {
           })
         : undefined;
     await mount(true);
-    await click('Run preflight');
+    await click('Check readiness');
     await settle();
-    expect(host.textContent).toContain('The estimated cost exceeds the spending cap.');
+    expect(host.textContent).toContain('The estimated cost is over the spending limit.');
     expect(button('Start now').disabled).toBe(true);
     expect(button('Schedule campaign').disabled).toBe(true);
   });
 
-  it('keeps launch controls enabled after a clean estimated preflight', async () => {
+  it('keeps launch controls enabled after a clean readiness check', async () => {
     await mount(true);
-    await click('Run preflight');
+    await click('Check readiness');
     await settle();
     expect(button('Start now').disabled).toBe(false);
     expect(button('Schedule campaign').disabled).toBe(false);
@@ -156,7 +156,7 @@ describe('CampaignDetail activation/scheduling', () => {
     await mount(true, onUpdated);
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
-    await click('Confirm and submit');
+    await click('Confirm schedule');
     await settle();
     const req = requests.find((r) => r.url.endsWith('/campaigns/camp-1/schedule') && r.method === 'POST');
     expect(req).toBeTruthy();
@@ -179,13 +179,13 @@ describe('CampaignDetail activation/scheduling', () => {
     };
     await mount(true);
     await click('Start now');
-    await click('Confirm and submit');
+    await click('Confirm launch');
     await settle();
     const first = requests.filter((r) => r.url.endsWith('/activate'));
     expect(first).toHaveLength(1);
     expect(document.body.textContent).toContain('Try again');
     // Retry same confirmation (same attempt/key)
-    await click('Confirm and submit');
+    await click('Confirm launch');
     await settle();
     const all = requests.filter((r) => r.url.endsWith('/activate'));
     expect(all).toHaveLength(2);
@@ -199,7 +199,7 @@ describe('CampaignDetail activation/scheduling', () => {
     await mount(true);
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
-    await click('Confirm and submit');
+    await click('Confirm schedule');
     await settle();
     expect(document.body.textContent).toContain('Campaign is not ready.');
     expect(document.body.textContent).not.toContain('Campaign scheduled');

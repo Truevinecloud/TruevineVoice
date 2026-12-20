@@ -82,7 +82,11 @@ describe('CampaignActivationService integration (disposable DB/Redis)', () => {
   });
 
   it('activates via actual CampaignActivationService and publishes real BullMQ job', async () => {
-    const result = await activation.activate(ORG, USER, CAMPAIGN, { status: 'ACTIVE' });
+    const idempotencyKey = `integration-${RUN}`;
+    const result = await activation.activate(ORG, USER, CAMPAIGN, {
+      status: 'ACTIVE',
+      idempotencyKey,
+    });
     expect(result.activation.campaignId).toBe(CAMPAIGN);
     expect(result.recipientCount).toBeGreaterThanOrEqual(1);
 
@@ -99,6 +103,19 @@ describe('CampaignActivationService integration (disposable DB/Redis)', () => {
     expect(job).not.toBeNull();
     expect(job?.name).toBe('execute-campaign');
     expect(job?.data).toMatchObject({ organizationId: ORG, campaignId: CAMPAIGN, dispatchEpoch: 0 });
+
+    const replay = await activation.activate(ORG, USER, CAMPAIGN, {
+      status: 'ACTIVE',
+      idempotencyKey,
+    });
+    expect(replay.replayed).toBe(true);
+    expect(replay.activation.id).toBe(rows[0]!.id);
+    expect(
+      await db.campaignExecution.count({
+        where: { organizationId: ORG, campaignId: CAMPAIGN },
+      }),
+    ).toBe(1);
+    expect(await queue.getJob(rows[0]!.id)).not.toBeNull();
 
     const handoffFile = process.env.PR225_HANDOFF_FILE;
     if (handoffFile) {

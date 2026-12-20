@@ -15,6 +15,12 @@ export interface CampaignActivationAttempt {
   readonly organizationId: string;
   readonly id: string;
   readonly campaignId: string;
+  /**
+   * The durable key supplied for the activation request. Historical executions
+   * may have no key because the column was added after the original execution
+   * path shipped; those rows are still replay-only.
+   */
+  readonly idempotencyKey?: string | null;
   readonly status: 'ENQUEUED' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'PAUSED';
   readonly scheduledAt: Date | null;
   readonly dispatchEpoch: number;
@@ -43,6 +49,7 @@ export interface NewCampaignActivationAttempt {
   readonly organizationId: string;
   readonly id: string;
   readonly campaignId: string;
+  readonly idempotencyKey: string;
   readonly status: 'ENQUEUED' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED' | 'PAUSED';
   readonly scheduledAt: Date | null;
   readonly dispatchEpoch: number;
@@ -63,6 +70,10 @@ export interface NewCampaignActivationAttempt {
 export interface CampaignActivationStore {
   createActivation(attempt: NewCampaignActivationAttempt): Promise<CampaignActivationAttempt>;
   findActivation(organizationId: string, campaignId: string): Promise<CampaignActivationAttempt | undefined>;
+  findActivationByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<CampaignActivationAttempt | undefined>;
   updateActivation(
     organizationId: string,
     campaignId: string,

@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import { formatMoneyMinor } from '../../../lib/billing';
@@ -64,32 +64,60 @@ type ActivationView = {
   readonly replayed: boolean;
 };
 
+type ActivationResponse =
+  | ActivationView
+  | {
+      readonly activation: {
+        readonly id: string;
+        readonly campaignId: string;
+        readonly scheduledAt: string | null;
+        readonly tariffCurrency: string | null;
+        readonly perAttemptMinor: string;
+      };
+      readonly recipientCount: number;
+      readonly replayed: boolean;
+    };
+
+function activationView(response: ActivationResponse): ActivationView {
+  if ('executionId' in response) return response;
+  return {
+    executionId: response.activation.id,
+    campaignId: response.activation.campaignId,
+    status: response.activation.scheduledAt ? 'SCHEDULED' : 'ACTIVE',
+    scheduledAt: response.activation.scheduledAt,
+    recipientCount: response.recipientCount,
+    reservedMinor: response.activation.perAttemptMinor,
+    currency: response.activation.tariffCurrency ?? 'UGX',
+    replayed: response.replayed,
+  };
+}
+
 function issueNextStep(issue: { readonly code: string; readonly message: string }): string {
   switch (issue.code) {
     case 'audio_required':
-      return 'Select a message audio asset in the builder.';
+      return 'Open Edit draft to choose one.';
     case 'audio_unavailable':
-      return 'Choose a different audio asset; the current one is no longer available.';
+      return 'Choose another voice message in Edit draft.';
     case 'audience_required':
-      return 'Select between 1 and 20 contact groups as the audience.';
+      return 'Open Edit draft and choose recipient groups.';
     case 'no_eligible_contacts':
-      return 'Record consent for contacts in the selected groups, or choose different groups.';
+      return '';
     case 'pricing_unavailable':
-      return 'An approved voice tariff, wallet balance, and spending cap are required.';
+      return '';
     case 'spending_cap_exceeded':
-      return 'Reduce the audience size or ask your billing admin to raise the spending cap.';
+      return 'Reduce the number of recipients or ask your billing admin to raise the spending limit.';
     case 'insufficient_funds':
-      return 'Top up the organization wallet to cover the campaign cost.';
+      return 'Add balance to cover the campaign cost.';
     case 'campaign_not_draft':
-      return 'Only a draft campaign can be activated.';
+      return '';
     case 'schedule_required':
-      return 'Set a proposed schedule in the builder before activation.';
+      return 'Open Edit draft and choose a schedule.';
     case 'schedule_too_soon':
       return 'Move the proposed schedule to at least 5 minutes ahead.';
     case 'schedule_too_far':
       return 'Move the proposed schedule to within the next 365 days.';
     case 'retry_configuration_invalid':
-      return 'Set attempts to 1–5 and the retry delay to 5–1,440 minutes in the builder.';
+      return 'Open Edit draft and update the retry settings.';
     default:
       return issue.message;
   }
@@ -99,8 +127,7 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
   if (pricing?.status !== 'estimated') {
     return (
       <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
-        Pricing is unavailable. No campaign quote was issued. Approved tariffs and a spending cap
-        are required before any priced execution.
+        We can’t show a cost estimate right now. Try again later or contact your organization owner.
       </p>
     );
   }
@@ -142,27 +169,24 @@ function PricingEstimate({ pricing }: { readonly pricing: Pricing | undefined })
           </dd>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2">
-          <dt className="text-xs font-medium text-slate-500">Spending cap</dt>
+          <dt className="text-xs font-medium text-slate-500">Spending limit</dt>
           <dd className="m-0 mt-1 text-sm font-semibold text-slate-900">
             {format(pricing.spendingCapMinor)}
           </dd>
         </div>
       </dl>
       <p className="pricing-scope mb-0 mt-3 text-xs leading-5 text-slate-500">
-        Quote in {pricing.currency} for this campaign&apos;s eligible recipients.{' '}
-        {pricing.exceedsSpendingCap ? 'Exceeds spending cap.' : 'Within spending cap.'}
+        Estimate in {pricing.currency} for this campaign&apos;s eligible recipients.{' '}
+        {pricing.exceedsSpendingCap ? 'Over the spending limit.' : 'Within the spending limit.'}
       </p>
       {pricing.exceedsSpendingCap && (
         <p
           className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
           role="alert"
         >
-          The estimated cost exceeds the spending cap.
+          The estimated cost is over the spending limit.
         </p>
       )}
-      <p className="mb-0 mt-3 text-xs text-slate-400">
-        Pricing version {pricing.version} • Valid until {formatDateTime(pricing.expiresAt)}
-      </p>
     </section>
   );
 }
@@ -251,6 +275,60 @@ export function CampaignDetail({
         )
       : [];
   const audio = assets.find((asset) => asset.id === campaign.audioAssetId);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocus = useRef<HTMLElement | null>(null);
+  const busyRef = useRef(busy);
+  const dialogOpen = confirmAction !== null || confirmingDelete;
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
+
+  useEffect(() => {
+    if (!dialogOpen) return;
+
+    previousFocus.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    const focusable = (): HTMLElement[] =>
+      dialog
+        ? Array.from(
+            dialog.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+            ),
+          )
+        : [];
+
+    focusable()[0]?.focus();
+
+    function onKeyDown(event: KeyboardEvent): void {
+      if (event.key === 'Escape') {
+        if (busyRef.current === null) {
+          setConfirmAction(null);
+          setConfirmingDelete(false);
+        }
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const elements = focusable();
+      if (elements.length === 0) return;
+      const first = elements[0]!;
+      const last = elements[elements.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+    };
+  }, [dialogOpen]);
 
   async function checkPreflight(): Promise<void> {
     setBusy('preflight');
@@ -317,12 +395,12 @@ export function CampaignDetail({
     setBusy(kind);
     setError('');
     try {
-      const result = await request<ActivationView>(`${base}/${kind}`, {
+      const response = await request<ActivationResponse>(`${base}/${kind}`, {
         method: 'POST',
         headers: { 'idempotency-key': idempotencyKey },
         body: kind === 'schedule' ? { scheduledAt: scheduledIso } : {},
       });
-      setActivationResult(result);
+      setActivationResult(activationView(response));
       const refreshed = await request<Campaign>(base);
       onUpdated(refreshed);
       setConfirmAction(null);
@@ -341,7 +419,7 @@ export function CampaignDetail({
     >
       <header className="campaign-detail__header !border-0 !bg-brand-950 !px-5 !py-6 sm:!px-7 sm:!py-7">
         <div>
-          <p className="campaign-detail__eyebrow !text-brand-200">Campaign review</p>
+          <p className="campaign-detail__eyebrow !text-brand-200">Campaign overview</p>
           <h2 id="campaign-detail-heading" className="!text-white">
             {campaign.name}
           </h2>
@@ -390,8 +468,8 @@ export function CampaignDetail({
       {activationResult && (
         <p className="notice notice-success campaign-detail__notice" role="status">
           {activationResult.replayed ? 'Previous request confirmed. ' : ''}
-          Campaign {activationResult.status === 'SCHEDULED' ? 'scheduled' : 'activated'} for{' '}
-          {activationResult.recipientCount} eligible contact(s)
+          Campaign {activationResult.status === 'SCHEDULED' ? 'scheduled' : 'launched'} for{' '}
+          {activationResult.recipientCount} eligible recipient(s)
           {activationResult.scheduledAt
             ? ` at ${formatDateTime(activationResult.scheduledAt)}`
             : ''}
@@ -401,18 +479,18 @@ export function CampaignDetail({
 
       <dl className="campaign-detail__facts !gap-3 !bg-slate-50/70 sm:!gap-4">
         <div className="!rounded-xl !border !border-slate-200 !bg-white !p-4">
-          <dt>Message audio</dt>
+          <dt>Voice message</dt>
           <dd>
             {audio?.name ??
-              (campaign.audioAssetId ? 'Audio asset unavailable' : 'No audio selected')}
+              (campaign.audioAssetId ? 'Voice message unavailable' : 'No voice message selected')}
           </dd>
         </div>
         <div className="!rounded-xl !border !border-slate-200 !bg-white !p-4">
-          <dt>Audience</dt>
+          <dt>Recipients</dt>
           <dd>{audience.length > 0 ? audience.join(', ') : 'No contact groups selected'}</dd>
         </div>
         <div className="!rounded-xl !border !border-slate-200 !bg-white !p-4">
-          <dt>{draft ? 'Proposed schedule' : 'Scheduled'}</dt>
+          <dt>{draft ? 'Schedule' : 'Scheduled'}</dt>
           <dd>
             {campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
               ? `${formatDateTime(campaign.scheduledAt)}${
@@ -445,19 +523,13 @@ export function CampaignDetail({
           <div>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="!mb-1 !text-xs !font-bold !uppercase !tracking-[0.12em] !text-brand-700">
-                  Preflight check
-                </p>
                 <h3>Readiness</h3>
               </div>
               <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
                 Current draft
               </span>
             </div>
-            <p>
-              Preflight estimates how many contacts are currently consented and not suppressed. It
-              does not snapshot recipients or place calls.
-            </p>
+            <p>Check the latest recipients and consent before launch.</p>
             {canUpdate ? (
               <button
                 className="button-secondary"
@@ -465,10 +537,10 @@ export function CampaignDetail({
                 onClick={() => void checkPreflight()}
                 disabled={busy !== null}
               >
-                {busy === 'preflight' ? 'Checking readiness…' : 'Run preflight'}
+                {busy === 'preflight' ? 'Checking readiness…' : 'Check readiness'}
               </button>
             ) : (
-              <p className="field-hint">Your role cannot run preflight.</p>
+              <p className="field-hint">Your role cannot check readiness.</p>
             )}
           </div>
           {preflight && (
@@ -479,26 +551,32 @@ export function CampaignDetail({
                   : 'has-issues !border-red-200 !bg-red-50'
               }`}
               role="status"
-              aria-label="Preflight results"
+              aria-label="Readiness results"
             >
               <strong>
-                {preflight.valid ? 'Ready for review' : 'Resolve these items before proceeding'}
+                {preflight.valid ? 'Ready to launch' : 'Resolve these items before launch'}
               </strong>
-              <p>{preflight.eligibleContactCount} currently eligible contacts</p>
+              <p>{preflight.eligibleContactCount} eligible recipients</p>
               {preflight.activation?.status === 'unavailable' && (
                 <p>
-                  Starting and scheduling are unavailable. You can keep preparing this draft.
-                  Contact your organization owner for campaign activation status.
+                  Launch isn’t available right now. You can keep preparing this draft or contact
+                  your organization owner.
                 </p>
               )}
               <PricingEstimate pricing={preflight.pricing} />
-              {(preflight.issues ?? []).length > 0 && (
+              {(preflight.issues ?? []).filter((issue) => issue.code !== 'pricing_unavailable')
+                .length > 0 && (
                 <ul>
-                  {(preflight.issues ?? []).map((issue) => (
-                    <li key={issue.code}>
-                      {issue.message} <span className="field-hint">({issueNextStep(issue)})</span>
-                    </li>
-                  ))}
+                  {(preflight.issues ?? [])
+                    .filter((issue) => issue.code !== 'pricing_unavailable')
+                    .map((issue) => (
+                      <li key={issue.code}>
+                        {issue.message}{' '}
+                        {issueNextStep(issue) && (
+                          <span className="field-hint">Next: {issueNextStep(issue)}</span>
+                        )}
+                      </li>
+                    ))}
                 </ul>
               )}
             </div>
@@ -511,22 +589,22 @@ export function CampaignDetail({
               </span>
               <div>
                 <p className="m-0 text-xs font-bold uppercase tracking-[0.12em] text-brand-700">
-                  Next decision
+                  Choose when to launch
                 </p>
-                <h3 className="!mb-0 !mt-1">Schedule or launch</h3>
+                <h3 className="!mb-0 !mt-1">Start now or schedule</h3>
               </div>
             </div>
-            <p>
-              The server validates eligibility, consent, suppression, pricing, wallet balance,
-              spending caps, and provider readiness before any activation is accepted.
-            </p>
+            <p>Before launch, we check recipients, consent, balance, and spending limit.</p>
             {!canLaunch ? (
-              <p className="field-hint">Your role cannot launch or schedule campaigns.</p>
+              <p className="field-hint">
+                You don’t have permission to launch or schedule campaigns.
+              </p>
             ) : (
               <>
-                <label>
-                  Schedule time (required for Schedule campaign)
+                <label htmlFor="campaign-detail-schedule">
+                  Schedule
                   <input
+                    id="campaign-detail-schedule"
                     type="datetime-local"
                     value={scheduleAt}
                     min={minimumScheduleValue()}
@@ -558,9 +636,8 @@ export function CampaignDetail({
                 </div>
                 {launchBlockedByPreflight && (
                   <p className="field-hint" role="note">
-                    Starting and scheduling stay unavailable until the readiness items above are
-                    resolved. The server re-checks pricing, wallet balance, and spending cap before
-                    accepting either action.
+                    Launch is unavailable until the readiness items above are resolved. We re-check
+                    the cost, balance, and spending limit before accepting either action.
                   </p>
                 )}
               </>
@@ -569,77 +646,101 @@ export function CampaignDetail({
         </div>
       ) : (
         <p className="notice notice-info campaign-detail__notice">
-          Only draft records can be edited, deleted, or preflighted. This record shows the current
-          campaign state and cannot be changed here.
+          Only drafts can be edited or checked for readiness. This campaign shows its current state
+          and cannot be changed here.
         </p>
       )}
 
       {confirmAction && (
-        <div className="campaign-detail__confirm" role="alertdialog" aria-modal="false">
-          <h3>
-            {confirmAction.kind === 'schedule' ? 'Confirm schedule' : 'Confirm campaign start'}
-          </h3>
-          <p>
-            {confirmAction.kind === 'schedule'
-              ? `This sends a schedule request for ${formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)}. The server will only accept it if all safeguards pass.`
-              : 'This sends a start request to the server. The server will only activate the campaign if all safeguards pass.'}
-          </p>
-          <p className="field-hint">
-            If this request fails after submission, retry uses the same idempotency key.
-          </p>
-          <div className="campaign-detail__confirm-actions">
-            <button
-              className="button-primary"
-              type="button"
-              onClick={() => void confirmLaunch()}
-              disabled={busy !== null}
-            >
-              {busy === confirmAction.kind ? 'Submitting…' : 'Confirm and submit'}
-            </button>
-            <button
-              className="button-secondary"
-              type="button"
-              onClick={() => setConfirmAction(null)}
-              disabled={busy !== null}
-            >
-              Cancel
-            </button>
+        <div className="campaign-detail__confirm-backdrop">
+          <div
+            className="campaign-detail__confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="campaign-launch-dialog-title"
+            aria-describedby="campaign-launch-dialog-description"
+            ref={dialogRef}
+          >
+            <h3 id="campaign-launch-dialog-title">
+              {confirmAction.kind === 'schedule' ? 'Confirm schedule' : 'Confirm campaign start'}
+            </h3>
+            <p id="campaign-launch-dialog-description">
+              {confirmAction.kind === 'schedule'
+                ? `This will schedule the campaign for ${formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)}.`
+                : 'This will launch the campaign now.'}
+            </p>
+            <p className="field-hint">
+              We’ll check recipients, consent, balance, and spending limit before launch.
+            </p>
+            <div className="campaign-detail__confirm-actions">
+              <button
+                className="button-primary"
+                type="button"
+                data-dialog-primary="true"
+                aria-busy={busy === confirmAction.kind}
+                onClick={() => void confirmLaunch()}
+                disabled={busy !== null}
+              >
+                {busy === confirmAction.kind
+                  ? confirmAction.kind === 'schedule'
+                    ? 'Scheduling…'
+                    : 'Launching…'
+                  : confirmAction.kind === 'schedule'
+                    ? 'Confirm schedule'
+                    : 'Confirm launch'}
+              </button>
+              <button
+                className="button-secondary"
+                type="button"
+                onClick={() => setConfirmAction(null)}
+                disabled={busy !== null}
+              >
+                Cancel
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       {confirmingDelete && (
-        <div className="campaign-detail__confirm" role="alertdialog" aria-modal="false">
-          <h3>Delete “{campaign.name}”?</h3>
-          <p>
-            This deletes the draft record only. It cannot be undone, and any campaign history
-            already recorded is not altered.
-          </p>
-          <div className="campaign-detail__confirm-actions">
-            <button
-              className="button-secondary button-danger"
-              type="button"
-              onClick={() => void remove()}
-              disabled={busy !== null}
-            >
-              {busy === 'delete' ? 'Deleting…' : 'Yes, delete this draft'}
-            </button>
-            <button
-              className="button-secondary"
-              type="button"
-              onClick={() => setConfirmingDelete(false)}
-              disabled={busy !== null}
-            >
-              Keep draft
-            </button>
+        <div className="campaign-detail__confirm-backdrop">
+          <div
+            className="campaign-detail__confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="campaign-delete-dialog-title"
+            aria-describedby="campaign-delete-dialog-description"
+            ref={dialogRef}
+          >
+            <h3 id="campaign-delete-dialog-title">Delete “{campaign.name}”?</h3>
+            <p id="campaign-delete-dialog-description">
+              This deletes the draft record only. It cannot be undone, and any campaign history
+              already recorded is not altered.
+            </p>
+            <div className="campaign-detail__confirm-actions">
+              <button
+                className="button-secondary button-danger"
+                type="button"
+                onClick={() => void remove()}
+                disabled={busy !== null}
+              >
+                {busy === 'delete' ? 'Deleting…' : 'Yes, delete this draft'}
+              </button>
+              <button
+                className="button-secondary"
+                type="button"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={busy !== null}
+              >
+                Keep draft
+              </button>
+            </div>
           </div>
         </div>
       )}
 
       <p className="campaign-detail__safety">
-        This screen does not place calls directly. Activation and scheduling are server-side
-        operations and may be rejected by safeguards (permissions, terms, pricing, wallet/cap,
-        consent/suppression, provider readiness, or emergency stop).
+        Launches check your permissions, consent, balance, spending limit, and emergency stop.
       </p>
 
       {canReadReports && (

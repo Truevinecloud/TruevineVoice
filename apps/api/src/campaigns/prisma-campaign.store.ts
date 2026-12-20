@@ -97,7 +97,7 @@ export class PrismaCampaignStore implements CampaignStore {
             select: { id: true },
           });
           if (!asset)
-            throw invalidCampaign('Selected audio asset was not found in this organization.');
+            throw invalidCampaign('Selected voice message was not found in this organization.');
         }
         await tx.campaign.create({
           data: {
@@ -133,7 +133,7 @@ export class PrismaCampaignStore implements CampaignStore {
             },
           });
           if (!asset)
-            throw invalidCampaign('Selected audio asset was not found in this organization.');
+            throw invalidCampaign('Selected voice message was not found in this organization.');
           await tx.audioAssetUsage.create({
             data: {
               organizationId: campaign.organizationId,
@@ -266,7 +266,7 @@ export class PrismaCampaignStore implements CampaignStore {
             select: { id: true },
           });
           if (!asset)
-            throw invalidCampaign('Selected audio asset was not found in this organization.');
+            throw invalidCampaign('Selected voice message was not found in this organization.');
         }
         const result = await tx.campaign.updateMany({
           where: { organizationId, id: campaignId, status: 'DRAFT', emergencyStoppedAt: null },
@@ -279,7 +279,7 @@ export class PrismaCampaignStore implements CampaignStore {
               where: { organizationId_id: { organizationId, id: changes.audioAssetId } },
             });
             if (!asset)
-              throw invalidCampaign('Selected audio asset was not found in this organization.');
+              throw invalidCampaign('Selected voice message was not found in this organization.');
             await tx.audioAssetUsage.create({
               data: {
                 organizationId,
@@ -394,4 +394,3 @@ export class PrismaCampaignStore implements CampaignStore {
       );
   }
 }
-

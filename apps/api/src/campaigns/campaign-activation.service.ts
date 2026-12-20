@@ -21,10 +21,7 @@ import { DATABASE_CLIENT, PRICING_RESOLVER } from '../tokens.js';
 import type { PricingResolver } from '../pricing/pricing-resolver.service.js';
 import { VoiceTariffService } from '../pricing/voice-tariff.service.js';
 
-import {
-  CAMPAIGN_ACTIVATION_STORE,
-  CAMPAIGN_EXECUTION_QUEUE_CLIENT,
-} from './tokens.js';
+import { CAMPAIGN_ACTIVATION_STORE, CAMPAIGN_EXECUTION_QUEUE_CLIENT } from './tokens.js';
 import type {
   CampaignActivationAttempt,
   CampaignActivationStore,
@@ -34,10 +31,21 @@ import type {
 const MAX_AUDIENCE_GROUPS = 20;
 const MIN_SCHEDULE_LEAD_MS = 5 * 60 * 1000;
 const MAX_SCHEDULE_HORIZON_MS = 365 * 24 * 60 * 60 * 1000;
+const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
+
+function isUniqueConstraintError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { readonly code?: unknown }).code === 'P2002'
+  );
+}
 
 export interface ActivationResult {
   readonly activation: CampaignActivationAttempt;
   readonly recipientCount: number;
+  readonly replayed: boolean;
 }
 
 @Injectable()
@@ -60,33 +68,97 @@ export class CampaignActivationService {
     input: {
       readonly status: 'ACTIVE' | 'SCHEDULED';
       readonly scheduledAt?: Date | null;
+      readonly idempotencyKey: string;
     },
   ): Promise<ActivationResult> {
     const now = new Date();
     const status = input.status;
+    const idempotencyKey = this.validateIdempotencyKey(input.idempotencyKey);
+    if (status !== 'ACTIVE' && status !== 'SCHEDULED') {
+      throw invalidCampaign('Activation status must be ACTIVE or SCHEDULED.');
+    }
 
     await authorizeTenantWrite(this.prisma, organizationId, actorUserId, 'campaign:launch');
 
-    // Fetch the campaign and validate it is a clean draft.
+    // Resolve the durable request key before doing paid-operation work. A key
+    // cannot be reused for another campaign in the same organization.
+    const keyedActivation = await this.activations.findActivationByIdempotencyKey(
+      organizationId,
+      idempotencyKey,
+    );
+    if (keyedActivation && keyedActivation.campaignId !== campaignId) {
+      throw new ConflictException({
+        error: {
+          code: 'idempotency_key_conflict',
+          message: 'Use a different idempotency key for this campaign.',
+        },
+      });
+    }
+
+    // Fetch the campaign. An existing execution is checked before lifecycle
+    // validation so a replay after activation is still safe and observable.
     const campaign = await this.findDraftCampaign(organizationId, campaignId);
     if (!campaign) throw campaignNotFound();
+
+    // The campaign is the business execution identity in this MVP. A durable
+    // key is still required so a retry can prove it is the original request;
+    // a different key is refused rather than silently becoming a second paid
+    // operation.
+    const existing =
+      keyedActivation ?? (await this.activations.findActivation(organizationId, campaignId));
+    if (existing) {
+      if (existing.idempotencyKey && existing.idempotencyKey !== idempotencyKey) {
+        throw new ConflictException({
+          error: {
+            code: 'idempotency_key_conflict',
+            message: 'Retry this campaign with the same idempotency key.',
+          },
+        });
+      }
+      if (existing.status === 'CANCELLED' || existing.status === 'PAUSED') {
+        throw new ConflictException({
+          error: {
+            code: 'campaign_execution_closed',
+            message: 'This campaign already has a closed execution and cannot be started again.',
+          },
+        });
+      }
+      // An in-flight or completed execution already owns its side effect. Only
+      // an enqueued execution needs a recovery enqueue on a safe retry; sending
+      // another job for PROCESSING/COMPLETED would create duplicate work.
+      if (existing.status === 'ENQUEUED') {
+        await this.enqueue(existing, organizationId, campaignId, now);
+      }
+      const recipients = await this.contacts.listEligibleForCampaign(
+        organizationId,
+        campaign.audienceGroupIds ?? [],
+      );
+      return { activation: existing, recipientCount: recipients.length, replayed: true };
+    }
+
     if (campaign.status !== 'DRAFT' || campaign.emergencyStoppedAt) {
       throw new ConflictException({
-        error: { code: 'campaign_not_draft', message: 'Only an unstopped draft can be activated.' },
+        error: {
+          code: 'campaign_not_draft',
+          message: 'This campaign cannot be launched in its current state.',
+        },
       });
     }
 
     // Audio is required for activation.
     if (!campaign.audioAssetId) {
       throw new ConflictException({
-        error: { code: 'audio_required', message: 'Select a message audio asset.' },
+        error: { code: 'audio_required', message: 'Choose a voice message.' },
       });
     }
     const availableAssets = await this.audio.list(organizationId);
     const audioAvailable = availableAssets.some((asset) => asset.id === campaign.audioAssetId);
     if (!audioAvailable) {
       throw new ConflictException({
-        error: { code: 'audio_unavailable', message: 'The selected audio asset is no longer available.' },
+        error: {
+          code: 'audio_unavailable',
+          message: 'The selected voice message is no longer available.',
+        },
       });
     }
 
@@ -94,7 +166,10 @@ export class CampaignActivationService {
     const groupIds = campaign.audienceGroupIds ?? [];
     if (groupIds.length === 0 || groupIds.length > MAX_AUDIENCE_GROUPS) {
       throw new ConflictException({
-        error: { code: 'audience_required', message: `Select between 1 and ${MAX_AUDIENCE_GROUPS} contact groups.` },
+        error: {
+          code: 'audience_required',
+          message: `Choose between 1 and ${MAX_AUDIENCE_GROUPS} contact groups for your recipients.`,
+        },
       });
     }
     const recipients = await this.contacts.listEligibleForCampaign(organizationId, groupIds);
@@ -102,7 +177,8 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'no_eligible_contacts',
-          message: 'The selected groups currently contain no consented, unsuppressed contacts.',
+          message:
+            'No eligible recipients were found. Check consent and suppression for the selected groups.',
         },
       });
     }
@@ -116,7 +192,8 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'pricing_unavailable',
-          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
+          message:
+            'A cost estimate, available balance, and spending limit are required before launch.',
         },
       });
     }
@@ -125,7 +202,8 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'pricing_unavailable',
-          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
+          message:
+            'A cost estimate, available balance, and spending limit are required before launch.',
         },
       });
     }
@@ -138,7 +216,8 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'pricing_unavailable',
-          message: 'Approved voice tariff, wallet balance, and spending cap are required for activation.',
+          message:
+            'A cost estimate, available balance, and spending limit are required before launch.',
         },
       });
     }
@@ -146,7 +225,7 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'spending_cap_exceeded',
-          message: 'Estimated campaign cost exceeds the organization spending cap.',
+          message: 'The estimated campaign cost is over the organization spending limit.',
         },
       });
     }
@@ -154,7 +233,7 @@ export class CampaignActivationService {
       throw new ConflictException({
         error: {
           code: 'insufficient_funds',
-          message: 'The organization wallet has insufficient funds for this campaign.',
+          message: 'There is not enough balance to launch this campaign.',
         },
       });
     }
@@ -164,24 +243,12 @@ export class CampaignActivationService {
     // Dispatch epoch for idempotent re-enqueue after pause/resume.
     const dispatchEpoch = campaign.dispatchEpoch ?? 0;
 
-    // Idempotent mutation: a previous activation with this campaign returns the
-    // stored execution instead of creating a second one.
-    const existing = await this.activations.findActivation(organizationId, campaignId);
-    if (existing) {
-      if (existing.status === 'CANCELLED') {
-        // Re-activate a cancelled campaign by creating a fresh execution.
-      } else if (existing.status === 'PAUSED') {
-        // Resume a paused campaign.
-      } else {
-        return { activation: existing, recipientCount: recipients.length };
-      }
-    }
-
     const executionId = randomUUID();
     const attempt: NewCampaignActivationAttempt = {
       organizationId,
       id: executionId,
       campaignId,
+      idempotencyKey,
       status: scheduledAt ? 'ENQUEUED' : 'ENQUEUED',
       scheduledAt,
       dispatchEpoch,
@@ -201,7 +268,43 @@ export class CampaignActivationService {
       })),
     };
 
-    const activation = await this.activations.createActivation(attempt);
+    let activation: CampaignActivationAttempt;
+    try {
+      activation = await this.activations.createActivation(attempt);
+    } catch (error) {
+      // The durable campaign and key uniqueness constraints serialize
+      // concurrent activations. If another request won the race with this
+      // exact key, return its execution and repeat only the idempotent enqueue.
+      // A key collision on another campaign remains a conflict.
+      if (!isUniqueConstraintError(error)) throw error;
+      const racedByKey = await this.activations.findActivationByIdempotencyKey(
+        organizationId,
+        idempotencyKey,
+      );
+      if (racedByKey && racedByKey.campaignId === campaignId) {
+        await this.enqueue(racedByKey, organizationId, campaignId, now);
+        return {
+          activation: racedByKey,
+          recipientCount: recipients.length,
+          replayed: true,
+        };
+      }
+      const racedByCampaign = await this.activations.findActivation(organizationId, campaignId);
+      if (racedByCampaign) {
+        throw new ConflictException({
+          error: {
+            code: 'campaign_already_activated',
+            message: 'This campaign has already been started. Retry with its original request.',
+          },
+        });
+      }
+      throw new ConflictException({
+        error: {
+          code: 'idempotency_key_conflict',
+          message: 'Use a different idempotency key for this campaign.',
+        },
+      });
+    }
 
     // Enqueue the execution job for the worker.
     await this.queue.add(
@@ -213,7 +316,27 @@ export class CampaignActivationService {
       },
     );
 
-    return { activation, recipientCount: recipients.length };
+    return { activation, recipientCount: recipients.length, replayed: false };
+  }
+
+  private async enqueue(
+    activation: CampaignActivationAttempt,
+    organizationId: string,
+    campaignId: string,
+    now: Date,
+  ): Promise<void> {
+    const delay =
+      activation.scheduledAt && activation.scheduledAt.getTime() > now.getTime()
+        ? activation.scheduledAt.getTime() - now.getTime()
+        : undefined;
+    await this.queue.add(
+      'execute-campaign',
+      { organizationId, campaignId, dispatchEpoch: activation.dispatchEpoch },
+      {
+        jobId: activation.id,
+        ...(delay === undefined ? {} : { delay }),
+      },
+    );
   }
 
   private async findDraftCampaign(
@@ -278,5 +401,21 @@ export class CampaignActivationService {
       throw invalidCampaign('Schedule the campaign within the next 365 days.');
     }
     return value;
+  }
+
+  private validateIdempotencyKey(value: unknown): string {
+    if (
+      typeof value !== 'string' ||
+      value.trim().length === 0 ||
+      value.trim().length > MAX_IDEMPOTENCY_KEY_LENGTH
+    ) {
+      throw new ConflictException({
+        error: {
+          code: 'idempotency_key_invalid',
+          message: 'The idempotency key must be 1 to 200 characters.',
+        },
+      });
+    }
+    return value.trim();
   }
 }

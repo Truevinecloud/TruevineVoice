@@ -227,7 +227,9 @@ try {
       );
       assert.equal(foreign.status(), 403);
       assert.ok(!(await foreign.text()).includes(longName));
-      const platform = await securityContext.request.get(portal + '/api/platform/operations/metrics');
+      const platform = await securityContext.request.get(
+        portal + '/api/platform/operations/metrics',
+      );
       assert.equal(platform.status(), 404);
       await securityContext.clearCookies();
       const anonymous = await securityContext.request.get(portal + '/api' + audioPath);
@@ -235,7 +237,9 @@ try {
       assert.ok(!(await anonymous.text()).includes(longName));
       await securityPage.goto(portal + '/app/audio?organization=audio-demo');
       await securityPage.waitForURL(/\/sign-in(?:[?#]|$)/);
-      process.stdout.write('Browser customer session, foreign tenant and platform proxy denials verified\n');
+      process.stdout.write(
+        'Browser customer session, foreign tenant and platform proxy denials verified\n',
+      );
     } finally {
       await securityContext.close();
     }
@@ -250,7 +254,10 @@ try {
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
     await page.getByRole('heading', { name: 'Generate speech' }).waitFor();
-    await page.getByText('Text-to-speech is currently unavailable', { exact: false }).first().waitFor();
+    await page
+      .getByText('Text-to-speech is currently unavailable', { exact: false })
+      .first()
+      .waitFor();
     assert.equal(await page.getByText('AUDIO_TTS_REGION', { exact: false }).count(), 0);
 
     for (const width of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440, 1920]) {
@@ -270,7 +277,9 @@ try {
         // before measuring it after a responsive reload.
         await playButton.waitFor();
         const bounds = await playButton.boundingBox();
-        assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width);
+        assert.ok(
+          bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= width,
+        );
       }
       process.stdout.write(`Layout verified at ${width}px\n`);
       if (width === 1440 || width === 390)
@@ -385,9 +394,7 @@ try {
     await campaign.locator('#campaign-audio').selectOption('sample');
     await campaign.getByRole('button', { name: `Play ${longName}` }).click();
     await campaign.waitForFunction(
-      () =>
-        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
-          ?.currentTime > 0,
+      () => globalThis.document.querySelector('.campaign-builder audio')?.currentTime > 0,
     );
     await campaign.getByRole('button', { name: 'Continue' }).click();
     await campaign.getByRole('checkbox', { name: /Pilot members/ }).check();
@@ -426,14 +433,20 @@ try {
     await campaign.getByRole('button', { name: 'Continue' }).click();
     await campaign.waitForFunction(() => {
       const header = globalThis.document.querySelector('.app-topbar')?.getBoundingClientRect();
-      const cancel = globalThis.document.querySelector('.campaign-builder__cancel')?.getBoundingClientRect();
+      const cancel = globalThis.document
+        .querySelector('.campaign-builder__cancel')
+        ?.getBoundingClientRect();
       const active = globalThis.document.activeElement;
-      return header && cancel && cancel.top >= header.bottom &&
+      return (
+        header &&
+        cancel &&
+        cancel.top >= header.bottom &&
         active?.textContent?.includes('Step 5 of 5') &&
-        active.getBoundingClientRect().top >= header.bottom;
+        active.getBoundingClientRect().top >= header.bottom
+      );
     });
     await campaign.getByRole('button', { name: 'Save draft' }).click();
-    await campaign.getByRole('button', { name: 'Run preflight' }).click();
+    await campaign.getByRole('button', { name: 'Check readiness' }).click();
     await campaign.getByText('Choose a schedule before execution.').waitFor();
     assert.equal(campaigns.length, 1);
     assert.deepEqual(campaigns[0].audienceGroupIds, ['members']);

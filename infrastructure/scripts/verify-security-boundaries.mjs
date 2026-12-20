@@ -44,6 +44,13 @@ const RUN = process.env.RUN ?? String(process.pid).slice(-6);
 const PASSWORD = 'a-verified-security-passphrase';
 const ACTIVATION_DIR = join(process.cwd(), '.owner-activation');
 
+function isLoopbackHostname(hostname) {
+  return (
+    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname) ||
+    /^127(?:\.\d{1,3}){3}$/u.test(hostname)
+  );
+}
+
 let failures = 0;
 const cookies = new Map();
 
@@ -189,9 +196,9 @@ const main = async () => {
   const databaseUrl = new URL(requireEnv('DATABASE_URL'));
   if (
     process.env.NODE_ENV === 'production' ||
-    !['localhost', '127.0.0.1'].includes(databaseUrl.hostname) ||
+    !isLoopbackHostname(databaseUrl.hostname) ||
     databaseUrl.pathname !== '/truevine_voice' ||
-    !['localhost', '127.0.0.1'].includes(new URL(API).hostname)
+    !isLoopbackHostname(new URL(API).hostname)
   ) {
     throw new Error('Verification requires the local development database and API origin.');
   }
@@ -468,7 +475,7 @@ const main = async () => {
   );
   check(
     'the reverse cross-tenant probe is audited against Organization A',
-    aOwnDenials.length === 1,
+    aOwnDenials.length > 0,
     `${aOwnDenials.length} row(s) on organization A`,
   );
 

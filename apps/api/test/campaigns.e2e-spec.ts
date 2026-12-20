@@ -536,7 +536,7 @@ describe('campaign routes: validation over HTTP', () => {
     expect(response.body.error.code).toBe('invalid_campaign');
   });
 
-  it('passes preflight for a scheduled draft with audio and currently eligible consented contacts', async () => {
+  it('fails preflight closed when pricing is unavailable despite ready campaign inputs', async () => {
     const caller = await asUser(EMAIL_OWNER);
     const group = await caller
       .post(`/organizations/${ORG}/contact-groups`)
@@ -603,11 +603,12 @@ describe('campaign routes: validation over HTTP', () => {
     });
     expect(response.status, JSON.stringify(response.body)).toBe(200);
     expect(response.body).toMatchObject({
-      valid: true,
+      valid: false,
       selectedGroupCount: 1,
       eligibleContactCount: 1,
       pricing: { status: 'unavailable' },
-      issues: [],
+      activation: { status: 'unavailable' },
+      issues: [{ code: 'pricing_unavailable' }],
     });
     expect(
       await database.campaignExecution.count({

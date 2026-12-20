@@ -49,7 +49,10 @@ import {
   type CampaignView,
 } from './campaigns.service.js';
 
-import { CampaignActivationService, type ActivationResult } from './campaign-activation.service.js';
+import {
+  CampaignActivationService,
+  type ActivationResult,
+} from './campaign-activation.service.js';
 
 /**
  * Guards applied to every campaign-scoped route.
@@ -59,6 +62,32 @@ import { CampaignActivationService, type ActivationResult } from './campaign-act
  * same-site context, because the session cookie alone is the credential.
  */
 const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
+
+/** Stable customer-facing activation response; persistence details stay server-side. */
+export interface ActivationResponse {
+  readonly executionId: string;
+  readonly campaignId: string;
+  readonly status: 'ACTIVE' | 'SCHEDULED';
+  readonly scheduledAt: string | null;
+  readonly recipientCount: number;
+  readonly reservedMinor: string;
+  readonly currency: string;
+  readonly replayed: boolean;
+}
+
+function activationResponse(result: ActivationResult): ActivationResponse {
+  const scheduledAt = result.activation.scheduledAt?.toISOString() ?? null;
+  return {
+    executionId: result.activation.id,
+    campaignId: result.activation.campaignId,
+    status: scheduledAt ? 'SCHEDULED' : 'ACTIVE',
+    scheduledAt,
+    recipientCount: result.recipientCount,
+    reservedMinor: (result.activation.perAttemptMinor * BigInt(result.recipientCount)).toString(),
+    currency: result.activation.tariffCurrency ?? 'UGX',
+    replayed: result.replayed,
+  };
+}
 
 @Controller()
 export class CampaignsController {
@@ -189,24 +218,21 @@ export class CampaignsController {
     @CurrentPrincipal() principal: { userId: string },
     @Param('campaignId') campaignId: string,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
-    @Body()
-    body: {
-      readonly status: 'ACTIVE' | 'SCHEDULED';
-      readonly scheduledAt?: unknown;
-    },
-  ): Promise<ActivationResult> {
+    @Body() _body: Record<string, unknown>,
+  ): Promise<ActivationResponse> {
     if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
       throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
     }
-    return this.activation.activate(
+    const result = await this.activation.activate(
       context.organizationId,
       principal.userId,
       campaignId,
       {
-        status: body.status,
-        scheduledAt: body.scheduledAt ? new Date(body.scheduledAt as string) : undefined,
+        status: 'ACTIVE',
+        idempotencyKey,
       },
     );
+    return activationResponse(result);
   }
 
   /** `POST /organizations/:organizationId/campaigns/:campaignId/schedule` */
@@ -221,19 +247,24 @@ export class CampaignsController {
     @Param('campaignId') campaignId: string,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Body() body: { readonly scheduledAt?: unknown },
-  ): Promise<ActivationResult> {
+  ): Promise<ActivationResponse> {
     if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
       throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
     }
     if (body.scheduledAt === undefined || body.scheduledAt === null || body.scheduledAt === '') {
       throw new ConflictException({ error: { code: 'schedule_required', message: 'A scheduledAt value is required.' } });
     }
-    return this.activation.activate(
+    const result = await this.activation.activate(
       context.organizationId,
       principal.userId,
       campaignId,
-      { status: 'SCHEDULED', scheduledAt: new Date(body.scheduledAt as string) },
+      {
+        status: 'SCHEDULED',
+        scheduledAt: new Date(body.scheduledAt as string),
+        idempotencyKey,
+      },
     );
+    return activationResponse(result);
   }
 
   /** `DELETE /organizations/:organizationId/campaigns/:campaignId` */

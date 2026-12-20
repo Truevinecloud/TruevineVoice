@@ -64,5 +64,6 @@ qa-owner-recovery-*.txt
 audio-browser-artifacts/
 auth-ui-artifacts/
 billing-browser-artifacts/
+campaign-browser-artifacts/
 
 /w1-11-browser-artifacts/

@@ -44,7 +44,7 @@ export default async function ReportsPage({
       <PageHeader
         title="Reports"
         eyebrow={membership.organizationName}
-        description="Campaign inventory summary and live call analytics. Inventory counts records; the analytics section reads attempts, outcomes and exact spend from the authenticated API."
+         description="Review campaign status, performance, call history, and spend."
       />
       {report === null ? (
         <p className="notice notice-error" role="alert">
@@ -53,14 +53,13 @@ export default async function ReportsPage({
       ) : report.total === 0 ? (
         <SectionCard title="Campaigns by status">
           <EmptyState title="No campaign records to report">
-            A Campaign Manager can prepare a draft. Drafts appear here as records, and preparing one
-            never places a call.
+             Create a campaign to see its status and performance here.
           </EmptyState>
         </SectionCard>
       ) : (
         <SectionCard
           title="Campaigns by status"
-          description="Every figure is the count of records the API returned for this organization."
+           description="Campaign status at a glance."
         >
           <dl className="report-metrics">
             <div>
@@ -80,16 +79,15 @@ export default async function ReportsPage({
               <dd>{report.completed}</dd>
             </div>
             {other > 0 && (
-              <div>
-                <dt>Other statuses</dt>
+             <div>
+               <dt>Other</dt>
                 <dd>{other}</dd>
               </div>
             )}
           </dl>
-          <p className="notice notice-info">
-            Drafts are prepared records. Their count does not mean calls are scheduled, running or
-            complete, and it does not include call attempts or delivery outcomes.
-          </p>
+             <p className="notice notice-info">
+             Drafts are saved campaigns that have not been launched.
+           </p>
         </SectionCard>
       )}
       <div id="call-analytics">

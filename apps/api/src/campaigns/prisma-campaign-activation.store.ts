@@ -23,6 +23,7 @@ type CampaignExecutionRow = {
   organizationId: string;
   id: string;
   campaignId: string;
+  idempotencyKey: string | null;
   status: string;
   scheduledAt: Date | null;
   dispatchEpoch: number;
@@ -45,6 +46,7 @@ function toRecord(row: CampaignExecutionRow): CampaignActivationAttempt {
     organizationId: row.organizationId,
     id: row.id,
     campaignId: row.campaignId,
+    idempotencyKey: row.idempotencyKey ?? null,
     status: row.status as CampaignActivationAttempt['status'],
     scheduledAt: row.scheduledAt,
     dispatchEpoch: row.dispatchEpoch,
@@ -67,6 +69,7 @@ const EXECUTION_SELECT = {
   organizationId: true,
   id: true,
   campaignId: true,
+  idempotencyKey: true,
   status: true,
   scheduledAt: true,
   dispatchEpoch: true,
@@ -102,6 +105,7 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
             organizationId: attempt.organizationId,
             id: attempt.id,
             campaignId: attempt.campaignId,
+            idempotencyKey: attempt.idempotencyKey,
             status: attempt.status,
             scheduledAt: attempt.scheduledAt,
             dispatchEpoch: attempt.dispatchEpoch,
@@ -186,6 +190,17 @@ export class PrismaCampaignActivationStore implements CampaignActivationStore {
   ): Promise<CampaignActivationAttempt | undefined> {
     const row = await this.prisma.campaignExecution.findUnique({
       where: { organizationId_campaignId: { organizationId, campaignId } },
+      select: EXECUTION_SELECT,
+    });
+    return row ? toRecord(row) : undefined;
+  }
+
+  async findActivationByIdempotencyKey(
+    organizationId: string,
+    idempotencyKey: string,
+  ): Promise<CampaignActivationAttempt | undefined> {
+    const row = await this.prisma.campaignExecution.findFirst({
+      where: { organizationId, idempotencyKey },
       select: EXECUTION_SELECT,
     });
     return row ? toRecord(row) : undefined;

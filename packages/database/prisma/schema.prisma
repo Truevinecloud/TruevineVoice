@@ -1106,6 +1106,9 @@ model CampaignExecution {
   organizationId             String        @map("organization_id") @db.Uuid
   id                         String        @default(uuid()) @db.Uuid
   campaignId                 String        @map("campaign_id") @db.Uuid
+  /// Durable request key. Nullable only for executions created before the
+  /// activation idempotency contract was introduced; those rows are replay-only.
+  idempotencyKey             String?       @map("idempotency_key") @db.VarChar(200)
   status                     String        @default("ENQUEUED") @map("status")
   scheduledAt                DateTime?     @map("scheduled_at") @db.Timestamptz(3)
   dispatchEpoch              Int           @default(0) @map("dispatch_epoch")
@@ -1131,6 +1134,7 @@ model CampaignExecution {
 
   @@id([organizationId, id])
   @@unique([organizationId, campaignId])
+  @@unique([organizationId, idempotencyKey])
   @@unique([organizationId, campaignId, id])
   @@map("campaign_executions")
 }

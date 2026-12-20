@@ -27,6 +27,13 @@ const EMAIL = `journey-${RUN}@example.invalid`;
 const PASSWORD = 'a-verified-activation-passphrase';
 const ACTIVATION_DIR = join(process.cwd(), '.owner-activation');
 
+function isLoopbackHostname(hostname) {
+  return (
+    ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname) ||
+    /^127(?:\.\d{1,3}){3}$/u.test(hostname)
+  );
+}
+
 let step = 0;
 let failures = 0;
 let sessionHttpOnly = false;
@@ -104,9 +111,9 @@ const main = async () => {
   const databaseUrl = new URL(requireEnv('DATABASE_URL'));
   if (
     process.env.NODE_ENV === 'production' ||
-    !['localhost', '127.0.0.1'].includes(databaseUrl.hostname) ||
+    !isLoopbackHostname(databaseUrl.hostname) ||
     databaseUrl.pathname !== '/truevine_voice' ||
-    !['localhost', '127.0.0.1'].includes(new URL(WEB).hostname)
+    !isLoopbackHostname(new URL(WEB).hostname)
   ) {
     throw new Error('Verification requires the local development database and web origin.');
   }

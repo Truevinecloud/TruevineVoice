@@ -81,25 +81,29 @@ describe('CampaignBuilder', () => {
     return requests;
   }
 
-  it('renders the draft sections and never offers a launch action', async () => {
+  it('renders the setup sections and keeps readiness separate from saving', async () => {
     await mount();
 
     expect(host!.querySelector('[aria-label="Campaign setup steps"]')).not.toBeNull();
-    expect(host!.textContent).toContain('Draft workspace');
-    expect(host!.textContent).toContain('No outbound activity');
+    expect(host!.textContent).toContain('Create campaign');
+    expect(host!.textContent).toContain('Nothing sent');
     for (const section of [
       'Campaign details',
-      'Message audio',
-      'Target audience',
-      'Schedule & retry settings',
-      'Review before saving',
+      'Voice message',
+      'Select recipients',
+      'Schedule',
+      'Review campaign',
     ]) {
       expect(host!.textContent).toContain(section);
     }
     expect(host!.textContent).toContain('Welcome message');
     expect(host!.textContent).toContain('Members');
     expect(host!.querySelector('button[type="submit"]')?.textContent).toBe('Save draft');
-    expect(host!.textContent?.toLowerCase()).not.toContain('launch');
+    expect(host!.textContent).toContain('Check readiness after saving');
+    expect(host!.textContent).not.toContain('Calculate estimated cost');
+    expect(
+      [...host!.querySelectorAll('button')].map((button) => button.textContent?.trim()),
+    ).not.toContain('Launch campaign');
     for (const href of [
       '/app/audio?organization=org-id',
       '/app/contacts?organization=org-id',
@@ -130,7 +134,7 @@ describe('CampaignBuilder', () => {
       );
     });
 
-    expect(host.textContent).toContain('No audio assets yet');
+    expect(host.textContent).toContain('No voice messages yet');
     expect(host.textContent).toContain('No contact groups available');
     // The workspace owns these lists; the editor must not fetch per row.
     expect(fetchMock).not.toHaveBeenCalled();
@@ -149,15 +153,15 @@ describe('CampaignBuilder', () => {
     }
     expect(visibleStep()).toBe('Campaign details');
     await click('Continue');
-    expect(visibleStep()).toBe('Message audio');
+    expect(visibleStep()).toBe('Voice message');
     expect(host!.querySelector('audio')?.getAttribute('src')).toBe(
       '/api/organizations/org-id/audio-assets/asset-1/content',
     );
     await click('Continue');
-    expect(visibleStep()).toBe('Target audience');
+    expect(visibleStep()).toBe('Select recipients');
     expect(host!.textContent).toContain('3 contacts');
     await click('Back');
-    expect(visibleStep()).toBe('Message audio');
+    expect(visibleStep()).toBe('Voice message');
     expect(host!.querySelector<HTMLSelectElement>('#campaign-audio')?.value).toBe('asset-1');
     expect(onSaved).not.toHaveBeenCalled();
   });
@@ -237,42 +241,8 @@ describe('CampaignBuilder', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it('displays the estimate nested in the preflight response', async () => {
-    // Regression: the builder cast the whole preflight view to PriceInfo, so
-    // `status` was undefined and an issued estimate never displayed.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = String(input);
-        const method = init?.method ?? 'GET';
-        const body = (data: unknown) =>
-          new Response(JSON.stringify(data), {
-            status: 200,
-            headers: { 'content-type': 'application/json' },
-          });
-        if (url.includes('/wallet')) return body({ currency: 'UGX', amountMinor: '1000' });
-        if (url.endsWith('/preflight') && method === 'POST') {
-          return body({
-            valid: true,
-            eligibleContactCount: 2,
-            activation: { status: 'ready' },
-            pricing: {
-              status: 'estimated',
-              version: 'v1',
-              expiresAt: '2027-01-01T00:00:00.000Z',
-              currency: 'UGX',
-              charges: [{ label: 'Voice', amountMinor: '100' }],
-              totalMinor: '100',
-              shortfallMinor: '0',
-              spendingCapMinor: '1000',
-              exceedsSpendingCap: false,
-            },
-            issues: [],
-          });
-        }
-        return body({ ...baseCampaign, name: 'QA call' });
-      }),
-    );
+  it('does not request pricing while the operator is preparing a draft', async () => {
+    const requests = captureRequests();
     await mount(baseCampaign);
     async function click(label: string): Promise<void> {
       const el = [...host!.querySelectorAll('button')].find((item) => item.textContent === label)!;
@@ -282,14 +252,9 @@ describe('CampaignBuilder', () => {
     await click('Continue');
     await click('Continue');
     await click('Continue');
-    await click('Calculate estimated cost');
-    for (let i = 0; i < 20; i += 1) {
-      await act(async () => {
-        await Promise.resolve();
-      });
-    }
-    expect(host!.textContent).toContain('Total: UGX 100');
-    expect(host!.textContent).toContain('Voice: UGX 100');
+    expect(host!.textContent).toContain('Check readiness after saving');
+    expect(requests.some((request) => request.url.includes('/preflight'))).toBe(false);
+    expect(requests.some((request) => request.url.includes('/wallet'))).toBe(false);
   });
 
   it('refuses to save an audience of more than 20 groups without sending', async () => {
@@ -347,17 +312,7 @@ describe('CampaignBuilder', () => {
     await act(async () => el.click());
   }
 
-  async function settlePromises(): Promise<void> {
-    for (let i = 0; i < 10; i += 1) {
-      await act(async () => {
-        await Promise.resolve();
-      });
-    }
-  }
-
-  it('lands on the Audience step when estimating cost without an audience', async () => {
-    // Regression: the estimate guard always jumped back to Step 1 (Details),
-    // even when the only missing input was the audience on Step 3.
+  it('keeps an incomplete audience in the draft without requesting readiness', async () => {
     const sent: Array<{ url: string; method: string }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       sent.push({ url: String(input), method: init?.method ?? 'GET' });
@@ -385,20 +340,12 @@ describe('CampaignBuilder', () => {
     await clickButton('Continue');
     await clickButton('Continue');
     await clickButton('Continue');
-    expect(visibleStepTitle()).toBe('Review before saving');
-
-    await clickButton('Calculate estimated cost');
-    await settlePromises();
-
-    expect(host!.querySelector('[role="alert"]')?.textContent).toContain(
-      'Complete details, audience, and audio before estimating cost.',
-    );
-    expect(visibleStepTitle()).toBe('Target audience');
+    expect(visibleStepTitle()).toBe('Review campaign');
+    expect(host!.textContent).toContain('No contact groups selected');
     expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
-    expect(sent.some((r) => r.method === 'POST' || r.method === 'PATCH')).toBe(false);
   });
 
-  it('lands on the Message step when estimating cost without audio', async () => {
+  it('keeps missing audio visible without requesting readiness', async () => {
     const sent: Array<{ url: string; method: string }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       sent.push({ url: String(input), method: init?.method ?? 'GET' });
@@ -420,16 +367,8 @@ describe('CampaignBuilder', () => {
     await clickButton('Continue');
     await clickButton('Continue');
     await clickButton('Continue');
-    expect(visibleStepTitle()).toBe('Review before saving');
-
-    await clickButton('Calculate estimated cost');
-    await settlePromises();
-
-    expect(host!.querySelector('[role="alert"]')?.textContent).toContain(
-      'Complete details, audience, and audio before estimating cost.',
-    );
-    expect(visibleStepTitle()).toBe('Message audio');
+    expect(visibleStepTitle()).toBe('Review campaign');
+    expect(host!.textContent).toContain('No voice message selected');
     expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
-    expect(sent.some((r) => r.method === 'POST' || r.method === 'PATCH')).toBe(false);
   });
 });

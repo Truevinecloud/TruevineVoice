@@ -7,6 +7,7 @@ Prisma stores one folder per migration in this directory.
 | `20261014042915_tenancy_core` | `organizations`, `memberships`, `MembershipRole` (tenancy) |
 | `20261021120000_call_persistence` | Existing `contacts`, campaign recipients and call history |
 | `20261022120000_contacts_groups_import_w2_02` | Additive contact management fields, groups and resumable imports |
+| `20261220090000_campaign_activation_idempotency` | Durable organization-scoped activation request keys |
 
 W2-02 extends the existing `contacts` table; it does not recreate or replace the
 campaign contact model. Its migration is listed in the W2-02 release-candidate
