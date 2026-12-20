@@ -1505,7 +1505,7 @@ button:disabled {
   justify-content: space-between;
   gap: 1.5rem;
   padding: clamp(1.25rem, 3vw, 2rem);
-  background: linear-gradient(135deg, #f5faf6, #edf6f0);
+  background: var(--campaign-soft);
   border-bottom: 1px solid var(--campaign-border);
 }
 
@@ -1794,9 +1794,9 @@ button:disabled {
 }
 
 .campaign-builder__safety-note {
-  border: 1px solid #dce7ee;
-  background: #f4f8fa;
-  color: #49616f;
+  border: 1px solid var(--campaign-border);
+  background: var(--campaign-soft);
+  color: var(--campaign-muted);
   line-height: 1.5;
 }
 
@@ -2040,7 +2040,7 @@ button:disabled {
   gap: 1rem;
   padding: clamp(1.1rem, 2.5vw, 1.6rem);
   border-bottom: 1px solid #e8eee9;
-  background: linear-gradient(135deg, #f6faf7, #eef6f1);
+  background: var(--campaign-soft);
 }
 
 .campaign-detail__header > div:first-child {
@@ -2159,9 +2159,9 @@ button:disabled {
 .campaign-detail__safety {
   margin: 0;
   padding: 0.9rem clamp(1.1rem, 2.5vw, 1.6rem);
-  border-top: 1px solid #e8eee9;
-  background: #f8fafb;
-  color: #49616f;
+  border-top: 1px solid var(--campaign-border);
+  background: var(--campaign-soft);
+  color: var(--campaign-muted);
   font-size: 0.82rem;
   line-height: 1.5;
 }

@@ -158,6 +158,9 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain('October members');
     expect(host.textContent).toContain('Spring reminder');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
+    const summaryDots = [...host.querySelectorAll('.campaign-summary__dot')];
+    expect(summaryDots).toHaveLength(4);
+    expect(summaryDots.every((dot) => dot.classList.contains('bg-brand-400'))).toBe(true);
 
     await fill('campaign-search', 'member');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(1);

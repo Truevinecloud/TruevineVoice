@@ -42,7 +42,7 @@ export function campaignStatusTone(
 ): 'neutral' | 'success' | 'warning' | 'info' {
   switch (status) {
     case 'DRAFT':
-      return 'info';
+      return 'neutral';
     case 'ACTIVE':
       return 'success';
     case 'PAUSED':

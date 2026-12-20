@@ -51,7 +51,7 @@ describe('campaign list helpers', () => {
     expect(campaignStatusLabel('ACTIVE')).toBe('Active record');
     expect(campaignStatusLabel('COMPLETED')).toBe('Completed record');
     expect(campaignStatusLabel('PAUSED')).toBe('Paused');
-    expect(campaignStatusTone('DRAFT')).toBe('info');
+    expect(campaignStatusTone('DRAFT')).toBe('neutral');
     expect(campaignStatusTone('COMPLETED')).toBe('neutral');
     expect(isDraft({ status: 'DRAFT' })).toBe(true);
     expect(isDraft({ status: 'ACTIVE' })).toBe(false);
