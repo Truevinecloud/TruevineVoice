@@ -288,6 +288,11 @@ describe('isolated real PostgreSQL + native HTTP rollout rehearsal', () => {
     const provision = inputs('provision');
     if (ownerKeyPair) Object.assign(provision.approval, signOwnerAuthorization(provision.approval, ownerKeyPair.privateKey, { allowTest: true }));
     const beforeAdmin = await database!.user.findUniqueOrThrow({ where: { id: adminUserId }, select: { passwordHash: true } });
+    const dryRun = await executeRollout(provision.approval, credentials, { dryRun: true }, provision.dependencies);
+    expect(dryRun).toMatchObject({ state: 'dry-run-would-provision', dryRun: true, accountCount: 11, fixtureContactCount: 2 });
+    expect(await database!.user.count()).toBe(2);
+    expect(await database!.organization.count()).toBe(1);
+    expect(await database!.contact.count()).toBe(0);
     const failureClient = {
       $disconnect: async () => undefined,
       $transaction: async (work: (tx: unknown) => Promise<unknown>, options: { isolationLevel: 'Serializable'; timeout: number }) => database!.$transaction(async tx => {

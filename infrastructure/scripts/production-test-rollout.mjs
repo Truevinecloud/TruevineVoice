@@ -189,6 +189,12 @@ export async function executeRollout(approval, credentials, options = {}, depend
         accounts.push({ account, user });
       }
       if (approval.action === 'provision' && !batch) {
+        if (options.dryRun === true) {
+          return { operationId: approval.operationId, isolationOrganizationId: isolation.id,
+            preservedAdminId: admin.id, ownerId: owner.id, accountCount: 11,
+            fixtureExpiresAt: approval.fixtureExpiresAt, fixtureContactCount: FIXTURE_CONTACTS.length,
+            state: 'dry-run-would-provision', dryRun: true };
+        }
         organization = await tx.organization.create({ data: { slug: 'truevoice-testing', name: 'truevoice-testing' } });
         const userIds = {};
         for (const { account } of accounts) {
@@ -231,6 +237,12 @@ export async function executeRollout(approval, credentials, options = {}, depend
           organizationId: organization.id, ...(fixture ? { fixture, fixtureDisposition: 'retained' } : {}),
         });
       }
+      if (approval.action === 'provision' && options.dryRun === true) {
+        return { operationId: approval.operationId, organizationId: organization.id, isolationOrganizationId: isolation.id,
+          preservedAdminId: admin.id, ownerId: owner.id, accountCount: 11,
+          fixtureExpiresAt: fixture.expiresAt, fixtureContactCount: fixture.contactIds.length,
+          state: 'dry-run-existing-batch', dryRun: true };
+      }
       if (['verify', 'http'].includes(approval.action))
         await recordOwnerAuthorization(tx, approval, options, audit, validation.ownerAuthorization);
       if (Date.parse(approval.expiresAt) <= Date.now()) fail();
@@ -243,6 +255,19 @@ export async function executeRollout(approval, credentials, options = {}, depend
     }, { isolationLevel: 'Serializable', timeout: 120000 });
   } catch { fail(); }
   finally { try { await database.$disconnect(); } catch { fail(); } }
+}
+
+export function parseRolloutOptions(args, action) {
+  const options = {};
+  for (let index = 0; index < args.length; index++) {
+    const key = args[index];
+    if (key === '--confirm-production' && !options[key]) options[key] = true;
+    else if (['--approval', '--credentials', '--artifact', '--activation-directory'].includes(key) && !options[key] && args[index + 1] && !args[index + 1].startsWith('--')) options[key] = args[++index];
+    else if (key === '--dry-run' && !options[key]) options[key] = true;
+    else fail();
+  }
+  if (options['--dry-run'] && action !== 'provision') fail();
+  return options;
 }
 
 function recordOwnerAuthorization(tx, approval, options, audit, authorization) {
@@ -279,13 +304,7 @@ export async function rolloutMain(argv = process.argv.slice(2)) {
     if (process.env.TEST_ACCOUNT_ROLLOUT_ENABLED !== '1') fail();
     const [action, ...args] = argv;
     if (!ACTIONS.includes(action)) fail();
-    const options = {};
-    for (let index = 0; index < args.length; index++) {
-      const key = args[index];
-      if (key === '--confirm-production' && !options[key]) options[key] = true;
-      else if (['--approval', '--credentials', '--artifact', '--activation-directory'].includes(key) && !options[key] && args[index + 1] && !args[index + 1].startsWith('--')) options[key] = args[++index];
-      else fail();
-    }
+    const options = parseRolloutOptions(args, action);
     const approval = readBootstrapApproval(options['--approval']);
     const credentials = readBootstrapApproval(options['--credentials']);
     if (approval.action !== action) fail();
@@ -299,7 +318,12 @@ export async function rolloutMain(argv = process.argv.slice(2)) {
     } else if (['initialize', 'http'].includes(action)) {
       result = await executePrivateHttp(approval, credentials, { confirmProduction: options['--confirm-production'],
         artifact: action === 'initialize' ? readBootstrapApproval(options['--artifact']) : undefined });
-    } else result = await executeRollout(approval, credentials, { confirmProduction: options['--confirm-production'] });
+    } else {
+      result = await executeRollout(approval, credentials, {
+        confirmProduction: options['--confirm-production'],
+        dryRun: options['--dry-run'] === true,
+      });
+    }
     process.stdout.write(`${JSON.stringify({ ...result, ...(validation.ownerAuthorization ? { ownerAuthorizationKeyId: validation.ownerAuthorization.keyId,
       ownerAuthorizationDigest: validation.ownerAuthorization.digest } : {}) })}\n`);
   } catch {

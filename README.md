@@ -107,6 +107,9 @@ active READY release and an action-bound Ed25519 owner signature. The owner sign
 each short-lived approval with `npm run rollout:test-accounts:sign-owner --` on
 Linux using a protected key file; this is owner authorization, not independent
 security review. Provision also requires a signed fixture custodian and expiry.
+Use `provision --dry-run` for the same target/conflict checks without creating
+users, organizations, contacts or audit rows; it is a rehearsal, not production
+authorization.
 The batch audit tracks two suppressed synthetic contacts in the test tenant.
 Focused checks: `test:production-rollout`; real isolated
 database/HTTP rehearsal: `test:production-rollout:e2e` (required before production).

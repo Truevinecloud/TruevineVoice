@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hashToken } from '@truevine/auth';
 import { hashPassword, verifyPassword } from '@truevine/auth/passwords';
 const path = './production-test-rollout.mjs';
-const { executeRollout, validateRollout, INVENTORY_DIGEST, ROLLOUT_ACCOUNTS } = await import(path);
+const { executeRollout, parseRolloutOptions, validateRollout, INVENTORY_DIGEST, ROLLOUT_ACCOUNTS } = await import(path);
 const { signOwnerAuthorization, ownerAuthorizationKeyId } = await import('./production-test-rollout-owner-auth.mjs');
 
 async function rolloutFixture() {
@@ -70,6 +70,11 @@ async function rolloutFixture() {
 }
 
 describe('production test rollout executor', () => {
+  it('accepts dry-run only for provisioning', () => {
+    expect(parseRolloutOptions(['--dry-run'], 'provision')).toEqual({ '--dry-run': true });
+    expect(() => parseRolloutOptions(['--dry-run'], 'bootstrap')).toThrow();
+    expect(() => parseRolloutOptions(['--dry-run', '--dry-run'], 'provision')).toThrow();
+  });
   it.each(['disabled', 'expired', 'fingerprint', 'inventory', 'release', 'password', 'origin', 'redirect-option'])('rejects unsafe approval before connection: %s', async reason => {
     const f = await rolloutFixture();
     if (reason === 'disabled') f.environment.TEST_ACCOUNT_ROLLOUT_ENABLED = '0';
@@ -157,6 +162,34 @@ describe('production test rollout executor', () => {
     expect(f.tx.user.create).toHaveBeenCalledTimes(10);
     expect(f.tx.contact.create).toHaveBeenCalledTimes(2);
     expect(f.tx.user.update).not.toHaveBeenCalled();
+  });
+  it('performs a no-write provisioning rehearsal against the approved target', async () => {
+    const f = await rolloutFixture();
+    const result = await executeRollout(f.approval, f.credentials, { dryRun: true }, f.dependencies);
+    expect(result).toMatchObject({
+      state: 'dry-run-would-provision',
+      dryRun: true,
+      accountCount: 11,
+      fixtureContactCount: 2,
+      isolationOrganizationId: f.approval.isolationOrganizationId,
+    });
+    expect(result.organizationId).toBeUndefined();
+    expect(f.users.size).toBe(2);
+    expect(f.organizations.size).toBe(1);
+    expect(f.contacts.size).toBe(0);
+    expect(f.events.size).toBe(1);
+    expect(f.tx.organization.create).not.toHaveBeenCalled();
+    expect(f.tx.user.create).not.toHaveBeenCalled();
+    expect(f.tx.contact.create).not.toHaveBeenCalled();
+  });
+  it('keeps a dry-run read-only when the exact batch already exists', async () => {
+    const f = await rolloutFixture();
+    await executeRollout(f.approval, f.credentials, {}, f.dependencies);
+    const result = await executeRollout(f.approval, f.credentials, { dryRun: true }, f.dependencies);
+    expect(result).toMatchObject({ state: 'dry-run-existing-batch', dryRun: true, organizationId: result.organizationId });
+    expect(f.tx.user.create).toHaveBeenCalledTimes(10);
+    expect(f.tx.contact.create).toHaveBeenCalledTimes(2);
+    expect(f.events.size).toBe(12);
   });
   it.each(['admin', 'claim', 'cluster', 'existing-email', 'existing-organization', 'missing-isolation'])('rejects conflicting production state before mutation: %s', async reason => {
     const f = await rolloutFixture();
