@@ -293,7 +293,7 @@ export function CampaignsWorkspace({
   return (
     <>
       <section
-        className="mb-5 overflow-hidden rounded-[1.35rem] bg-gradient-to-br from-brand-950 via-brand-800 to-brand-700 px-5 py-6 text-white shadow-[0_18px_45px_rgba(4,33,28,0.18)] sm:px-7"
+        className="mb-5 overflow-hidden rounded-[1.35rem] bg-brand-950 px-5 py-6 text-white shadow-[0_18px_45px_rgba(4,33,28,0.18)] sm:px-7"
         aria-labelledby="campaign-workspace-intro"
       >
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
@@ -320,10 +320,10 @@ export function CampaignsWorkspace({
 
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Campaign summary">
         {[
-          { label: 'Total records', value: summary.total, tone: 'brand' },
-          { label: 'Drafts', value: summary.drafts, tone: 'amber' },
-          { label: 'Drafts with a schedule', value: summary.scheduledDrafts, tone: 'blue' },
-          { label: 'Other statuses', value: summary.otherStatuses, tone: 'slate' },
+          { label: 'Total records', value: summary.total },
+          { label: 'Drafts', value: summary.drafts },
+          { label: 'Drafts with a schedule', value: summary.scheduledDrafts },
+          { label: 'Other statuses', value: summary.otherStatuses },
         ].map((item) => (
           <div
             className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_4px_16px_rgba(31,49,73,0.04)] sm:p-5"
@@ -334,15 +334,7 @@ export function CampaignsWorkspace({
                 {item.label}
               </span>
               <span
-                className={`h-2 w-2 rounded-full ${
-                  item.tone === 'brand'
-                    ? 'bg-brand-500'
-                    : item.tone === 'amber'
-                      ? 'bg-amber-400'
-                      : item.tone === 'blue'
-                        ? 'bg-blue-500'
-                        : 'bg-slate-400'
-                }`}
+                className="campaign-summary__dot h-2 w-2 rounded-full bg-brand-400"
                 aria-hidden="true"
               />
             </div>
