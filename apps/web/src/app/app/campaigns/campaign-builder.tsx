@@ -293,22 +293,30 @@ export function CampaignBuilder({
 
   return (
     <section
-      className={`campaign-builder ${styles.wizard}`}
+      className={`campaign-builder ${styles.wizard} !overflow-hidden !rounded-[1.35rem] !border-slate-200 !shadow-[0_18px_45px_rgba(31,49,73,0.08)]`}
       aria-labelledby="campaign-builder-heading"
       ref={wizard}
     >
-      <header className="campaign-builder__header">
-        <div>
-          <h2 id="campaign-builder-heading">
+      <header className="campaign-builder__header !relative !overflow-hidden !border-0 !bg-brand-950 !px-5 !py-6 !text-white sm:!px-8 sm:!py-8">
+        <div className="relative z-10">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <span className="rounded-full border border-brand-300/30 bg-brand-800/60 px-2.5 py-1 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-brand-100">
+              Draft workspace
+            </span>
+            <span className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[0.68rem] font-semibold text-emerald-100">
+              No outbound activity
+            </span>
+          </div>
+          <h2 id="campaign-builder-heading" className="!text-white">
             {campaign ? 'Edit campaign draft' : 'Build a campaign draft'}
           </h2>
-          <p>
+          <p className="!max-w-2xl !text-brand-100/80">
             Set up the message and audience, then save the draft and review its readiness. This
             workspace prepares a record; it does not place calls.
           </p>
         </div>
         <button
-          className="campaign-builder__cancel"
+          className="campaign-builder__cancel !relative !z-10 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20"
           type="button"
           onClick={onCancel}
           disabled={busy}
@@ -316,6 +324,50 @@ export function CampaignBuilder({
           Cancel
         </button>
       </header>
+
+      <nav
+        className="border-b border-slate-200 bg-white px-5 py-4 sm:px-8"
+        aria-label="Campaign setup steps"
+      >
+        <ol className="m-0 grid list-none grid-cols-5 gap-1 p-0 sm:gap-2">
+          {steps.map((label, index) => {
+            const current = index === step;
+            const complete = index < step;
+            return (
+              <li
+                className={`relative min-w-0 ${
+                  index < steps.length - 1
+                    ? 'after:absolute after:left-[calc(50%+1.1rem)] after:right-[-0.35rem] after:top-4 after:hidden after:h-px after:bg-slate-200 sm:after:block'
+                    : ''
+                }`}
+                key={label}
+              >
+                <div
+                  className={`relative z-10 mx-auto flex min-w-0 flex-col items-center gap-1 text-center ${
+                    current ? 'text-brand-700' : complete ? 'text-slate-700' : 'text-slate-400'
+                  }`}
+                  aria-current={current ? 'step' : undefined}
+                >
+                  <span
+                    className={`grid h-8 w-8 place-items-center rounded-full border text-xs font-bold ${
+                      current
+                        ? 'border-brand-600 bg-brand-600 text-white shadow-[0_4px_10px_rgba(15,103,87,0.2)]'
+                        : complete
+                          ? 'border-brand-200 bg-brand-50 text-brand-700'
+                          : 'border-slate-200 bg-white text-slate-400'
+                    }`}
+                  >
+                    {complete ? '✓' : index + 1}
+                  </span>
+                  <span className="max-w-full truncate text-[0.67rem] font-bold uppercase tracking-[0.06em] sm:text-xs">
+                    {label}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
       {error && (
         <p className="campaign-builder__alert campaign-builder__alert--error" role="alert">
@@ -333,6 +385,7 @@ export function CampaignBuilder({
           aria-labelledby="campaign-details-heading"
         >
           <div className="campaign-builder__section-heading">
+            <span className="campaign-builder__step">01</span>
             <div>
               <h3 id="campaign-details-heading">Campaign details</h3>
               <p>Give this draft a clear name so your team can find it later.</p>
@@ -367,6 +420,7 @@ export function CampaignBuilder({
           aria-labelledby="campaign-audio-heading"
         >
           <div className="campaign-builder__section-heading">
+            <span className="campaign-builder__step">02</span>
             <div>
               <h3 id="campaign-audio-heading">Message audio</h3>
               <p>Choose a recorded or generated audio asset for this campaign.</p>
@@ -430,6 +484,7 @@ export function CampaignBuilder({
           aria-labelledby="campaign-audience-heading"
         >
           <div className="campaign-builder__section-heading">
+            <span className="campaign-builder__step">03</span>
             <div>
               <h3 id="campaign-audience-heading">Target audience</h3>
               <p>
@@ -450,7 +505,12 @@ export function CampaignBuilder({
             </div>
           </div>
           <fieldset className="campaign-builder__choice-group">
-            <legend>Contact groups</legend>
+            <legend className="flex items-center justify-between gap-3">
+              <span>Contact groups</span>
+              <span className="text-xs font-medium normal-case tracking-normal text-slate-500">
+                {audienceGroupIds.length} selected
+              </span>
+            </legend>
             {groups.length === 0 ? (
               <p className="campaign-builder__empty" role="status">
                 <strong>No contact groups available</strong>
@@ -458,25 +518,35 @@ export function CampaignBuilder({
               </p>
             ) : (
               <div className="campaign-builder__group-list">
-                {groups.map((group) => (
-                  <label className="campaign-builder__group-option" key={group.id}>
-                    <input
-                      type="checkbox"
-                      checked={audienceGroupIds.includes(group.id)}
-                      disabled={busy}
-                      onChange={(event) => {
-                        setAudienceGroupIds((ids) =>
-                          event.target.checked
-                            ? [...ids, group.id]
-                            : ids.filter((id) => id !== group.id),
-                        );
-                        clearPrice();
-                      }}
-                    />
-                    <span>{group.name}</span>
-                    {group.memberCount !== undefined && <small>{group.memberCount} contacts</small>}
-                  </label>
-                ))}
+                {groups.map((group) => {
+                  const selected = audienceGroupIds.includes(group.id);
+                  return (
+                    <label
+                      className={`campaign-builder__group-option transition-colors ${
+                        selected ? '!border-brand-300 !bg-brand-50 !text-brand-900' : ''
+                      }`}
+                      key={group.id}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        disabled={busy}
+                        onChange={(event) => {
+                          setAudienceGroupIds((ids) =>
+                            event.target.checked
+                              ? [...ids, group.id]
+                              : ids.filter((id) => id !== group.id),
+                          );
+                          clearPrice();
+                        }}
+                      />
+                      <span>{group.name}</span>
+                      {group.memberCount !== undefined && (
+                        <small>{group.memberCount} contacts</small>
+                      )}
+                    </label>
+                  );
+                })}
               </div>
             )}
           </fieldset>
@@ -488,6 +558,7 @@ export function CampaignBuilder({
           aria-labelledby="campaign-schedule-heading"
         >
           <div className="campaign-builder__section-heading">
+            <span className="campaign-builder__step">04</span>
             <div>
               <h3 id="campaign-schedule-heading">Schedule &amp; retry settings</h3>
               <p>These settings are saved to the draft. Scheduling does not start execution.</p>
@@ -564,6 +635,7 @@ export function CampaignBuilder({
           aria-labelledby="campaign-review-heading"
         >
           <div className="campaign-builder__section-heading">
+            <span className="campaign-builder__step">05</span>
             <div>
               <h3 id="campaign-review-heading">Review before saving</h3>
               <p>Check the selections below. Saving stores a draft record only.</p>
@@ -626,9 +698,7 @@ export function CampaignBuilder({
                         {charge.label}: {formatAmount(charge.amountMinor, priceInfo.currency)}
                       </div>
                     ))}
-                    <strong>
-                      Total: {formatAmount(priceInfo.totalMinor, priceInfo.currency)}
-                    </strong>
+                    <strong>Total: {formatAmount(priceInfo.totalMinor, priceInfo.currency)}</strong>
                     {priceInfo.shortfallMinor !== '0' && (
                       <span>
                         {' '}
@@ -636,18 +706,21 @@ export function CampaignBuilder({
                       </span>
                     )}
                     {priceInfo.exceedsSpendingCap && (
-                      <span
-                        className="campaign-builder__hint"
-                        style={{ color: 'var(--danger-color, #c00)' }}
-                      >
-                        Exceeds spending cap ({formatAmount(priceInfo.spendingCapMinor, priceInfo.currency)})
+                      <span className="campaign-builder__hint !text-red-700">
+                        Exceeds spending cap (
+                        {formatAmount(priceInfo.spendingCapMinor, priceInfo.currency)})
                       </span>
                     )}
                   </>
                 ) : priceInfo?.status === 'unavailable' ? (
                   <span>Pricing unavailable — no approved tariff for this organization.</span>
                 ) : (
-                  <button type="button" disabled={pricingBusy} onClick={calculatePricing}>
+                  <button
+                    className="button-secondary"
+                    type="button"
+                    disabled={pricingBusy}
+                    onClick={calculatePricing}
+                  >
                     {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
                   </button>
                 )}
@@ -656,10 +729,7 @@ export function CampaignBuilder({
           </dl>
 
           {priceInfo?.status === 'estimated' && priceInfo.exceedsSpendingCap && (
-            <p
-              className="campaign-builder__safety-note"
-              style={{ color: 'var(--danger-color, #c00)' }}
-            >
+            <p className="campaign-builder__safety-note !border-red-200 !bg-red-50 !text-red-800">
               The estimated cost exceeds the organization spending cap. Activation will be blocked
               until the cap is raised or the campaign is reduced in scope.
             </p>
