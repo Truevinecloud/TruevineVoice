@@ -12,12 +12,12 @@ describe('AnalyticsExpenditure', () => {
       />,
     );
 
-    expect(markup).toContain('Authorized estimate');
+    expect(markup).toContain('Estimated spend');
     expect(markup).toContain('UGX 3,000');
-    expect(markup).toContain('Actual customer spend');
+    expect(markup).toContain('Actual spend');
     expect(markup).toContain('UGX 2,500');
     expect(markup).toContain('UGX -500');
-    expect(markup).toContain('Actual spend excludes reversed usage');
+    expect(markup).toContain('Actual spend excludes reversed charges');
   });
 
   it('does not invent an estimate when authorization evidence is unavailable', () => {
@@ -28,8 +28,8 @@ describe('AnalyticsExpenditure', () => {
       />,
     );
 
-    expect(markup).toContain('authorization estimate is unavailable');
-    expect(markup).not.toContain('Authorized estimate');
-    expect(markup).toContain('Actual spend excludes reversed usage');
+    expect(markup).toContain('An earlier estimate is unavailable');
+    expect(markup).not.toContain('Estimated spend');
+    expect(markup).toContain('Actual spend excludes reversed charges');
   });
 });

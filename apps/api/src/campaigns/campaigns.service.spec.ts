@@ -107,7 +107,7 @@ class FakeCampaignStore implements CampaignStore {
 const ORG = 'org-1';
 const ACTOR = 'user-1';
 
-function buildService(): {
+function buildService(pricingOverride?: { resolve: (organizationId: string, count: number) => Promise<unknown> }): {
   service: CampaignsService;
   store: FakeCampaignStore;
   audit: FakeAuditStore;
@@ -128,7 +128,7 @@ function buildService(): {
       ];
     },
   };
-  const pricing = {
+  const pricing = pricingOverride ?? {
     resolve: async () => ({
       status: 'estimated',
       version: 'tariff-1',
@@ -321,6 +321,58 @@ describe('CampaignsService', () => {
       expect(store.scopedCalls.at(-1)).toBe(ORG);
     });
 
+    it('passes an otherwise ready draft with no schedule for an immediate start', async () => {
+      const { service, store } = buildService();
+      store.campaigns.push({
+        organizationId: ORG,
+        id: 'immediate',
+        name: 'Immediate',
+        status: 'DRAFT',
+        audioAssetId: '10000000-0000-4000-8000-000000000002',
+        scheduledAt: null,
+        retryMaxAttempts: 1,
+        retryDelayMinutes: 60,
+        audienceGroupIds: ['10000000-0000-4000-8000-000000000001'],
+        createdById: ACTOR,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      await expect(service.preflight(ORG, 'immediate')).resolves.toMatchObject({
+        valid: true,
+        activation: { status: 'ready' },
+        issues: [],
+      });
+    });
+
+    it('fails readiness when pricing safeguards are unavailable', async () => {
+      const { service, store } = buildService({
+        resolve: async () => ({ status: 'unavailable' }),
+      });
+      store.campaigns.push({
+        organizationId: ORG,
+        id: 'pricing-unavailable',
+        name: 'Pricing unavailable',
+        status: 'DRAFT',
+        audioAssetId: '10000000-0000-4000-8000-000000000002',
+        scheduledAt: null,
+        retryMaxAttempts: 1,
+        retryDelayMinutes: 60,
+        audienceGroupIds: ['10000000-0000-4000-8000-000000000001'],
+        createdById: ACTOR,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      await expect(service.preflight(ORG, 'pricing-unavailable')).resolves.toMatchObject({
+        valid: false,
+        activation: { status: 'unavailable' },
+        issues: expect.arrayContaining([
+          expect.objectContaining({ code: 'pricing_unavailable' }),
+        ]),
+      });
+    });
+
     it('rejects a draft whose selected audio asset is no longer in the tenant library', async () => {
       const { service, store, audioScopes } = buildService();
       store.campaigns.push({
@@ -343,14 +395,14 @@ describe('CampaignsService', () => {
         issues: expect.arrayContaining([
           expect.objectContaining({
             code: 'audio_unavailable',
-            message: 'The selected audio asset is no longer available. Choose another one.',
+            message: 'The selected voice message is no longer available. Choose another one.',
           }),
         ]),
       });
       expect(audioScopes.at(-1)).toBe(ORG);
     });
 
-    it('reports missing preparation fields and never manufactures an audience', async () => {
+    it('reports missing preparation fields while allowing an immediate start', async () => {
       const { service, store } = buildService();
       store.campaigns.push({
         organizationId: ORG,
@@ -367,9 +419,10 @@ describe('CampaignsService', () => {
         issues: expect.arrayContaining([
           expect.objectContaining({ code: 'audio_required' }),
           expect.objectContaining({ code: 'audience_required' }),
-          expect.objectContaining({ code: 'schedule_required' }),
         ]),
       });
+      const result = await service.preflight(ORG, 'incomplete');
+      expect(result.issues.some((issue) => issue.code === 'schedule_required')).toBe(false);
       await expectAuthError(service.preflight(ORG, 'foreign-id'), 'campaign_not_found', 404);
     });
   });

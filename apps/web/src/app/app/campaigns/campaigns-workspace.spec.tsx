@@ -152,15 +152,14 @@ describe('CampaignsWorkspace', () => {
       campaign('3', 'Spring reminder', 'COMPLETED'),
     ]);
 
-    expect(host.textContent).toContain('Campaign control center');
+    expect(host.textContent).toContain('Campaign workspace');
     expect(host.querySelector('[aria-label="Campaign summary"]')).not.toBeNull();
-    expect(host.textContent).toContain('Total records');
+    expect(host.textContent).toContain('Campaigns');
     expect(host.textContent).toContain('October members');
     expect(host.textContent).toContain('Spring reminder');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
     const summaryDots = [...host.querySelectorAll('.campaign-summary__dot')];
-    expect(summaryDots).toHaveLength(4);
-    expect(summaryDots.every((dot) => dot.classList.contains('bg-brand-400'))).toBe(true);
+    expect(summaryDots).toHaveLength(0);
 
     await fill('campaign-search', 'member');
     expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
@@ -193,7 +192,7 @@ describe('CampaignsWorkspace', () => {
     expect(button('Next').disabled).toBe(true);
   });
 
-  it('reviews a draft, runs preflight, and never offers to launch it', async () => {
+  it('opens a draft, checks readiness, and never offers launch without permission', async () => {
     respond = (url, method) =>
       method === 'POST' && url.endsWith('/campaigns/c1/preflight')
         ? json({
@@ -206,22 +205,21 @@ describe('CampaignsWorkspace', () => {
         : undefined;
     await mount([campaign('c1', 'October members', 'DRAFT')]);
 
-    await click('Review');
-    expect(host.textContent).toContain('Campaign review');
+    await click('Open');
+    expect(host.textContent).toContain('Campaign overview');
     expect(maybeButton('Delete draft')).toBeDefined();
     expect(maybeButton('Edit draft')).toBeDefined();
     expect(maybeButton('Start now')).toBeUndefined();
     expect(maybeButton('Schedule campaign')).toBeUndefined();
-    expect(host.textContent).toContain('Your role cannot launch or schedule campaigns.');
+    expect(host.textContent).toContain('You don’t have permission to launch or schedule campaigns.');
 
-    await click('Run preflight');
-    expect(host.textContent).toContain('Ready for review');
-    expect(host.textContent).toContain('4 currently eligible contacts');
-    expect(host.textContent).toContain('Starting and scheduling are unavailable.');
+    await click('Check readiness');
+    expect(host.textContent).toContain('Ready to launch');
+    expect(host.textContent).toContain('4 eligible recipients');
+    expect(host.textContent).toContain('Launch isn’t available right now.');
     expect(maybeButton('Start Campaign')).toBeUndefined();
     expect(maybeButton('Start now')).toBeUndefined();
-    expect(host.textContent).toContain('Pricing is unavailable. No campaign quote was issued.');
-    expect(host.textContent).toContain('Approved tariffs and a spending cap are required');
+    expect(host.textContent).toContain('We can’t show a cost estimate right now.');
     expect(
       requests.some(
         (request) => request.method === 'POST' && request.url.endsWith('/campaigns/c1/preflight'),
@@ -229,7 +227,7 @@ describe('CampaignsWorkspace', () => {
     ).toBe(true);
   });
 
-  it('renders monetary fields from the server estimate', async () => {
+  it('renders cost fields from the server estimate', async () => {
     respond = (url, method) =>
       method === 'POST' && url.endsWith('/campaigns/c1/preflight')
         ? json({
@@ -250,18 +248,18 @@ describe('CampaignsWorkspace', () => {
           })
         : undefined;
     await mount([campaign('c1', 'October members', 'DRAFT')]);
-    await click('Review');
-    await click('Run preflight');
+    await click('Open');
+    await click('Check readiness');
 
     const estimate = host.querySelector('[aria-label="Campaign pricing estimate"]');
     expect(estimate?.textContent).toContain('Synthetic voice estimate');
     expect(estimate?.textContent).toContain('Additional funds required');
     expect(estimate?.textContent).toContain('50');
-    expect(estimate?.textContent).toContain('The estimated cost exceeds the spending cap.');
-    expect(estimate?.textContent).toContain('synthetic-test-v1');
+    expect(estimate?.textContent).toContain('The estimated cost is over the spending limit.');
+    expect(estimate?.textContent).not.toContain('synthetic-test-v1');
   });
 
-  it('shows preflight issues and reports a preflight failure', async () => {
+  it('shows readiness issues and reports a readiness failure', async () => {
     respond = (url) =>
       url.endsWith('/campaigns/c1/preflight')
         ? json(
@@ -273,8 +271,8 @@ describe('CampaignsWorkspace', () => {
         : undefined;
     await mount([campaign('c1', 'October members', 'DRAFT')]);
 
-    await click('Review');
-    await click('Run preflight');
+    await click('Open');
+    await click('Check readiness');
 
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
       'Only drafts can be checked.',
@@ -304,7 +302,7 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain(
       'Draft saved. Review its readiness below; no call was placed.',
     );
-    expect(host.textContent).toContain('Campaign review');
+    expect(host.textContent).toContain('Campaign overview');
     expect(host.textContent).toContain('New member call');
 
     await click('Close');
@@ -318,7 +316,7 @@ describe('CampaignsWorkspace', () => {
         : undefined;
     await mount([campaign('c1', 'October members', 'DRAFT')]);
 
-    await click('Review');
+    await click('Open');
     await click('Delete draft');
     expect(host.textContent).toContain('Delete “October members”?');
     expect(host.textContent).toContain('cannot be undone');
@@ -340,23 +338,23 @@ describe('CampaignsWorkspace', () => {
   it('keeps the draft when deletion is cancelled', async () => {
     await mount([campaign('c1', 'October members', 'DRAFT')]);
 
-    await click('Review');
+    await click('Open');
     await click('Delete draft');
     await click('Keep draft');
 
     expect(requests.some((request) => request.method === 'DELETE')).toBe(false);
-    expect(host.textContent).toContain('Campaign review');
+    expect(host.textContent).toContain('Campaign overview');
   });
 
   it('does not offer draft-only actions on a non-draft record', async () => {
     await mount([campaign('c1', 'Completed campaign', 'COMPLETED')]);
 
-    await click('Review');
+    await click('Open');
 
     expect(maybeButton('Edit draft')).toBeUndefined();
     expect(maybeButton('Delete draft')).toBeUndefined();
-    expect(maybeButton('Run preflight')).toBeUndefined();
-    expect(host.textContent).toContain('Only draft records can be edited');
+    expect(maybeButton('Check readiness')).toBeUndefined();
+    expect(host.textContent).toContain('Only drafts can be edited or checked for readiness');
   });
 
   it('surfaces list and library failures without inventing data', async () => {
@@ -369,7 +367,7 @@ describe('CampaignsWorkspace', () => {
     await mount([]);
 
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      'Audiences and audio could not be loaded.',
+      'Recipients and voice messages could not be loaded.',
     );
 
     await click('Refresh');
@@ -409,7 +407,7 @@ describe('CampaignsWorkspace', () => {
 
     // The read-only inventory is a static table: no row action is rendered.
     expect(host.querySelector('.campaign-table')).toBeNull();
-    expect(maybeButton('Review')).toBeUndefined();
+    expect(maybeButton('Open')).toBeUndefined();
     expect(host.textContent).toContain('No campaign controls are available to this role.');
   });
 
@@ -419,7 +417,7 @@ describe('CampaignsWorkspace', () => {
       canDelete: false,
     });
 
-    await click('Review');
+    await click('Open');
     expect(maybeButton('Edit draft')).toBeDefined();
     expect(maybeButton('Delete draft')).toBeUndefined();
   });

@@ -204,7 +204,7 @@ describe('CampaignAnalytics', () => {
     ]);
     expect(host.textContent).toContain('UGX 9,007,199,254,740,993');
     expect(host.textContent).toContain('UGX 2,500');
-    expect(host.textContent).toContain('attempt-1');
+    expect(host.textContent).toContain('Pending');
     expect(host.querySelector('[data-testid="analytics-metrics"]')).not.toBeNull();
   });
 
@@ -213,7 +213,7 @@ describe('CampaignAnalytics', () => {
 
     await mountAnalytics('org-a', 'campaign-a');
 
-    expect(host.textContent).toContain('No call attempts for this campaign');
+    expect(host.textContent).toContain('No calls yet');
     expect(host.textContent).toContain('UGX 0');
     expect(host.querySelector('[data-testid="analytics-metrics"]')).not.toBeNull();
     expect(host.querySelector('[data-analytics-error]')).toBeNull();

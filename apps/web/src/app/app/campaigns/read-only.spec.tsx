@@ -94,8 +94,8 @@ describe('read-only Viewer campaign and report pages', () => {
 
     expect(markup).toContain('Autumn calls');
     // A stored record state, worded so it cannot read as a placed call.
-    expect(markup).toContain('Completed record');
-    expect(markup).toContain('Saving a draft or running preflight does not place calls.');
+    expect(markup).toContain('Completed');
+    expect(markup).toContain('Drafts are not sent until you choose Start now or Schedule campaign.');
     expect(markup).not.toMatch(/<form|<button|Launch|Edit|Delete/);
     expect(mocks.campaigns).toHaveBeenCalledWith('org-a');
   });
@@ -110,13 +110,13 @@ describe('read-only Viewer campaign and report pages', () => {
       }),
     );
 
-    expect(markup).toContain('Campaign inventory summary');
+    expect(markup).toContain('Review campaign status, performance, call history, and spend.');
     expect(markup).toContain('<dd>5</dd>');
-    expect(markup).toContain('Drafts are prepared records');
+    expect(markup).toContain('Drafts are saved campaigns that have not been launched.');
     // Analytics filters, paging and CSV export are read-only operations and
     // are deliberately available to a Viewer with reporting:read. Campaign
     // mutation controls must still be absent.
-    expect(markup).toContain('Call analytics');
+    expect(markup).toContain('Campaign performance');
     expect(markup).toContain('class="analytics-filters"');
     expect(markup).toContain('Apply filters');
     expect(markup).toContain('Download CSV');

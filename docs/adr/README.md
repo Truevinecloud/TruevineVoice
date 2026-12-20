@@ -36,6 +36,7 @@ Naming: `NNNN-short-kebab-title.md`, numbered sequentially and never reused.
 | [0039](./0039-manual-onboarding-database-invariants.md)            | Manual onboarding database invariants                 | Accepted for Phase C implementation                         |
 | [0040](./0040-public-ecr-docker-library-mirror.md)                 | Public ECR Docker Official Images mirror              | Accepted for CI recovery                                      |
 | [0041](./0041-voice-usage-pricing-snapshots.md)                    | Retain approved voice pricing in immutable usage history | Accepted for implementation; production tariff approval withheld |
+| [0042](./0042-campaign-activation-idempotency.md)                  | Durable campaign activation request identity         | Accepted for implementation; production migration review required |
 
 ## When to write an ADR
 

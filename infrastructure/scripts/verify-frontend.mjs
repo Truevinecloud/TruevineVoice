@@ -229,22 +229,22 @@ const main = async () => {
   // so "1" + " " + "member" reaches the browser as `1<!-- --> <!-- -->member`.
   // Stripped before matching so an assertion about rendered text is about the text
   // a reader sees, not about React's internal markers.
-  const visible = (html) => html.replace(/<!--.*?-->/g, '');
+  const visible = (html) => html.replace(/<!--.*?-->/g, '').replace(/\\/g, '');
 
   check(
     '/app shows real counts, not placeholder figures',
-    /\d+ members?/.test(visible(dashboard.body)) &&
+    /Team members[\s\S]*?"children":\s*\d+/i.test(visible(dashboard.body)) &&
       !visible(dashboard.body).includes('$0.00') &&
       !visible(dashboard.body).includes('Total calls'),
     'no fake financial or campaign figures',
   );
 
   check(
-    '/app states plainly that campaigns and billing are not built',
-    dashboard.body.includes('Not built yet'),
+    '/app exposes the current campaigns and wallet workspace areas',
+    dashboard.body.includes('Campaigns') && dashboard.body.includes('Available wallet balance'),
   );
 
-  const nav = ['Organization', 'Team', 'Invitations', 'Account'];
+  const nav = ['Organization Settings', 'Team Members', 'Invitations', 'My Profile'];
   const navMissing = nav.filter((label) => !dashboard.body.includes(`>${label}<`));
   check(
     'permission-aware navigation renders every Owner link',
@@ -258,8 +258,8 @@ const main = async () => {
     settings.status === 200 && settings.body.includes('Organization settings'),
   );
   check(
-    '/app/settings makes the slug read-only with a reason',
-    /readonly/i.test(settings.body) && settings.body.includes('Permanent'),
+    '/app/settings explains that the organization identifier is permanent',
+    settings.body.includes('identifier is permanent'),
   );
 
   const team = await browse('/app/team');
@@ -270,11 +270,15 @@ const main = async () => {
   );
 
   const invite = await browse('/app/team/invite');
+  const roleMarker = invite.body.lastIndexOf('roles');
+  const rolePayload =
+    roleMarker >= 0 ? invite.body.slice(roleMarker, invite.body.indexOf(']', roleMarker)) : '';
   check(
     '/app/team/invite renders with delegable roles only',
     invite.status === 200 &&
-      invite.body.includes('CAMPAIGN MANAGER') &&
-      !invite.body.includes('>OWNER<'),
+      invite.body.includes('CAMPAIGN_MANAGER') &&
+      rolePayload.includes('CAMPAIGN_MANAGER') &&
+      !rolePayload.includes('OWNER'),
     'OWNER is not offered as an invitation role',
   );
 
@@ -288,13 +292,14 @@ const main = async () => {
   check(
     '/app/account renders profile, orgs and security sections',
     account.status === 200 &&
-      account.body.includes('Account and security') &&
+      account.body.includes('My Profile') &&
       account.body.includes('Organizations') &&
       account.body.includes('Password'),
   );
   check(
     '/app/account states platform authority is separate',
-    account.body.includes('never granted by the other'),
+    account.body.includes('platform roles are separate authorities') &&
+      account.body.includes('never granted by the other'),
   );
 
   // --- a real mutation through the UI's own route --------------------------

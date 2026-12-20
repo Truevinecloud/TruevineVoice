@@ -106,12 +106,10 @@ export function CampaignAnalytics({
     <section className="campaign-analytics" aria-labelledby="campaign-analytics-heading">
       <header className="campaign-analytics__header">
         <div>
-          <p className="campaign-detail__eyebrow">Campaign analytics</p>
-          <h3 id="campaign-analytics-heading">Call outcomes and spend</h3>
+          <p className="campaign-detail__eyebrow">Campaign performance</p>
+          <h3 id="campaign-analytics-heading">Performance and spend</h3>
         </div>
-        {detail !== null && (
-          <StatusBadge tone="info">Reconciled with ledger</StatusBadge>
-        )}
+        {detail !== null && <StatusBadge tone="info">Billing complete</StatusBadge>}
       </header>
 
       {error !== null && <AnalyticsNotice error={error} />}
@@ -128,18 +126,15 @@ export function CampaignAnalytics({
             actual={detail.campaign.spend}
           />
           <div className="campaign-analytics__meta">
-            <span>
-              Campaign created {formatDateTime(detail.campaign.createdAt)}
-            </span>
-            <span>Campaign ID {detail.campaign.campaignId}</span>
+            <span>Campaign created {formatDateTime(detail.campaign.createdAt)}</span>
           </div>
           <h4>Status breakdown</h4>
           <AnalyticsStatusBreakdown counts={detail.campaign.statusCounts} />
-          <h4>Campaign call logs</h4>
+          <h4>Call history</h4>
           <CallLogsTable
             items={calls.items}
             campaignNames={{ [detail.campaign.campaignId]: detail.campaign.name }}
-            emptyTitle="No call attempts for this campaign"
+            emptyTitle="No calls yet"
           />
           <AnalyticsPager
             page={calls.page}
@@ -148,10 +143,7 @@ export function CampaignAnalytics({
             totalPages={calls.totalPages}
             onPage={changePage}
           />
-          <p className="field-hint">
-            These unfiltered totals use the same campaign scope as the organization analytics
-            campaign row. Answered is a current-state proxy, not an answer rate.
-          </p>
+          <p className="field-hint">Counts and spend update as call outcomes are recorded.</p>
         </>
       ) : null}
     </section>

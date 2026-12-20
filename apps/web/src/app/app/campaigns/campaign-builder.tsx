@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
-import { formatMoneyMinor } from '../../../lib/billing';
 import {
   isoFromLocalDateTime,
   localDateTimeValue,
@@ -25,36 +24,13 @@ export interface CampaignAudioAsset {
   readonly durationMs?: number | null;
 }
 
-type PriceInfo =
-  | {
-      readonly status: 'estimated';
-      readonly currency: string;
-      readonly charges: readonly { readonly label: string; readonly amountMinor: string }[];
-      readonly totalMinor: string;
-      readonly shortfallMinor: string;
-      readonly spendingCapMinor: string;
-      readonly exceedsSpendingCap: boolean;
-    }
-  | { readonly status: 'unavailable' };
-
-type WalletInfo = {
-  readonly currency: string;
-  readonly amountMinor: string;
-} | null;
-
-const steps = ['Details', 'Message', 'Audience', 'Schedule', 'Review'] as const;
-
-function formatAmount(amountMinor: string, currency: string): string {
-  // Shared integer-minor-unit formatting; malformed amounts render as
-  // unavailable instead of throwing during render.
-  return formatMoneyMinor(amountMinor, currency);
-}
+const steps = ['Details', 'Voice message', 'Recipients', 'Schedule', 'Review'] as const;
 
 /**
  * Draft editor.
  *
  * It prepares a record only. It cannot launch, schedule execution or place a
- * call, and it never asks a provider to do anything. The audience and audio
+ * call, and it never starts a campaign. The recipients and voice message
  * lists are supplied by the workspace so a draft can be prepared without a
  * request per row.
  *
@@ -92,17 +68,9 @@ export function CampaignBuilder({
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState(0);
   const [refreshingResources, setRefreshingResources] = useState(false);
-  const [priceInfo, setPriceInfo] = useState<PriceInfo | null>(null);
-  const [walletInfo, setWalletInfo] = useState<WalletInfo>(null);
-  const [pricingBusy, setPricingBusy] = useState(false);
-
-  /** Clear any stale estimate the moment a pricing-relevant input changes. */
-  const clearPrice = () => setPriceInfo(null);
   const wizard = useRef<HTMLElement>(null);
   const heading = useRef<HTMLParagraphElement>(null);
   const shouldFocusStep = useRef(false);
-  const pricingRequestId = useRef(0);
-  const priorOrganizationId = useRef(organizationId);
   const organizationQuery = encodeURIComponent(organizationId);
   const audioLibraryHref = `/app/audio?organization=${organizationQuery}`;
   const contactsHref = `/app/contacts?organization=${organizationQuery}`;
@@ -115,35 +83,6 @@ export function CampaignBuilder({
     wizard.current?.scrollIntoView?.({ block: 'start' });
     heading.current?.focus({ preventScroll: true });
   }, [step]);
-
-  // Wallet balance is only needed once a campaign exists to price; do not fetch
-  // it on an empty mount (the "no requests without a campaign" test).
-  useEffect(() => {
-    if (!campaign) return;
-    let active = true;
-    void (async () => {
-      try {
-        const wallet = await request<{ readonly currency: string; readonly amountMinor: string }>(
-          `/organizations/${organizationQuery}/wallet`,
-        );
-        if (active) setWalletInfo(wallet);
-      } catch {
-        if (active) setWalletInfo(null);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [organizationQuery, campaign]);
-
-  // A different organization means a different tariff, wallet and spending cap:
-  // never let an estimate computed for one organization surface under another.
-  useEffect(() => {
-    if (priorOrganizationId.current !== organizationId) {
-      priorOrganizationId.current = organizationId;
-      setPriceInfo(null);
-    }
-  }, [organizationId]);
 
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
@@ -161,7 +100,7 @@ export function CampaignBuilder({
     // The API accepts at most 20 audience groups; selecting more must fail
     // here with a step pointer, not as an opaque server rejection on save.
     if (audienceGroupIds.length > 20) {
-      setError('Choose at most 20 contact groups for an audience.');
+      setError('Choose at most 20 contact groups for your recipients.');
       goToStep(2);
       return false;
     }
@@ -190,61 +129,6 @@ export function CampaignBuilder({
       return false;
     }
     return true;
-  }
-
-  async function calculatePricing(): Promise<void> {
-    if (!name.trim() || audienceGroupIds.length === 0 || !audioAssetId) {
-      setError('Complete details, audience, and audio before estimating cost.');
-      // Land on the earliest step that still needs input — Details (0),
-      // Message/audio (1), or Audience (2) — instead of always jumping back
-      // to Step 1 and leaving the operator to hunt for the missing field.
-      goToStep(!name.trim() ? 0 : !audioAssetId ? 1 : 2);
-      return;
-    }
-    // Pricing persists the draft before preflighting it, so it must pass the
-    // same schedule/retry/audience bounds as an explicit save — otherwise an
-    // out-of-bounds draft could be stored via the estimate path alone.
-    if (!validateSchedule() || !validateAudience()) return;
-    const requestId = ++pricingRequestId.current;
-    setPricingBusy(true);
-    setError('');
-    try {
-      // Save the draft first so preflight can run against a persisted campaign.
-      const body = {
-        name: name.trim(),
-        audioAssetId: audioAssetId || null,
-        audienceGroupIds,
-        ...(!campaign || scheduledAt !== initialSchedule
-          ? { scheduledAt: isoFromLocalDateTime(scheduledAt) }
-          : {}),
-        retryMaxAttempts,
-        retryDelayMinutes,
-      };
-      const saved = await request<Campaign>(
-        campaign ? `${base}/${encodeURIComponent(campaign.id)}` : base,
-        { method: campaign ? 'PATCH' : 'POST', body },
-      );
-      if (requestId !== pricingRequestId.current) return;
-      // The preflight endpoint returns the full readiness view; the pricing
-      // estimate is nested under `pricing`. Casting the whole response to
-      // PriceInfo (the old code) left `status` undefined, so an issued
-      // estimate never displayed.
-      const result = await request<{ readonly pricing?: PriceInfo }>(
-        `${base}/${encodeURIComponent(saved.id)}/preflight`,
-        {
-          method: 'POST',
-          body: {},
-        },
-      );
-      if (requestId !== pricingRequestId.current) return;
-      setPriceInfo(result.pricing ?? { status: 'unavailable' });
-    } catch (cause) {
-      if (requestId !== pricingRequestId.current) return;
-      setPriceInfo({ status: 'unavailable' });
-      setError(messageFor(cause));
-    } finally {
-      if (requestId === pricingRequestId.current) setPricingBusy(false);
-    }
   }
 
   async function refreshResources(): Promise<void> {
@@ -300,19 +184,19 @@ export function CampaignBuilder({
       <header className="campaign-builder__header !relative !overflow-hidden !border-0 !bg-brand-950 !px-5 !py-6 !text-white sm:!px-8 sm:!py-8">
         <div className="relative z-10">
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-brand-300/30 bg-brand-800/60 px-2.5 py-1 text-[0.68rem] font-bold uppercase tracking-[0.14em] text-brand-100">
-              Draft workspace
+            <span className="rounded-full border border-brand-300/30 bg-brand-800/60 px-2.5 py-1 text-[0.68rem] font-semibold text-brand-100">
+              Create campaign
             </span>
             <span className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[0.68rem] font-semibold text-brand-100">
-              No outbound activity
+              Nothing sent
             </span>
           </div>
           <h2 id="campaign-builder-heading" className="!text-white">
-            {campaign ? 'Edit campaign draft' : 'Build a campaign draft'}
+            {campaign ? 'Edit campaign' : 'Create campaign'}
           </h2>
           <p className="!max-w-2xl !text-brand-100/80">
-            Set up the message and audience, then save the draft and review its readiness. This
-            workspace prepares a record; it does not place calls.
+            Choose a voice message, recipients, and timing. Save your draft, then review it before
+            launch.
           </p>
         </div>
         <button
@@ -359,7 +243,7 @@ export function CampaignBuilder({
                   >
                     {complete ? '✓' : index + 1}
                   </span>
-                  <span className="max-w-full truncate text-[0.67rem] font-bold uppercase tracking-[0.06em] sm:text-xs">
+                  <span className="max-w-full truncate text-[0.67rem] font-semibold sm:text-xs">
                     {label}
                   </span>
                 </div>
@@ -401,7 +285,6 @@ export function CampaignBuilder({
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
-                  clearPrice();
                 }}
                 placeholder="For example, October member follow-up"
                 aria-describedby="campaign-name-hint"
@@ -422,39 +305,35 @@ export function CampaignBuilder({
           <div className="campaign-builder__section-heading">
             <span className="campaign-builder__step">02</span>
             <div>
-              <h3 id="campaign-audio-heading">Message audio</h3>
-              <p>Choose a recorded or generated audio asset for this campaign.</p>
+              <h3 id="campaign-audio-heading">Voice message</h3>
+              <p>Choose the message your recipients will hear.</p>
             </div>
           </div>
           <div className="campaign-builder__grid">
             <div className="campaign-builder__field campaign-builder__field--wide">
-              <label htmlFor="campaign-audio">Message audio</label>
+              <label htmlFor="campaign-audio">Voice message</label>
               <select
                 id="campaign-audio"
                 value={audioAssetId}
                 onChange={(event) => {
                   setAudioAssetId(event.target.value);
-                  clearPrice();
                 }}
                 aria-describedby="campaign-audio-hint"
                 disabled={busy}
               >
-                <option value="">Select an audio asset</option>
+                <option value="">Select a voice message</option>
                 {assets.map((asset) => (
                   <option key={asset.id} value={asset.id}>
                     {asset.name}
                   </option>
                 ))}
               </select>
-              <span className="campaign-builder__hint" id="campaign-audio-hint">
-                Audio is attached to the draft only. No call is placed.
-              </span>
-              <p className="campaign-builder__hint">
-                Record or generate a message in the{' '}
+              <p className="campaign-builder__hint" id="campaign-audio-hint">
+                Need a new message?{' '}
                 <a href={audioLibraryHref} target="_blank" rel="noopener noreferrer">
-                  Audio Library (opens in a new tab)
+                  Open Audio Library
                 </a>
-                . Return here and refresh the selection after adding audio.
+                . Refresh the choices after adding it.
               </p>
               {selectedAudio && step === 1 && (
                 <SavedAudioPlayer
@@ -463,14 +342,14 @@ export function CampaignBuilder({
                   assetId={selectedAudio.id}
                   name={selectedAudio.name}
                   durationMs={selectedAudio.durationMs}
+                  showNativeControls={false}
                 />
               )}
               {assets.length === 0 && (
                 <p className="campaign-builder__empty" role="status">
-                  <strong>No audio assets yet</strong>
+                  <strong>No voice messages yet</strong>
                   <span>
-                    Audio storage and text to speech are not configured in every environment. Add or
-                    record audio in the Audio library before selecting it here.
+                    Add or record a voice message in Audio Library before selecting it here.
                   </span>
                 </p>
               )}
@@ -486,21 +365,21 @@ export function CampaignBuilder({
           <div className="campaign-builder__section-heading">
             <span className="campaign-builder__step">03</span>
             <div>
-              <h3 id="campaign-audience-heading">Target audience</h3>
+              <h3 id="campaign-audience-heading">Select recipients</h3>
               <p>
-                Select one or more contact groups. Eligibility, consent and suppression are checked
-                during preflight, not assumed here.
+                Choose one or more contact groups. Consent and suppression are checked before
+                launch.
               </p>
               <p className="campaign-builder__hint">
-                Open{' '}
+                Manage your contacts or groups in{' '}
                 <a href={contactGroupsHref} target="_blank" rel="noopener noreferrer">
                   Contact Groups
                 </a>{' '}
                 or{' '}
                 <a href={contactsHref} target="_blank" rel="noopener noreferrer">
-                  Contacts and CSV import
+                  Contacts
                 </a>{' '}
-                in a new tab. Record consent in Contacts before running preflight.
+                . Record consent in Contacts before launch.
               </p>
             </div>
           </div>
@@ -514,7 +393,7 @@ export function CampaignBuilder({
             {groups.length === 0 ? (
               <p className="campaign-builder__empty" role="status">
                 <strong>No contact groups available</strong>
-                <span>Create a group in Contacts to use it as a campaign audience.</span>
+                <span>Create a contact group before choosing recipients.</span>
               </p>
             ) : (
               <div className="campaign-builder__group-list">
@@ -537,7 +416,6 @@ export function CampaignBuilder({
                               ? [...ids, group.id]
                               : ids.filter((id) => id !== group.id),
                           );
-                          clearPrice();
                         }}
                       />
                       <span>{group.name}</span>
@@ -560,13 +438,15 @@ export function CampaignBuilder({
           <div className="campaign-builder__section-heading">
             <span className="campaign-builder__step">04</span>
             <div>
-              <h3 id="campaign-schedule-heading">Schedule &amp; retry settings</h3>
-              <p>These settings are saved to the draft. Scheduling does not start execution.</p>
+              <h3 id="campaign-schedule-heading">Schedule</h3>
+              <p>Leave this blank to start now, or choose a future time.</p>
             </div>
           </div>
           <div className="campaign-builder__grid">
             <div className="campaign-builder__field">
-              <label htmlFor="campaign-scheduled-at">Scheduled date and time</label>
+              <label htmlFor="campaign-scheduled-at">
+                Schedule <span className="field-optional">(optional)</span>
+              </label>
               <input
                 id="campaign-scheduled-at"
                 type="datetime-local"
@@ -575,14 +455,13 @@ export function CampaignBuilder({
                 max={maximumScheduleValue()}
                 onChange={(event) => {
                   setScheduledAt(event.target.value);
-                  clearPrice();
                 }}
                 aria-describedby="campaign-scheduled-hint"
                 disabled={busy}
               />
               <span className="campaign-builder__hint" id="campaign-scheduled-hint">
                 Your time zone is {Intl.DateTimeFormat().resolvedOptions().timeZone}. Choose a time
-                at least 5 minutes ahead and within one year, or leave blank.
+                at least 5 minutes ahead.
               </span>
             </div>
             <div className="campaign-builder__field">
@@ -595,7 +474,6 @@ export function CampaignBuilder({
                 value={retryMaxAttempts}
                 onChange={(event) => {
                   setRetryMaxAttempts(Number(event.target.value));
-                  clearPrice();
                 }}
                 aria-describedby="campaign-retry-attempts-hint"
                 disabled={busy}
@@ -615,7 +493,6 @@ export function CampaignBuilder({
                   value={retryDelayMinutes}
                   onChange={(event) => {
                     setRetryDelayMinutes(Number(event.target.value));
-                    clearPrice();
                   }}
                   aria-describedby="campaign-retry-delay-hint"
                   disabled={busy}
@@ -637,8 +514,8 @@ export function CampaignBuilder({
           <div className="campaign-builder__section-heading">
             <span className="campaign-builder__step">05</span>
             <div>
-              <h3 id="campaign-review-heading">Review before saving</h3>
-              <p>Check the selections below. Saving stores a draft record only.</p>
+              <h3 id="campaign-review-heading">Review campaign</h3>
+              <p>Confirm the selections below before saving your campaign.</p>
             </div>
           </div>
           <dl className="campaign-builder__review">
@@ -647,15 +524,15 @@ export function CampaignBuilder({
               <dd>{name.trim() || 'Name not set'}</dd>
             </div>
             <div>
-              <dt>Message audio</dt>
+              <dt>Voice message</dt>
               <dd>
-                {selectedAudio?.name ?? 'No audio selected'}
+                {selectedAudio?.name ?? 'No voice message selected'}
                 {selectedAudio?.durationMs != null &&
                   ` · ${formatDuration(selectedAudio.durationMs)}`}
               </dd>
             </div>
             <div>
-              <dt>Audience</dt>
+              <dt>Recipients</dt>
               <dd>
                 {selectedGroups.length > 0
                   ? selectedGroups.map((group) => group.name).join(', ')
@@ -681,63 +558,14 @@ export function CampaignBuilder({
               </dd>
             </div>
             <div>
-              <dt>Wallet balance</dt>
-              <dd>
-                {walletInfo === null
-                  ? '—'
-                  : formatAmount(walletInfo.amountMinor, walletInfo.currency)}
-              </dd>
-            </div>
-            <div>
               <dt>Estimated cost</dt>
-              <dd>
-                {priceInfo?.status === 'estimated' ? (
-                  <>
-                    {(priceInfo.charges ?? []).map((charge, i) => (
-                      <div key={i}>
-                        {charge.label}: {formatAmount(charge.amountMinor, priceInfo.currency)}
-                      </div>
-                    ))}
-                    <strong>Total: {formatAmount(priceInfo.totalMinor, priceInfo.currency)}</strong>
-                    {priceInfo.shortfallMinor !== '0' && (
-                      <span>
-                        {' '}
-                        · Shortfall: {formatAmount(priceInfo.shortfallMinor, priceInfo.currency)}
-                      </span>
-                    )}
-                    {priceInfo.exceedsSpendingCap && (
-                      <span className="campaign-builder__hint !text-red-700">
-                        Exceeds spending cap (
-                        {formatAmount(priceInfo.spendingCapMinor, priceInfo.currency)})
-                      </span>
-                    )}
-                  </>
-                ) : priceInfo?.status === 'unavailable' ? (
-                  <span>Pricing unavailable — no approved tariff for this organization.</span>
-                ) : (
-                  <button
-                    className="button-secondary"
-                    type="button"
-                    disabled={pricingBusy}
-                    onClick={calculatePricing}
-                  >
-                    {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
-                  </button>
-                )}
-              </dd>
+              <dd>Check readiness after saving</dd>
             </div>
           </dl>
 
-          {priceInfo?.status === 'estimated' && priceInfo.exceedsSpendingCap && (
-            <p className="campaign-builder__safety-note !border-red-200 !bg-red-50 !text-red-800">
-              The estimated cost exceeds the organization spending cap. Activation will be blocked
-              until the cap is raised or the campaign is reduced in scope.
-            </p>
-          )}
-
           <p className="campaign-builder__safety-note">
-            Saving never places a call, snapshots recipients, or starts a provider. Preflight is a
-            current estimate of consented, unsuppressed contacts.
+            Saved as a draft. We’ll check consent, suppression, balance, and spending limit before
+            launch.
           </p>
         </section>
         <div className={styles.actions}>
@@ -762,16 +590,6 @@ export function CampaignBuilder({
               onClick={() => void refreshResources()}
             >
               {refreshingResources ? 'Refreshing…' : 'Refresh choices'}
-            </button>
-          )}
-          {step === steps.length - 1 && priceInfo?.status !== 'estimated' && (
-            <button
-              className="button-secondary"
-              type="button"
-              disabled={pricingBusy}
-              onClick={calculatePricing}
-            >
-              {pricingBusy ? 'Calculating…' : 'Calculate estimated cost'}
             </button>
           )}
           <button

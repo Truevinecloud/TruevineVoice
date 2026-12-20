@@ -31,16 +31,20 @@ export function AnalyticsNotice({ error }: { readonly error: unknown }): React.J
 }
 
 /** Metrics derived only from API values, with exact minor-unit money. */
-export function AnalyticsMetrics({ totals }: { readonly totals: AnalyticsTotals }): React.JSX.Element {
+export function AnalyticsMetrics({
+  totals,
+}: {
+  readonly totals: AnalyticsTotals;
+}): React.JSX.Element {
   return (
     <>
       <dl className="report-metrics" data-testid="analytics-metrics">
         <div>
-          <dt>Total attempts</dt>
+          <dt>Total calls</dt>
           <dd>{totals.attempts}</dd>
         </div>
         <div>
-          <dt>Answered (current state)</dt>
+          <dt>Answered or completed</dt>
           <dd>{totals.answered}</dd>
         </div>
         <div>
@@ -52,14 +56,11 @@ export function AnalyticsMetrics({ totals }: { readonly totals: AnalyticsTotals 
           <dd>{totals.statusCounts.FAILED ?? 0}</dd>
         </div>
         <div>
-          <dt>Customer spend</dt>
+          <dt>Spend</dt>
           <dd className="analytics-money">{formatAnalyticsMoney(totals.spend)}</dd>
         </div>
       </dl>
-      <p className="field-hint">
-        “Answered” counts attempts currently in ANSWERED or COMPLETED. It is not a provider answer
-        rate; no answer-rate denominator is defined by the available contract.
-      </p>
+      <p className="field-hint">Answered includes calls marked answered or completed.</p>
     </>
   );
 }
@@ -73,33 +74,29 @@ export function AnalyticsExpenditure({
 }): React.JSX.Element {
   const difference = estimated ? analyticsMoneyDifference(estimated, actual) : null;
   return (
-    <section className="analytics-expenditure" aria-label="Campaign expenditure comparison">
-      <h4>Expenditure</h4>
+    <section className="analytics-expenditure" aria-label="Campaign spend comparison">
+      <h4>Spend</h4>
       {estimated === undefined || estimated === null ? (
         <p className="field-hint">
-          The execution authorization estimate is unavailable. Actual customer spend is shown only
-          from reconciled ledger debits.
+          An earlier estimate is unavailable. Spend reflects completed billing records.
         </p>
       ) : (
         <dl className="report-metrics">
           <div>
-            <dt>Authorized estimate</dt>
+            <dt>Estimated spend</dt>
             <dd>{formatAnalyticsMoney(estimated)}</dd>
           </div>
           <div>
-            <dt>Actual customer spend</dt>
+            <dt>Actual spend</dt>
             <dd>{formatAnalyticsMoney(actual)}</dd>
           </div>
           <div>
-            <dt>Actual minus estimate</dt>
+            <dt>Difference</dt>
             <dd>{difference ? formatAnalyticsMoney(difference) : 'Unavailable'}</dd>
           </div>
         </dl>
       )}
-      <p className="field-hint">
-        Actual spend excludes reversed usage. A difference is evidence for review, not a provider
-        cost estimate.
-      </p>
+      <p className="field-hint">Actual spend excludes reversed charges.</p>
     </section>
   );
 }

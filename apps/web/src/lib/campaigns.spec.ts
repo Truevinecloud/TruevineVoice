@@ -48,8 +48,8 @@ describe('campaign list helpers', () => {
 
   it('labels statuses without implying a call happened', () => {
     expect(campaignStatusLabel('DRAFT')).toBe('Draft');
-    expect(campaignStatusLabel('ACTIVE')).toBe('Active record');
-    expect(campaignStatusLabel('COMPLETED')).toBe('Completed record');
+    expect(campaignStatusLabel('ACTIVE')).toBe('In progress');
+    expect(campaignStatusLabel('COMPLETED')).toBe('Completed');
     expect(campaignStatusLabel('PAUSED')).toBe('Paused');
     expect(campaignStatusTone('DRAFT')).toBe('neutral');
     expect(campaignStatusTone('COMPLETED')).toBe('neutral');

@@ -231,11 +231,11 @@ describe('AnalyticsDashboard', () => {
     expect(host.textContent).toContain('UGX 9,007,199,254,740,993');
     expect(host.textContent).toContain('UGX 2,500');
     expect(host.textContent).toContain('UGX 3,000');
-    expect(host.textContent).toContain('Rating evidence');
-    expect(host.textContent).toContain('tariff-v1');
+    expect(host.textContent).not.toContain('Rating evidence');
+    expect(host.textContent).not.toContain('tariff-v1');
     expect(host.textContent).toContain('Campaign A');
     expect(host.textContent).toContain('Completed');
-    expect(host.textContent).toContain('attempt-1');
+    expect(host.textContent).not.toContain('attempt-1');
     expect(host.textContent).not.toContain('Timestamp');
     expect(host.querySelector('[data-testid="analytics-metrics"]')).not.toBeNull();
   });
@@ -289,7 +289,7 @@ describe('AnalyticsDashboard', () => {
 
     await mount('org-a');
 
-    expect(host.textContent).toContain('No call attempts yet');
+    expect(host.textContent).toContain('No calls yet');
     expect(host.textContent).toContain('No campaigns to report');
     expect(host.querySelector('[data-testid="analytics-metrics"]')).toBeNull();
     expect(host.querySelector('[data-analytics-error]')).toBeNull();
