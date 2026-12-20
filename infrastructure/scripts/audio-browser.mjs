@@ -385,9 +385,7 @@ try {
     await campaign.locator('#campaign-audio').selectOption('sample');
     await campaign.getByRole('button', { name: `Play ${longName}` }).click();
     await campaign.waitForFunction(
-      () =>
-        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
-          ?.currentTime > 0,
+      () => globalThis.document.querySelector('.campaign-builder audio')?.currentTime > 0,
     );
     await campaign.getByRole('button', { name: 'Continue' }).click();
     await campaign.getByRole('checkbox', { name: /Pilot members/ }).check();
