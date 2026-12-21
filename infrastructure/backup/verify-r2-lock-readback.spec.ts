@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  APPROVED_LOCK_RULES,
-  validateLockReadback,
-} from './verify-r2-lock-readback.mjs';
+import { APPROVED_LOCK_RULES, validateLockReadback } from './verify-r2-lock-readback.mjs';
 
 describe('R2 lock readback verifier', () => {
   it('accepts exactly the approved two-day rules', () => {
