@@ -12,12 +12,20 @@ exact migration SQL still has SHA-256
 That merge is not retrospective independent approval and does not authorize
 production migration execution.
 
-The repository ruleset `AuthorisedCI/CD` currently permits pull requests with
-zero approving reviews. `main` is not branch-protected through the legacy branch
-protection endpoint. This remediation therefore requires both a code change and
-repository ruleset configuration: at least one approving review, a fresh review
-after the last push, resolved review threads, and the `Independent migration
-review` status check.
+At the time of PR #358, the repository ruleset `AuthorisedCI/CD` permitted pull
+requests with zero approving reviews, and `main` was not branch-protected
+through the legacy branch-protection endpoint. The ruleset has now been
+updated to require at least one approving review, dismiss stale approvals,
+require approval after the last push and resolve review threads. The existing
+administrator bypass remains visible and must not be used for this remediation.
+
+The `Independent migration review` status check is deliberately not yet a
+required ruleset check: GitHub evaluates a `pull_request_target` workflow from
+the default branch, and this workflow exists only on PR #361 until that PR is
+merged. Making the check required before it lands would deadlock the initial
+retrospective-remediation PR. Add the status check to the `main` ruleset
+immediately after this workflow is merged, before accepting any subsequent
+migration-governance PR.
 
 ## Guard analysis
 
