@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   mkdtempSync,
@@ -14,6 +15,7 @@ import {
   activate,
   migrateReviewedRelease,
   assertReviewedMigrations,
+  assertIndependentMigrationReviews,
   assertManagedProcessesAuditable,
   ECOSYSTEM,
   releaseEnv,
@@ -1627,6 +1629,73 @@ describe('migration safety', () => {
       rmSync(directory, { recursive: true });
     }
   });
+
+  it('requires a separate independent review record for explicitly gated migrations', () => {
+    const directory = tree(['20261220090000_campaign_activation_idempotency'], [
+      '20261220090000_campaign_activation_idempotency',
+    ]);
+    try {
+      mkdirSync(
+        join(
+          directory,
+          'packages/database/prisma/migrations/20261220090000_campaign_activation_idempotency',
+        ),
+        { recursive: true },
+      );
+      writeFileSync(
+        join(directory, 'packages/database/prisma/migrations/20261220090000_campaign_activation_idempotency/migration.sql'),
+        'ALTER TABLE example ADD COLUMN reviewed BOOLEAN;\n',
+      );
+      writeFileSync(
+        join(directory, 'infrastructure/independent-migration-reviews.json'),
+        JSON.stringify({
+          requiredMigrations: ['20261220090000_campaign_activation_idempotency'],
+          reviews: [],
+        }),
+      );
+      expect(() => assertIndependentMigrationReviews(directory)).toThrow(
+        'Independent migration review record missing',
+      );
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
+
+  it('accepts an independent record only when its SQL checksum and reference are valid', () => {
+    const directory = tree(['20261220090000_campaign_activation_idempotency'], [
+      '20261220090000_campaign_activation_idempotency',
+    ]);
+    try {
+      const migration = join(
+        directory,
+        'packages/database/prisma/migrations/20261220090000_campaign_activation_idempotency',
+      );
+      mkdirSync(migration, { recursive: true });
+      const sql = 'ALTER TABLE example ADD COLUMN reviewed BOOLEAN;\n';
+      writeFileSync(join(migration, 'migration.sql'), sql);
+      writeFileSync(
+        join(directory, 'infrastructure/independent-migration-reviews.json'),
+        JSON.stringify({
+          requiredMigrations: ['20261220090000_campaign_activation_idempotency'],
+          reviews: [
+            {
+              migration: '20261220090000_campaign_activation_idempotency',
+              status: 'approved',
+              sqlSha256: createHash('sha256').update(sql).digest('hex').toUpperCase(),
+              reviewedCommit: 'a'.repeat(40),
+              reviewPr: 358,
+              reviewId: 42,
+              reviewer: 'independent-reviewer',
+              approvedAt: '2026-12-21T00:00:00Z',
+            },
+          ],
+        }),
+      );
+      expect(() => assertIndependentMigrationReviews(directory)).not.toThrow();
+    } finally {
+      rmSync(directory, { recursive: true });
+    }
+  });
 });
 
 describe('controlled production migration execution', () => {
@@ -1644,6 +1713,10 @@ describe('controlled production migration execution', () => {
     writeFileSync(
       join(release, 'infrastructure/migrations-reviewed.json'),
       JSON.stringify({ migrations: ['reviewed'] }),
+    );
+    writeFileSync(
+      join(release, 'infrastructure/independent-migration-reviews.json'),
+      JSON.stringify({ requiredMigrations: [], reviews: [] }),
     );
     const envFile = join(release, '.env');
     writeFileSync(envFile, configuration);

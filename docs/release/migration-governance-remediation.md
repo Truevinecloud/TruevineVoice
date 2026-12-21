@@ -1,0 +1,76 @@
+# Migration governance remediation
+
+Status: **production hold remains active**.
+
+## Incident
+
+PR #358 (`chore(migrations): approve campaign activation idempotency`) was
+merged by `benjatruevine` at
+`4d329d7af54a796f4ae1c0500d5010bdcca4bbb4` with zero recorded reviews. The
+exact migration SQL still has SHA-256
+`812C2D406970BE66949464F61A1FE9C509D85B4DF4BBA97B543B12ABF7705CED`.
+That merge is not retrospective independent approval and does not authorize
+production migration execution.
+
+The repository ruleset `AuthorisedCI/CD` currently permits pull requests with
+zero approving reviews. `main` is not branch-protected through the legacy branch
+protection endpoint. This remediation therefore requires both a code change and
+repository ruleset configuration: at least one approving review, a fresh review
+after the last push, resolved review threads, and the `Independent migration
+review` status check.
+
+## Guard analysis
+
+`infrastructure/scripts/deploy.mjs` previously checked only that migration
+directory names and `infrastructure/migrations-reviewed.json` entries matched.
+It did not inspect reviewer identity, GitHub review state, exact SQL checksums or
+approval provenance. The manifest currently has directory parity, so no
+unlisted migration name is discoverable from the checkout alone. The same
+provenance weakness applies to every allow-listed migration unless its
+independent review is recorded separately.
+
+The live migration ledger was not inspected because that requires an authorized
+read-only production session. Therefore the set of migrations pending on the
+live database is not asserted here.
+
+## Remediation
+
+1. `migration-review.yml` runs from trusted default-branch code and requires an
+   `APPROVED` review by someone other than the PR author on the exact head SHA
+   for every migration-governance PR.
+2. `independent-migration-reviews.json` marks the campaign activation migration
+   as requiring a record but intentionally contains no approval record.
+3. The protected deployment workflow validates each required record against the
+   current migration SQL SHA-256 and GitHub's live review identity, review ID,
+   pull request, head commit, review-body checksum and approval timestamp before
+   any SSH connection to production.
+4. A genuine reviewer must complete the exact SQL review package, record the
+   immutable GitHub review reference and add the record in a separately reviewed
+   PR. No record may be fabricated or copied from PR #358.
+
+For a small team, the sustainable mechanism is a two-person rule: one person
+authors the migration and allow-list change; a different person reviews the
+exact SQL and checksum; the trusted `pull_request_target` check and protected
+ruleset enforce that relationship; deployment revalidates the immutable record
+against GitHub immediately before release activation.
+
+## Review record format
+
+The reviewer must submit an `APPROVED` review on the exact current PR head. The
+review body must include each checklist phrase below and the exact uppercase
+SHA-256 printed by the gate:
+
+- `SQL semantics`
+- `Prisma parity`
+- `organization-scoped uniqueness`
+- `expand/contract compatibility`
+- `lock impact`
+- `failure handling`
+- `backup/recovery`
+- `rollback limitations`
+
+After that approval, the durable record is added in the same PR (or a separate
+record PR that reviews the same SQL) with the review ID, reviewer login, exact
+reviewed head SHA, submitted timestamp, SQL SHA-256 and SHA-256 of the review
+body. The deployment workflow verifies all of those fields against the GitHub
+API; no copied or self-authored approval is accepted.

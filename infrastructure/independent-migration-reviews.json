@@ -1,0 +1,15 @@
+{
+  "$comment": [
+    "This file records migrations that require an independent review record before",
+    "the protected deployment executor may run them. An entry is not approval.",
+    "A review record must bind the exact SQL SHA-256 to an independent GitHub",
+    "pull-request review on the exact reviewed head commit.",
+    "The campaign activation migration is intentionally pending retrospective",
+    "review. Do not add approval evidence until a genuine independent reviewer",
+    "has completed the SQL, compatibility, lock, recovery and rollback checklist."
+  ],
+  "requiredMigrations": [
+    "20261220090000_campaign_activation_idempotency"
+  ],
+  "reviews": []
+}

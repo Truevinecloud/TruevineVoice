@@ -1,0 +1,42 @@
+name: Independent migration review gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'packages/database/prisma/migrations/**'
+      - 'infrastructure/migrations-reviewed.json'
+      - 'infrastructure/independent-migration-reviews.json'
+      - 'infrastructure/scripts/migration-review-pr.*'
+      - 'infrastructure/scripts/validate-migration-reviews.*'
+      - '.github/workflows/migration-review.yml'
+      - '.github/workflows/deploy.yml'
+      - 'docs/release/migration-governance-remediation.md'
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  independent-review:
+    name: Independent migration review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out trusted base scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+      - name: Require independent approval on the exact PR head
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node infrastructure/scripts/migration-review-pr.mjs
