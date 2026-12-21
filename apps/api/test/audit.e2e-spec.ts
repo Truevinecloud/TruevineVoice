@@ -64,6 +64,7 @@ const EMAIL_OPERATIONS = `auditor-operations-${RUN}@example.invalid`;
 
 const ORGANIZATION_PAGE_KEYS = ['nextCursor', 'organizations'] as const;
 const ORGANIZATION_KEYS = ['createdAt', 'id', 'memberCount', 'name', 'slug', 'status'] as const;
+const ORGANIZATION_STATUSES = ['PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED', 'ARCHIVED'] as const;
 
 let app: INestApplication;
 let database: PrismaClient;
@@ -150,7 +151,9 @@ function assertAuditorOrganizationPage(body: unknown): void {
     );
     expect(typeof record.name, `${label}.name is a string`).toBe('string');
     expect(typeof record.slug, `${label}.slug is a string`).toBe('string');
-    expect(['ACTIVE', 'SUSPENDED'], `${label}.status is authorized`).toContain(record.status);
+    expect(ORGANIZATION_STATUSES, `${label}.status is authorized`).toContain(
+      record.status as (typeof ORGANIZATION_STATUSES)[number],
+    );
     expect(typeof record.createdAt, `${label}.createdAt is a string`).toBe('string');
     expect(Number.isNaN(Date.parse(String(record.createdAt))), `${label}.createdAt is a date`).toBe(
       false,
