@@ -19,7 +19,7 @@ import { bootstrapPlatformOwner } from '../../../infrastructure/scripts/bootstra
 import { executeRollout, INVENTORY_DIGEST, ROLLOUT_ACCOUNTS } from '../../../infrastructure/scripts/production-test-rollout.mjs';
 import { executePrivateHttp, privateHttpClient } from '../../../infrastructure/scripts/production-test-http.mjs';
 import { signOwnerAuthorization } from '../../../infrastructure/scripts/production-test-rollout-owner-auth.mjs';
-import { isLoopbackHostname } from './disposable-database.js';
+import { configuredDisposableDatabasePort, isLoopbackHostname } from './disposable-database.js';
 
 let admin: PrismaClient | undefined;
 let database: PrismaClient | undefined;
@@ -49,7 +49,10 @@ beforeAll(async () => {
     throw new Error('Rollout integration requires NODE_ENV=test, ROLLOUT_E2E_DISPOSABLE=1 and an explicitly disposable ROLLOUT_TEST_ADMIN_URL.');
   let url: URL;
   try { url = new URL(configured); } catch { throw new Error('Invalid disposable database configuration; no target details logged.'); }
-  const existingCiFixture = process.env['CI'] === 'true' && url.port === '55432' && /^\/(truevine_voice|rbac_security_\d+_\d+_[a-z]+)$/.test(url.pathname);
+  const existingCiFixture =
+    process.env['CI'] === 'true' &&
+    url.port === configuredDisposableDatabasePort() &&
+    /^\/(truevine_voice|rbac_security_\d+_\d+_[a-z]+)$/.test(url.pathname);
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || !isLoopbackHostname(url.hostname) || url.hash ||
       [...url.searchParams.keys()].some(key => !['schema', 'sslmode'].includes(key)) ||
       (url.searchParams.has('schema') && url.searchParams.get('schema') !== 'public') ||
