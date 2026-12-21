@@ -4,11 +4,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const CAMPAIGN_WIDTHS = [320, 390, 768, 1024, 1440, 1920];
-export const SCREENSHOT_FAMILIES = [
-  'campaign-dashboard',
-  'campaign-builder',
-  'campaign-detail',
-];
+export const SCREENSHOT_FAMILIES = ['campaign-dashboard', 'campaign-builder', 'campaign-detail'];
 export const STATE_SCREENSHOTS = [
   'campaign-detail-loading-1440.png',
   'campaign-readiness-rejected-1440.png',
@@ -65,11 +61,7 @@ export function assertSyntheticManifest(manifest) {
     throw new Error('Campaign evidence must come from a synthetic browser fixture');
   }
   const assertions = manifest.assertions;
-  if (
-    !assertions ||
-    assertions.callPlacementRequests !== 0 ||
-    assertions.chargeRequests !== 0
-  ) {
+  if (!assertions || assertions.callPlacementRequests !== 0 || assertions.chargeRequests !== 0) {
     throw new Error('Campaign evidence contains a provider call or charge request');
   }
 }
@@ -97,9 +89,7 @@ async function main() {
     throw new Error('PLAYWRIGHT_MODULE is required to render the contact sheet');
   }
 
-  const browserManifest = JSON.parse(
-    await readFile(resolve(directory, 'manifest.json'), 'utf8'),
-  );
+  const browserManifest = JSON.parse(await readFile(resolve(directory, 'manifest.json'), 'utf8'));
   assertSyntheticManifest(browserManifest);
 
   const expectedScreenshots = screenshotNames();
