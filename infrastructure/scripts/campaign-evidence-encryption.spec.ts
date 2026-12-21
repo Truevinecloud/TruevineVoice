@@ -36,6 +36,8 @@ describe('encrypted Campaigns evidence boundary', () => {
     expect(verifier).toContain('unexpected key or ciphertext');
     expect(documentation).toContain('CAMPAIGN_EVIDENCE_AGE_RECIPIENT');
     expect(documentation).toContain('private key');
+    expect(documentation).toContain('age-keygen -o campaign-evidence.agekey');
+    expect(documentation).toContain('npm run verify:campaign-evidence --');
     expect(documentation).toContain('90-day retention');
   });
 });

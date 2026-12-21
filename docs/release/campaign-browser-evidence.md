@@ -11,6 +11,21 @@ the GitHub Actions secret `CAMPAIGN_EVIDENCE_AGE_RECIPIENT`. Never configure the
 private identity, a password or a decrypted archive in GitHub. The workflow
 fails closed when that recipient is absent.
 
+Owner setup sequence:
+
+1. On an owner-controlled offline machine, run `umask 077`, then
+   `age-keygen -o campaign-evidence.agekey` and
+   `age-keygen -y campaign-evidence.agekey > campaign-evidence.recipient`.
+2. Keep `campaign-evidence.agekey` offline under the owner’s approved encrypted
+   custody. Inspect only the recipient file; it must begin with `age1`. Never
+   commit, paste or upload the identity file.
+3. In the repository’s GitHub Actions secrets, create
+   `CAMPAIGN_EVIDENCE_AGE_RECIPIENT` from the one-line recipient file. Do not
+   place the private identity in any GitHub secret.
+4. After the workflow runs, download the encrypted artifact and verify it
+   locally with
+   `npm run verify:campaign-evidence -- <archive.age> <identity.agekey> <archive.age.sha256>`.
+
 The workflow uploads a GitHub Actions artifact with 90-day retention named
 `campaigns-browser-evidence-<release-sha>` containing only:
 
