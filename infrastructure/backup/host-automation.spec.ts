@@ -37,6 +37,13 @@ describe('independent backup-host automation', () => {
     expect(installClient).toContain('productionHostIsNotSigner');
   });
 
+  it('keeps the install-role option pattern valid for bash parsing', () => {
+    expect(installRole).toContain(
+      '--approval-file|--signer-config|--production-public-key|--source-cidr',
+    );
+    expect(installRole).not.toMatch(/--approval-file\|\r?\n/);
+  });
+
   it('hardens SSH and the host firewall without widening inbound access', () => {
     expect(provision).toContain('PasswordAuthentication no');
     expect(provision).toContain('PermitRootLogin no');
