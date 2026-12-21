@@ -90,9 +90,9 @@ trap restore_exit_cleanup EXIT
 # KEY_PREFIX and CONFIG_PREFIX are set once by lib/common.sh; redeclaring them
 # here fails with "readonly variable" and aborts the run.
 
-manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json$'
+manifest_pattern='^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\.manifest\.json$'
 if [ "$BACKUP_STORE" = s3 ]; then
-  manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json\.age$'
+  manifest_pattern='^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\.manifest\.json\.age$'
 fi
 
 if [ "$DO_LIST" = 1 ]; then
