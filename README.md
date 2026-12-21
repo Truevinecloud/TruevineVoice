@@ -15,7 +15,8 @@ The hosted **Campaigns browser regression** workflow
 `npm run test:campaigns:browser` against a disposable customer portal with
 synthetic campaign, readiness, analytics, and launch-rejection fixtures. It
 never places a call or creates a charge and privately retains a checksummed
-evidence artifact for the 320/390/768/1024/1440/1920px review widths. See
+evidence artifact only when repository privacy permits it. The workflow fails
+closed on this public repository. See
 `docs/release/campaign-browser-evidence.md`.
 
 The hosted **Admin Organizations browser regression** workflow runs
