@@ -19,7 +19,7 @@ import {
   PrismaSecurityTransaction,
 } from '../src/auth/prisma-stores.js';
 import type { ProvisioningStore, NewUser, NewOrganization, UserRecord, OrganizationRecord } from '@truevine/auth';
-import { isLoopbackHostname } from './disposable-database.js';
+import { configuredDisposableDatabasePort, isLoopbackHostname } from './disposable-database.js';
 
 const mockProvisioningStore: ProvisioningStore = {
   async createUserWithOrganization(
@@ -47,7 +47,9 @@ beforeAll(async () => {
     [...url.searchParams.keys()].some((key) => !['schema', 'sslmode'].includes(key)) ||
     (explicit
       ? process.env['BOOTSTRAP_E2E_DISPOSABLE'] !== '1' || url.pathname !== '/postgres'
-      : process.env['CI'] !== 'true' || !ciDatabase || url.port !== '55432')
+      : process.env['CI'] !== 'true' ||
+        !ciDatabase ||
+        url.port !== configuredDisposableDatabasePort())
   )
     throw new Error('Bootstrap E2E target is not an opted-in disposable local instance.');
   admin = createDatabaseClient(configured, { log: [] });

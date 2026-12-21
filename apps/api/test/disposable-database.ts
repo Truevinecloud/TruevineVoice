@@ -12,7 +12,7 @@
  *
  *   - the environment must be exactly `test`;
  *   - the host must be loopback;
- *   - the port must be the repository development port;
+ *   - the port must be the configured disposable Compose port;
  *   - the database must be a name this project recognises as disposable;
  *   - the URL must not carry a parameter that redirects it somewhere else.
  *
@@ -21,11 +21,17 @@
  * GitHub-hosted runner both start it empty and discard it. `rbac_security_*` is
  * created and dropped per run by `infrastructure/scripts/run-security-tests.mjs`.
  * Nothing else is allowed, so a production database named for a customer cannot
- * be reached by accident.
+ * be reached by accident. `POSTGRES_PORT` must match the loopback port published
+ * by that disposable Compose stack.
  */
 
 /** The loopback port the development Compose stack publishes PostgreSQL on. */
 export const DISPOSABLE_DATABASE_PORT = '55432';
+
+/** The configured loopback port for this disposable test run. */
+export function configuredDisposableDatabasePort(environment = process.env): string {
+  return environment['POSTGRES_PORT']?.trim() || DISPOSABLE_DATABASE_PORT;
+}
 
 /** The shared development/test database name used by Compose and CI. */
 export const SHARED_TEST_DATABASE = 'truevine_voice';
@@ -107,10 +113,9 @@ export function assertDisposableDatabase(
 
   if (!isLoopbackHostname(url.hostname)) reasons.push(`host "${url.hostname}" is not loopback`);
 
-  if (url.port !== DISPOSABLE_DATABASE_PORT)
-    reasons.push(
-      `port "${url.port === '' ? 'default' : url.port}" is not ${DISPOSABLE_DATABASE_PORT}`,
-    );
+  const expectedPort = configuredDisposableDatabasePort();
+  if (url.port !== expectedPort)
+    reasons.push(`port "${url.port === '' ? 'default' : url.port}" is not ${expectedPort}`);
 
   const isolatedQa = process.env['RBAC_ISOLATED_QA'] === '1';
   if (isolatedQa ? name !== ISOLATED_QA_DATABASE : !isDisposableDatabaseName(name))

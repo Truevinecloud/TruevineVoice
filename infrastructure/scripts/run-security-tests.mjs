@@ -6,19 +6,20 @@ import { writeFileSync } from 'node:fs';
 import ts from 'typescript';
 const baseline = process.argv.includes('--baseline');
 import { loadEnvFiles, requireEnv } from '@truevine/shared';
-import { composeArguments } from './local-compose.mjs';
+import { composeArguments, localComposeConfig } from './local-compose.mjs';
+import { assertSecurityTestDatabase } from './security-test-config.mjs';
 
 loadEnvFiles();
-const configured = new URL(requireEnv('DATABASE_URL'));
-if (
-  process.env.NODE_ENV === 'production' ||
-  !['localhost', '127.0.0.1'].includes(configured.hostname) ||
-  configured.port !== '55432'
-) {
-  throw new Error(
-    'Security tests require the repository loopback development PostgreSQL on port 55432.',
-  );
-}
+const configured = assertSecurityTestDatabase(
+  requireEnv('DATABASE_URL'),
+  process.env.NODE_ENV,
+  localComposeConfig().postgresPort,
+  execFileSync(
+    'docker',
+    composeArguments(['port', 'postgres', '5432']),
+    { encoding: 'utf8' },
+  ),
+);
 const prefix = `rbac_security_${Date.now()}_${process.pid}`;
 const created = [];
 const directory = 'packages/database/prisma/migrations';
