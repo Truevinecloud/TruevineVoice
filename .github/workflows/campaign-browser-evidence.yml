@@ -1,0 +1,83 @@
+name: Campaigns browser evidence
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/web/**'
+      - 'infrastructure/scripts/campaign-browser.mjs'
+      - 'infrastructure/scripts/package-campaign-evidence.*'
+      - 'packages/**'
+      - 'package-lock.json'
+      - '.github/workflows/campaign-browser-evidence.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: campaigns-browser-evidence-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: Synthetic Campaigns evidence
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact release source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Set up the pinned npm version
+        run: npm run ci:setup-npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the disposable Campaigns portal
+        run: |
+          npm run prisma:generate
+          npm run build:packages
+          npm run build --workspace @truevine/web
+
+      - name: Install Chromium for the disposable browser
+        run: |
+          npm exec --yes --package=playwright@1.58.2 -- playwright install --with-deps chromium
+          playwright_module="$(npm exec --yes --package=playwright@1.58.2 -c 'printf "%s/index.mjs" "$(dirname "$(readlink -f "$(command -v playwright)")")"')"
+          echo "PLAYWRIGHT_MODULE=$playwright_module" >> "$GITHUB_ENV"
+
+      - name: Exercise synthetic Campaigns controls
+        run: npm run test:campaigns:browser
+
+      - name: Package checksummed private evidence
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+        run: node infrastructure/scripts/package-campaign-evidence.mjs campaign-browser-artifacts "$RELEASE_SHA" "$RUN_ID"
+
+      - name: Archive the evidence package
+        env:
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          tar -czf "campaign-evidence-${RELEASE_SHA}.tar.gz" -C campaign-browser-artifacts .
+          sha256sum "campaign-evidence-${RELEASE_SHA}.tar.gz" > "campaign-evidence-${RELEASE_SHA}.tar.gz.sha256"
+
+      - name: Retain private Campaigns evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: campaigns-browser-evidence-${{ github.sha }}
+          path: |
+            campaign-browser-artifacts
+            campaign-evidence-${{ github.sha }}.tar.gz
+            campaign-evidence-${{ github.sha }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 90

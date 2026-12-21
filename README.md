@@ -10,11 +10,13 @@ The hosted **Audio Library browser regression** workflow runs
 `npm run test:audio:browser` against a disposable customer portal with synthetic
 sessions and audio. It publishes desktop and mobile screenshot artifacts.
 
-The hosted **Campaigns browser regression** workflow runs
+The hosted **Campaigns browser regression** workflow
+(`.github/workflows/campaign-browser-evidence.yml`) runs
 `npm run test:campaigns:browser` against a disposable customer portal with
 synthetic campaign, readiness, analytics, and launch-rejection fixtures. It
-never places a call or creates a charge and publishes screenshots for the
-320/390/768/1024/1440/1920px review widths.
+never places a call or creates a charge and privately retains a checksummed
+evidence artifact for the 320/390/768/1024/1440/1920px review widths. See
+`docs/release/campaign-browser-evidence.md`.
 
 The hosted **Admin Organizations browser regression** workflow runs
 `npm run test:admin-organizations:browser` against a disposable Admin/API
