@@ -2,16 +2,22 @@
 
 `campaign-browser-evidence.yml` runs the Campaigns browser regression against a
 loopback-only synthetic portal. It never uses production credentials, contacts a
-provider, places a call or creates a charge. It fails closed unless the GitHub
-repository is private; a public repository is not an approved private evidence
-store.
+provider, places a call or creates a charge. Because the repository is public,
+the workflow encrypts the complete evidence archive with age before upload.
 
-After an authorized repository privacy change, the workflow uploads a private
-GitHub Actions artifact named `campaigns-browser-evidence-<release-sha>` with
-90-day retention. GitHub repository artifact permissions control access only
-after the privacy preflight passes; no public URL or paid object storage is
-used. The current repository is public, so no Campaigns evidence artifact has
-been published. Each approved artifact will contain:
+The owner must generate an age identity offline and keep the private key under
+owner-controlled custody. Configure only the corresponding public recipient as
+the GitHub Actions secret `CAMPAIGN_EVIDENCE_AGE_RECIPIENT`. Never configure the
+private identity, a password or a decrypted archive in GitHub. The workflow
+fails closed when that recipient is absent.
+
+The workflow uploads a GitHub Actions artifact with 90-day retention named
+`campaigns-browser-evidence-<release-sha>` containing only:
+
+- `campaign-evidence-<release-sha>.tar.gz.age`;
+- its SHA-256 sidecar.
+
+The encrypted archive itself contains:
 
 - all dashboard, builder and detail screenshots at 320/390/768/1024/1440/1920px;
 - rejection, readiness and launch-modal screenshots;
@@ -19,9 +25,16 @@ been published. Each approved artifact will contain:
 - `viewport-matrix.json`;
 - `manifest.json` and `evidence-manifest.json`;
 - `release-sha.txt` and `SHA256SUMS`;
-- a tar archive and sidecar SHA-256 checksum.
 
-The packaging step fails closed unless the browser manifest is synthetic and both
-provider-call and charge counters are zero. The archive is evidence only; it is
-not a release approval and does not activate Campaigns, tariffs, wallets or
-providers.
+The packaging step fails closed unless the browser manifest is synthetic and
+both provider-call and charge counters are zero. Before upload, the plaintext
+screenshots, manifests and tar archive are removed from the workspace. Verify
+the downloaded archive with
+`infrastructure/scripts/verify-campaign-evidence-encryption.sh`; it decrypts
+with the owner-held identity in private temporary storage and checks the
+encrypted archive SHA-256, the internal `SHA256SUMS`, synthetic flag, release
+SHA and zero provider/charge counters. It rejects archives containing key or
+ciphertext files.
+
+The archive is evidence only; it is not a release approval and does not
+activate Campaigns, tariffs, wallets or providers.

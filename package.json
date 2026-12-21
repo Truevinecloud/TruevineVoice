@@ -41,6 +41,7 @@
         "test:audio:e2e": "npm run build:packages && npm run test:e2e --workspace @truevine/api -- audio-assets.e2e-spec.ts",
         "test:audio:browser": "node infrastructure/scripts/audio-browser.mjs",
         "test:campaigns:browser": "node infrastructure/scripts/campaign-browser.mjs",
+        "verify:campaign-evidence": "bash infrastructure/scripts/verify-campaign-evidence-encryption.sh",
         "test:billing:browser": "node infrastructure/scripts/billing-browser.mjs",
         "test:auth-ui:browser": "node infrastructure/scripts/auth-ui-browser.mjs",
         "test:admin-organizations:browser": "node infrastructure/scripts/admin-organizations-browser.mjs",

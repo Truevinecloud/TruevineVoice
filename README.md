@@ -14,9 +14,9 @@ The hosted **Campaigns browser regression** workflow
 (`.github/workflows/campaign-browser-evidence.yml`) runs
 `npm run test:campaigns:browser` against a disposable customer portal with
 synthetic campaign, readiness, analytics, and launch-rejection fixtures. It
-never places a call or creates a charge and privately retains a checksummed
-evidence artifact only when repository privacy permits it. The workflow fails
-closed on this public repository. See
+never places a call or creates a charge and encrypts the complete evidence
+archive before retaining it. The owner-controlled age recipient must be
+configured; no private key enters GitHub. See
 `docs/release/campaign-browser-evidence.md`.
 
 The hosted **Admin Organizations browser regression** workflow runs

@@ -30,13 +30,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Require a private repository before retaining evidence
+      - name: Require owner-controlled age recipient
         env:
-          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          CAMPAIGN_EVIDENCE_AGE_RECIPIENT: ${{ secrets.CAMPAIGN_EVIDENCE_AGE_RECIPIENT }}
         run: |
           set -euo pipefail
-          if [[ "$REPOSITORY_PRIVATE" != "true" ]]; then
-            echo "::error::Campaign evidence cannot be retained from a public repository." >&2
+          if [[ ! "$CAMPAIGN_EVIDENCE_AGE_RECIPIENT" =~ ^age1[[:alnum:]]+$ ]]; then
+            echo "::error::CAMPAIGN_EVIDENCE_AGE_RECIPIENT must be an age public recipient." >&2
             exit 1
           fi
 
@@ -67,27 +67,47 @@ jobs:
       - name: Exercise synthetic Campaigns controls
         run: npm run test:campaigns:browser
 
-      - name: Package checksummed private evidence
+      - name: Install age encryption tool
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes age
+          age --version
+          age-keygen --version
+
+      - name: Package checksummed evidence and encrypt before upload
         env:
+          CAMPAIGN_EVIDENCE_AGE_RECIPIENT: ${{ secrets.CAMPAIGN_EVIDENCE_AGE_RECIPIENT }}
           RELEASE_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
-        run: node infrastructure/scripts/package-campaign-evidence.mjs campaign-browser-artifacts "$RELEASE_SHA" "$RUN_ID"
-
-      - name: Archive the evidence package
-        env:
-          RELEASE_SHA: ${{ github.sha }}
         run: |
-          tar -czf "campaign-evidence-${RELEASE_SHA}.tar.gz" -C campaign-browser-artifacts .
-          sha256sum "campaign-evidence-${RELEASE_SHA}.tar.gz" > "campaign-evidence-${RELEASE_SHA}.tar.gz.sha256"
+          set -euo pipefail
+          if [[ ! "$CAMPAIGN_EVIDENCE_AGE_RECIPIENT" =~ ^age1[[:alnum:]]+$ ]]; then
+            echo "::error::CAMPAIGN_EVIDENCE_AGE_RECIPIENT must be an age public recipient." >&2
+            exit 1
+          fi
+          node infrastructure/scripts/package-campaign-evidence.mjs campaign-browser-artifacts "$RELEASE_SHA" "$RUN_ID"
+          mkdir -m 700 "$RUNNER_TEMP/campaign-evidence"
+          recipient_file="$RUNNER_TEMP/campaign-evidence/recipient.txt"
+          plaintext="$RUNNER_TEMP/campaign-evidence/campaign-evidence-${RELEASE_SHA}.tar.gz"
+          ciphertext="campaign-evidence-${RELEASE_SHA}.tar.gz.age"
+          printf '%s\n' "$CAMPAIGN_EVIDENCE_AGE_RECIPIENT" > "$recipient_file"
+          chmod 600 "$recipient_file"
+          tar -czf "$plaintext" -C campaign-browser-artifacts .
+          age --encrypt -R "$recipient_file" -o "$ciphertext" "$plaintext"
+          sha256sum "$ciphertext" > "$ciphertext.sha256"
+          test -s "$ciphertext"
+          test -s "$ciphertext.sha256"
+          rm -rf campaign-browser-artifacts "$plaintext" "$recipient_file"
+          test ! -e campaign-browser-artifacts
+          test ! -e "$plaintext"
 
-      - name: Retain private Campaigns evidence
+      - name: Retain encrypted Campaigns evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: campaigns-browser-evidence-${{ github.sha }}
           path: |
-            campaign-browser-artifacts
-            campaign-evidence-${{ github.sha }}.tar.gz
-            campaign-evidence-${{ github.sha }}.tar.gz.sha256
+            campaign-evidence-${{ github.sha }}.tar.gz.age
+            campaign-evidence-${{ github.sha }}.tar.gz.age.sha256
           if-no-files-found: error
           retention-days: 90
