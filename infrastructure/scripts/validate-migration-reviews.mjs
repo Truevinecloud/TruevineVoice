@@ -58,31 +58,20 @@ async function main() {
       join(directory, 'packages/database/prisma/migrations', migration, 'migration.sql'),
     );
     const expected = sha256Upper(sql);
-    const pullRequest = await githubJson(
-      `/repos/${repository}/pulls/${record.reviewPr}`,
-      token,
-    );
+    const pullRequest = await githubJson(`/repos/${repository}/pulls/${record.reviewPr}`, token);
     if (!pullRequest.merged_at) {
       throw new Error(`Independent migration review PR is not merged: ${record.reviewPr}`);
     }
     if (pullRequest.head?.sha !== record.reviewedCommit) {
       throw new Error(`Independent migration review PR head changed: ${record.reviewPr}`);
     }
-    const files = await allPages(
-      `/repos/${repository}/pulls/${record.reviewPr}/files`,
-      token,
-    );
+    const files = await allPages(`/repos/${repository}/pulls/${record.reviewPr}/files`, token);
     if (
-      !files.some(
-        (file) => file.filename === 'infrastructure/independent-migration-reviews.json',
-      )
+      !files.some((file) => file.filename === 'infrastructure/independent-migration-reviews.json')
     ) {
       throw new Error(`Review PR does not contain the durable review record: ${record.reviewPr}`);
     }
-    const reviews = await allPages(
-      `/repos/${repository}/pulls/${record.reviewPr}/reviews`,
-      token,
-    );
+    const reviews = await allPages(`/repos/${repository}/pulls/${record.reviewPr}/reviews`, token);
     const approvals = assertIndependentApproval(pullRequest, reviews, [expected]);
     assertReviewRecordMatchesApproval(
       record,

@@ -8,8 +8,6 @@
     "review. Do not add approval evidence until a genuine independent reviewer",
     "has completed the SQL, compatibility, lock, recovery and rollback checklist."
   ],
-  "requiredMigrations": [
-    "20261220090000_campaign_activation_idempotency"
-  ],
+  "requiredMigrations": ["20261220090000_campaign_activation_idempotency"],
   "reviews": []
 }

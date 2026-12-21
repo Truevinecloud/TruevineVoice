@@ -46,14 +46,16 @@ function reviewBodyCovers(body, expectedSqlHashes) {
 export function independentApprovals(pullRequest, reviews, expectedSqlHashes = []) {
   const author = pullRequest.user?.login;
   const headSha = pullRequest.head?.sha;
-  return reviews.filter(
-    (review) =>
-      review.state === 'APPROVED' &&
-      review.user?.login &&
-      review.user.login !== author &&
-      review.user.type !== 'Bot' &&
-      review.commit_id === headSha,
-  ).filter((review) => reviewBodyCovers(review.body, expectedSqlHashes));
+  return reviews
+    .filter(
+      (review) =>
+        review.state === 'APPROVED' &&
+        review.user?.login &&
+        review.user.login !== author &&
+        review.user.type !== 'Bot' &&
+        review.commit_id === headSha,
+    )
+    .filter((review) => reviewBodyCovers(review.body, expectedSqlHashes));
 }
 
 export function assertIndependentApproval(pullRequest, reviews, expectedSqlHashes = []) {
@@ -70,13 +72,7 @@ export function assertIndependentApproval(pullRequest, reviews, expectedSqlHashe
   return approvals;
 }
 
-export function assertReviewRecordMatchesApproval(
-  record,
-  approvals,
-  pullNumber,
-  headSha,
-  sql,
-) {
+export function assertReviewRecordMatchesApproval(record, approvals, pullNumber, headSha, sql) {
   if (!record || typeof record !== 'object') {
     throw new Error('migration review record must be an object');
   }
@@ -127,14 +123,20 @@ export async function githubJson(path, token) {
 export async function allPages(path, token) {
   const result = [];
   for (let page = 1; ; page += 1) {
-    const current = await githubJson(`${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, token);
+    const current = await githubJson(
+      `${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`,
+      token,
+    );
     result.push(...current);
     if (current.length < 100) return result;
   }
 }
 
 function contentsPath(path) {
-  return path.split('/').map((part) => encodeURIComponent(part)).join('/');
+  return path
+    .split('/')
+    .map((part) => encodeURIComponent(part))
+    .join('/');
 }
 
 async function readGithubFile(repository, path, ref, token) {

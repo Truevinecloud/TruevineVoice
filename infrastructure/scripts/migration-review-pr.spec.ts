@@ -27,7 +27,9 @@ const reviewer = {
 
 describe('independent migration review gate', () => {
   it('recognizes migration review paths and ignores unrelated paths', () => {
-    expect(isMigrationReviewPath('packages/database/prisma/migrations/001/migration.sql')).toBe(true);
+    expect(isMigrationReviewPath('packages/database/prisma/migrations/001/migration.sql')).toBe(
+      true,
+    );
     expect(isMigrationReviewPath('apps/web/src/page.tsx')).toBe(false);
     expect(requiresMigrationReview([{ filename: 'docs/README.md' }])).toBe(false);
   });
