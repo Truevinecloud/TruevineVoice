@@ -27,9 +27,9 @@ export function campaignStatusLabel(status: CampaignStatus): string {
     case 'DRAFT':
       return 'Draft';
     case 'ACTIVE':
-      return 'Active record';
+      return 'In progress';
     case 'COMPLETED':
-      return 'Completed record';
+      return 'Completed';
     case 'PAUSED':
       return 'Paused';
     default:

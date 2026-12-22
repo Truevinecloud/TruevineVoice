@@ -10,6 +10,12 @@ The hosted **Audio Library browser regression** workflow runs
 `npm run test:audio:browser` against a disposable customer portal with synthetic
 sessions and audio. It publishes desktop and mobile screenshot artifacts.
 
+The hosted **Campaigns browser regression** workflow runs
+`npm run test:campaigns:browser` against a disposable customer portal with
+synthetic campaign, readiness, analytics, and activation-unavailable fixtures.
+It never places a call, creates a charge or enables a launch control and publishes
+screenshots for the 320/390/768/1024/1440/1920px review widths.
+
 The hosted **Admin Organizations browser regression** workflow runs
 `npm run test:admin-organizations:browser` against a disposable Admin/API
 fixture. It covers the onboarding wizard, existing-user check, edit/lifecycle
@@ -40,12 +46,17 @@ currently consented, unsuppressed contacts without creating recipient snapshots
 or starting execution. Campaign schedules are saved preparation data only; no
 outbound calls or provider services are activated. Preflight requires an audio
 asset, at least one eligible audience contact and a schedule 5 minutes to 365
-days ahead. Retry attempts are 1–5 including the initial attempt; delay is 5–1440
+days ahead. Schedules are saved as preparation data only. Retry attempts are 1–5
+including the initial attempt; delay is 5–1440
 minutes. Preparation links open the existing Contacts, CSV import, contact-group
 and Audio Library pages scoped to the selected organization. Preflight re-reads
 the tenant's current audio library and consent/suppression state; pricing and
 spend-cap figures remain server-provided estimates and fail closed until approved
 tariffs exist. See [ADR 0023](docs/adr/0023-campaign-draft-preparation.md).
+
+The migration-free Campaigns release keeps Start, Schedule and Confirm launch
+controls visible but disabled, with draft preparation and readiness checks
+available. See [the dependency review](docs/release/campaigns-migration-free-release-2026-12-22.md).
 
 ## W2-02 Increment 2 — Contact groups
 

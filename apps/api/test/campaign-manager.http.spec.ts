@@ -168,7 +168,10 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
         { provide: SUPPORT_ACCESS_STORE, useValue: accessStore },
         CampaignsService,
         { provide: CAMPAIGN_STORE, useValue: campaignStore },
-        { provide: PRICING_RESOLVER, useValue: { resolve: vi.fn().mockResolvedValue({ status: 'unavailable' }) } },
+        {
+          provide: PRICING_RESOLVER,
+          useValue: { resolve: vi.fn().mockResolvedValue({ status: 'unavailable' }) },
+        },
         {
           provide: ContactsService,
           useValue: { countEligibleForCampaign: vi.fn().mockResolvedValue(0) },
@@ -313,8 +316,20 @@ describe('RBAC-003 Campaign Manager prohibited administration over HTTP', () => 
     expect(preflight.status).toBe(200);
     expect(preflight.body.valid).toBe(false);
     expect((await call('get', '/organizations/org-1/reports/campaign-status')).status).toBe(200);
-    const activation = await call('patch', item).send({ status: 'ACTIVE' });
-    expect(activation.status).toBe(400);
+    const activation = await call('post', item + '/activate')
+      .set('Idempotency-Key', 'not-used')
+      .send({});
+    expect(activation.status).toBe(409);
+    expect(activation.body.error.code).toBe('campaign_activation_unavailable');
+    const schedule = await call('post', item + '/schedule')
+      .set('Idempotency-Key', 'not-used')
+      .send({
+        scheduledAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      });
+    expect(schedule.status).toBe(409);
+    expect(schedule.body.error.code).toBe('campaign_activation_unavailable');
+    const invalidPatch = await call('patch', item).send({ status: 'ACTIVE' });
+    expect(invalidPatch.status).toBe(400);
     expect(campaigns[0]!.status).toBe('DRAFT');
     expect((await call('delete', item)).status).toBe(204);
     expect(campaigns).toEqual([]);

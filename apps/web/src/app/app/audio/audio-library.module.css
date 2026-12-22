@@ -59,7 +59,9 @@
   height: 100%;
   background: linear-gradient(90deg, #176746, #14764f);
   border-radius: 4px;
-  transition: width 300ms ease, background 300ms ease;
+  transition:
+    width 300ms ease,
+    background 300ms ease;
 }
 
 .quotaWarning .quotaFill {
@@ -174,6 +176,15 @@
 .library audio {
   width: 100%;
   min-width: 0;
+}
+
+.hiddenMedia {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .assets {
@@ -362,7 +373,9 @@
   background: #fff;
   color: var(--app-text, #1e2d2b);
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .volumeButton:hover {
@@ -389,7 +402,9 @@
   font-size: 0.78rem;
   font-weight: 500;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .replay:hover {
@@ -407,7 +422,7 @@
   outline-offset: 2px;
 }
 
-.volumeControl input[type="range"] {
+.volumeControl input[type='range'] {
   flex: 1;
   min-width: 0;
   min-height: 20px;
@@ -450,7 +465,7 @@
     justify-content: center;
     width: 100%;
   }
-  .volumeControl input[type="range"] {
+  .volumeControl input[type='range'] {
     flex: 1;
     min-width: 0;
   }
@@ -501,7 +516,10 @@
   background: #fff;
   cursor: pointer;
   min-height: 36px;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
 }
 
 .actionButton:hover {
@@ -630,7 +648,9 @@
   background: #fff;
   color: var(--app-text, #1e2d2b);
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .audio-icon-button:hover {

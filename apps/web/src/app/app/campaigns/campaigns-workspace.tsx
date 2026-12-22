@@ -157,18 +157,10 @@ export function CampaignsWorkspace({
     setSuccess('Draft deleted. No campaign history was changed.');
   }
 
-  function updated(campaign: Campaign): void {
-    setCampaigns((items) => items.map((item) => (item.id === campaign.id ? campaign : item)));
-    setSelectedId(campaign.id);
-    setMode('detail');
-    setError('');
-    setSuccess('Campaign status refreshed from the server.');
-  }
-
   const executionNotice = (
     <p className="notice notice-info">
-      Saving a draft or running preflight does not place calls. Schedule/start actions send a server
-      request and are accepted only when backend safeguards pass.
+      Drafts are saved preparation records only. This release does not activate campaigns, create
+      recipient snapshots, enqueue jobs, place calls, or create charges.
     </p>
   );
 
@@ -208,7 +200,6 @@ export function CampaignsWorkspace({
           setError('');
           setSuccess('');
         }}
-        onUpdated={updated}
         onDeleted={deleted}
         onClose={closePanel}
       />
@@ -224,8 +215,8 @@ export function CampaignsWorkspace({
         >
           {campaigns.length === 0 ? (
             <EmptyState title="No campaign records yet">
-              A Campaign Manager can prepare a draft, choose an audience and review readiness. This
-              role can read records but cannot prepare or change them.
+              A member with campaign permissions can prepare a draft, choose recipients and review
+              readiness. This role can read records but cannot prepare or change them.
             </EmptyState>
           ) : (
             <div className="overflow-hidden rounded-xl border border-slate-200">
@@ -244,7 +235,7 @@ export function CampaignsWorkspace({
                   <tr>
                     <th scope="col">Campaign</th>
                     <th scope="col">Status</th>
-                    <th scope="col">Audience</th>
+                    <th scope="col">Recipients</th>
                     <th scope="col">Schedule</th>
                     <th scope="col">Updated</th>
                   </tr>
@@ -258,26 +249,30 @@ export function CampaignsWorkspace({
                             {campaign.name}
                           </strong>
                           <span className="mt-1 block text-xs font-normal text-slate-500">
-                            {campaign.audioAssetId ? 'Audio attached' : 'No audio selected'}
+                            {campaign.audioAssetId
+                              ? 'Voice message added'
+                              : 'No voice message selected'}
                           </span>
                         </div>
                       </th>
-                      <td>
+                      <td data-label="Status">
                         <StatusBadge tone={campaignStatusTone(campaign.status)}>
                           {campaignStatusLabel(campaign.status)}
                         </StatusBadge>
                       </td>
-                      <td>{campaign.audienceGroupIds?.length ?? 0} groups</td>
-                      <td className="!text-sm">
+                      <td data-label="Recipients">
+                        {campaign.audienceGroupIds?.length ?? 0} groups
+                      </td>
+                      <td data-label="Schedule" className="!text-sm">
                         {campaign.status === 'DRAFT'
                           ? campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
-                            ? `Proposed schedule: ${formatDateTime(campaign.scheduledAt)}${
+                            ? `Scheduled for ${formatDateTime(campaign.scheduledAt)}${
                                 isPastScheduledAt(campaign.scheduledAt) ? ' (past date)' : ''
                               }`
                             : 'Not scheduled'
                           : formatDateTime(campaign.scheduledAt)}
                       </td>
-                      <td>{formatDateTime(campaign.updatedAt)}</td>
+                      <td data-label="Updated">{formatDateTime(campaign.updatedAt)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -292,58 +287,24 @@ export function CampaignsWorkspace({
 
   return (
     <>
-      <section
-        className="mb-5 overflow-hidden rounded-[1.35rem] bg-brand-950 px-5 py-6 text-white shadow-[0_18px_45px_rgba(4,33,28,0.18)] sm:px-7"
-        aria-labelledby="campaign-workspace-intro"
-      >
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-2xl">
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.18em] text-brand-200">
-              Campaign control center
-            </p>
-            <h2 id="campaign-workspace-intro" className="m-0 text-2xl font-semibold tracking-tight">
-              Turn a prepared message into a clear next step.
-            </h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-brand-100/85">
-              Keep the audience, message, schedule, and readiness checks together. Every campaign
-              starts as a reviewable draft.
-            </p>
-          </div>
-          <div className="rounded-xl border border-white/15 bg-white/10 px-4 py-3 text-sm backdrop-blur-sm">
-            <span className="block text-xs font-semibold uppercase tracking-[0.12em] text-brand-200">
-              Workflow
-            </span>
-            <span className="mt-1 block font-medium text-white">Draft → preflight → decision</span>
-          </div>
-        </div>
-      </section>
+      <p className="campaign-workspace-label">Campaign workspace</p>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="Campaign summary">
+      <dl
+        className="campaign-summary mb-5 !grid-cols-2 xl:!grid-cols-4"
+        aria-label="Campaign summary"
+      >
         {[
-          { label: 'Total records', value: summary.total },
+          { label: 'Campaigns', value: summary.total },
           { label: 'Drafts', value: summary.drafts },
           { label: 'Drafts with a schedule', value: summary.scheduledDrafts },
-          { label: 'Other statuses', value: summary.otherStatuses },
+          { label: 'In progress or complete', value: summary.otherStatuses },
         ].map((item) => (
-          <div
-            className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_4px_16px_rgba(31,49,73,0.04)] sm:p-5"
-            key={item.label}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[0.68rem] font-bold uppercase tracking-[0.1em] text-slate-500">
-                {item.label}
-              </span>
-              <span
-                className="campaign-summary__dot h-2 w-2 rounded-full bg-brand-400"
-                aria-hidden="true"
-              />
-            </div>
-            <strong className="mt-2 block text-2xl font-semibold tracking-tight text-slate-900">
-              {item.value}
-            </strong>
+          <div key={item.label}>
+            <dt>{item.label}</dt>
+            <dd>{item.value}</dd>
           </div>
         ))}
-      </div>
+      </dl>
 
       {error && (
         <p className="notice notice-error" role="alert">
@@ -355,10 +316,10 @@ export function CampaignsWorkspace({
           {success}
         </p>
       )}
-      {libraryLoading && <p role="status">Loading audiences and audio…</p>}
+      {libraryLoading && <p role="status">Loading recipients and voice messages…</p>}
       {libraryError && (
         <p className="notice notice-error" role="alert">
-          Audiences and audio could not be loaded. {libraryError} Refresh to try again.
+          Recipients and voice messages could not be loaded. {libraryError} Refresh to try again.
         </p>
       )}
 
@@ -367,7 +328,7 @@ export function CampaignsWorkspace({
       {!mode && (
         <SectionCard
           title="Campaigns"
-          description="Search your organization's records, then open a campaign to review its setup and readiness."
+          description="Search campaigns, then open one to review its setup and readiness."
           className="!rounded-2xl !border-slate-200 !p-0 !shadow-[0_4px_18px_rgba(31,49,73,0.04)] [&_.card-section__header]:!mb-0 [&_.card-section__header]:!border-b [&_.card-section__header]:!border-slate-200 [&_.card-section__header]:!p-5 sm:[&_.card-section__header]:!p-6"
           actions={
             <div className="campaign-toolbar__actions">
@@ -434,7 +395,7 @@ export function CampaignsWorkspace({
           <div className="px-5 py-5 sm:px-6">
             {campaigns.length === 0 ? (
               <EmptyState title="No campaigns yet">
-                Create a draft to select audio, choose an audience, and review preflight readiness.
+                Create a campaign to choose a voice message, select recipients, and check readiness.
               </EmptyState>
             ) : filtered.length === 0 ? (
               <EmptyState title="No campaigns match these filters">
@@ -458,7 +419,7 @@ export function CampaignsWorkspace({
                       <tr>
                         <th scope="col">Campaign</th>
                         <th scope="col">Status</th>
-                        <th scope="col">Audience</th>
+                        <th scope="col">Recipients</th>
                         <th scope="col">Schedule</th>
                         <th scope="col">Review</th>
                       </tr>
@@ -475,24 +436,24 @@ export function CampaignsWorkspace({
                                 {assets.find((asset) => asset.id === campaign.audioAssetId)?.name ??
                                   (campaign.audioAssetId
                                     ? 'Audio unavailable'
-                                    : 'No audio selected')}
+                                    : 'No voice message selected')}
                               </span>
                             </div>
                           </th>
-                          <td>
+                          <td data-label="Status">
                             <StatusBadge tone={campaignStatusTone(campaign.status)}>
                               {campaignStatusLabel(campaign.status)}
                             </StatusBadge>
                           </td>
-                          <td>
+                          <td data-label="Recipients">
                             {campaign.audienceGroupIds && campaign.audienceGroupIds.length > 0
                               ? `${campaign.audienceGroupIds.length} ${campaign.audienceGroupIds.length === 1 ? 'group' : 'groups'}`
                               : 'No groups'}
                           </td>
-                          <td className="!text-sm">
+                          <td data-label="Schedule" className="!text-sm">
                             {campaign.status === 'DRAFT'
                               ? campaign.scheduledAt !== null && campaign.scheduledAt !== undefined
-                                ? `Proposed schedule: ${formatDateTime(campaign.scheduledAt)}${
+                                ? `Scheduled for ${formatDateTime(campaign.scheduledAt)}${
                                     isPastScheduledAt(campaign.scheduledAt) ? ' (past date)' : ''
                                   }`
                                 : 'Not scheduled'
@@ -501,14 +462,14 @@ export function CampaignsWorkspace({
                               Updated {formatDateTime(campaign.updatedAt)}
                             </span>
                           </td>
-                          <td className="!text-right">
+                          <td data-label="Open" className="!text-right">
                             <button
                               className="button-secondary campaign-table__review"
                               type="button"
                               onClick={() => choose(campaign)}
                               aria-label={`Review campaign ${campaign.name}`}
                             >
-                              Review
+                              Open
                             </button>
                           </td>
                         </tr>
@@ -552,14 +513,14 @@ export function CampaignsWorkspace({
 
       {canUpdate && (
         <details className="campaign-help">
-          <summary>How campaign preparation works</summary>
+          <summary>How campaign launch works</summary>
           <ol>
-            <li>Create a draft and attach a message audio asset.</li>
-            <li>Choose one or more contact groups as the intended audience.</li>
-            <li>Run preflight to estimate currently eligible contacts.</li>
+            <li>Create a draft and choose a voice message.</li>
+            <li>Choose one or more contact groups for your recipients.</li>
+            <li>Check readiness to see how many recipients are eligible.</li>
             <li>
-              Saving a draft and running preflight never place a call. Scheduling or starting sends
-              a server request that is accepted only when server safeguards pass.
+              Saving a draft and checking readiness never place a call. Start, Schedule and Confirm
+              launch remain disabled until the activation release is approved.
             </li>
           </ol>
         </details>

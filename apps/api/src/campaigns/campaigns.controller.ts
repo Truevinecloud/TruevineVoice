@@ -19,7 +19,6 @@
 import {
   Body,
   ConflictException,
-  Headers,
   Controller,
   Delete,
   Get,
@@ -49,8 +48,6 @@ import {
   type CampaignView,
 } from './campaigns.service.js';
 
-import { CampaignActivationService, type ActivationResult } from './campaign-activation.service.js';
-
 /**
  * Guards applied to every campaign-scoped route.
  *
@@ -62,10 +59,7 @@ const Protected = [SessionGuard, OrganizationGuard, CsrfGuard];
 
 @Controller()
 export class CampaignsController {
-  constructor(
-    @Inject(CampaignsService) private readonly campaigns: CampaignsService,
-    @Inject(CampaignActivationService) private readonly activation: CampaignActivationService,
-  ) {}
+  constructor(@Inject(CampaignsService) private readonly campaigns: CampaignsService) {}
 
   /** `GET /organizations/:organizationId/campaigns` */
   @Get('organizations/:organizationId/campaigns')
@@ -184,29 +178,14 @@ export class CampaignsController {
   @UseGuards(...Protected)
   @RequireAcceptedTerms()
   @RequireOrganizationPermission('campaign:launch')
-  async activate(
-    @CurrentOrganization() context: { organizationId: string },
-    @CurrentPrincipal() principal: { userId: string },
-    @Param('campaignId') campaignId: string,
-    @Headers('idempotency-key') idempotencyKey: string | undefined,
-    @Body()
-    body: {
-      readonly status: 'ACTIVE' | 'SCHEDULED';
-      readonly scheduledAt?: unknown;
-    },
-  ): Promise<ActivationResult> {
-    if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
-      throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
-    }
-    return this.activation.activate(
-      context.organizationId,
-      principal.userId,
-      campaignId,
-      {
-        status: body.status,
-        scheduledAt: body.scheduledAt ? new Date(body.scheduledAt as string) : undefined,
+  activate(): never {
+    throw new ConflictException({
+      error: {
+        code: 'campaign_activation_unavailable',
+        message:
+          'Campaign activation is unavailable in this migration-free release. The draft was not changed.',
       },
-    );
+    });
   }
 
   /** `POST /organizations/:organizationId/campaigns/:campaignId/schedule` */
@@ -215,25 +194,14 @@ export class CampaignsController {
   @UseGuards(...Protected)
   @RequireAcceptedTerms()
   @RequireOrganizationPermission('campaign:launch')
-  async schedule(
-    @CurrentOrganization() context: { organizationId: string },
-    @CurrentPrincipal() principal: { userId: string },
-    @Param('campaignId') campaignId: string,
-    @Headers('idempotency-key') idempotencyKey: string | undefined,
-    @Body() body: { readonly scheduledAt?: unknown },
-  ): Promise<ActivationResult> {
-    if (typeof idempotencyKey !== 'string' || idempotencyKey.trim().length === 0) {
-      throw new ConflictException({ error: { code: 'idempotency_key_required', message: 'An Idempotency-Key header is required.' } });
-    }
-    if (body.scheduledAt === undefined || body.scheduledAt === null || body.scheduledAt === '') {
-      throw new ConflictException({ error: { code: 'schedule_required', message: 'A scheduledAt value is required.' } });
-    }
-    return this.activation.activate(
-      context.organizationId,
-      principal.userId,
-      campaignId,
-      { status: 'SCHEDULED', scheduledAt: new Date(body.scheduledAt as string) },
-    );
+  schedule(): never {
+    throw new ConflictException({
+      error: {
+        code: 'campaign_activation_unavailable',
+        message:
+          'Campaign activation is unavailable in this migration-free release. The draft was not changed.',
+      },
+    });
   }
 
   /** `DELETE /organizations/:organizationId/campaigns/:campaignId` */

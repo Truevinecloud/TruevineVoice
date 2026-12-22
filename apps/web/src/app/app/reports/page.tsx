@@ -37,14 +37,15 @@ export default async function ReportsPage({
   }
 
   const report = await fetchCampaignStatusReport(membership.organizationId);
-  const other = report === null ? 0 : report.total - report.draft - report.active - report.completed;
+  const other =
+    report === null ? 0 : report.total - report.draft - report.active - report.completed;
 
   return (
     <>
       <PageHeader
         title="Reports"
         eyebrow={membership.organizationName}
-        description="Campaign inventory summary and live call analytics. Inventory counts records; the analytics section reads attempts, outcomes and exact spend from the authenticated API."
+        description="Review campaign status, performance, call history, and spend."
       />
       {report === null ? (
         <p className="notice notice-error" role="alert">
@@ -53,15 +54,11 @@ export default async function ReportsPage({
       ) : report.total === 0 ? (
         <SectionCard title="Campaigns by status">
           <EmptyState title="No campaign records to report">
-            A Campaign Manager can prepare a draft. Drafts appear here as records, and preparing one
-            never places a call.
+            Create a campaign to see its status and performance here.
           </EmptyState>
         </SectionCard>
       ) : (
-        <SectionCard
-          title="Campaigns by status"
-          description="Every figure is the count of records the API returned for this organization."
-        >
+        <SectionCard title="Campaigns by status" description="Campaign status at a glance.">
           <dl className="report-metrics">
             <div>
               <dt>Total campaigns</dt>
@@ -81,19 +78,21 @@ export default async function ReportsPage({
             </div>
             {other > 0 && (
               <div>
-                <dt>Other statuses</dt>
+                <dt>Other</dt>
                 <dd>{other}</dd>
               </div>
             )}
           </dl>
           <p className="notice notice-info">
-            Drafts are prepared records. Their count does not mean calls are scheduled, running or
-            complete, and it does not include call attempts or delivery outcomes.
+            Drafts are saved campaigns that have not been launched.
           </p>
         </SectionCard>
       )}
       <div id="call-analytics">
-        <AnalyticsDashboard key={membership.organizationId} organizationId={membership.organizationId} />
+        <AnalyticsDashboard
+          key={membership.organizationId}
+          organizationId={membership.organizationId}
+        />
       </div>
     </>
   );

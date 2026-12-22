@@ -11,7 +11,7 @@ import styles from './campaign-wizard.module.css';
  * Campaign workspace for organization members with campaign:read.
  *
  * The server resolves the organization from the caller's own memberships and
- * loads the initial inventory. Everything a Campaign Manager can change stays in
+ * loads the initial inventory. Everything a member with campaign permissions can change stays in
  * the client workspace, which can refresh the list after a save without a full
  * page navigation.
  */
@@ -45,7 +45,7 @@ export default async function CampaignsPage({
       <PageHeader
         title="Campaigns"
         eyebrow={membership.organizationName}
-        description="Prepare campaign drafts, review readiness, and schedule or launch only when the backend confirms all safeguards."
+        description="Prepare campaign drafts, review readiness and proposed schedules."
       />
       {campaigns === null ? (
         <p className="notice notice-error" role="alert">

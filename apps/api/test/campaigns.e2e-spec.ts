@@ -683,7 +683,7 @@ describe('campaign routes: validation over HTTP', () => {
       return campaign.id;
     }
 
-    it('refuses activation with 409 when no approved tariff exists (fail-closed)', async () => {
+    it('refuses activation with 409 while migration-free release is active', async () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
 
@@ -692,7 +692,7 @@ describe('campaign routes: validation over HTTP', () => {
         .set('Idempotency-Key', 'activation-key-1')
         .send({});
       expect(response.status).toBe(409);
-      expect(response.body.error.code).toBe('pricing_unavailable');
+      expect(response.body.error.code).toBe('campaign_activation_unavailable');
       expect(
         await database.campaignExecution.count({ where: { organizationId: ORG, campaignId } }),
       ).toBe(0);
@@ -701,7 +701,7 @@ describe('campaign routes: validation over HTTP', () => {
       ).toBe(0);
     });
 
-    it('refuses scheduling with 409 when no approved tariff exists (fail-closed)', async () => {
+    it('refuses scheduling with 409 while migration-free release is active', async () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
       const scheduledAt = new Date(Date.now() + 10 * 60_000).toISOString();
@@ -711,7 +711,7 @@ describe('campaign routes: validation over HTTP', () => {
         .set('Idempotency-Key', 'schedule-key-1')
         .send({ scheduledAt });
       expect(response.status).toBe(409);
-      expect(response.body.error.code).toBe('pricing_unavailable');
+      expect(response.body.error.code).toBe('campaign_activation_unavailable');
       expect(
         await database.campaignExecution.count({ where: { organizationId: ORG, campaignId } }),
       ).toBe(0);
@@ -730,7 +730,7 @@ describe('campaign routes: validation over HTTP', () => {
         .set('Idempotency-Key', 'activation-key-2')
         .send({});
       expect(response.status).toBe(409);
-      expect(response.body.error.code).toBe('campaign_not_draft');
+      expect(response.body.error.code).toBe('campaign_activation_unavailable');
     });
 
     it('refuses viewer activation with 403', async () => {
@@ -757,28 +757,30 @@ describe('campaign routes: validation over HTTP', () => {
       expect(response.status).toBe(403);
     });
 
-    it('idempotently replays the same activation without a second execution', async () => {
+    it('does not create an execution for an activation request', async () => {
       const caller = await asUser(EMAIL_OWNER);
-      // No approved tariff means activation always fails at pricing, so there is
-      // nothing to replay in this repository until an owner provisions a tariff.
       const campaignId = await readyDraft(caller);
       const first = await caller
         .post(`${campaignsPath}/${campaignId}/activate`)
         .set('Idempotency-Key', 'replay-me')
         .send({});
       expect(first.status).toBe(409);
+      expect(first.body.error.code).toBe('campaign_activation_unavailable');
+      expect(
+        await database.campaignExecution.count({ where: { organizationId: ORG, campaignId } }),
+      ).toBe(0);
     });
 
-    it('requires an Idempotency-Key header for activation', async () => {
+    it('refuses activation without reaching idempotency validation', async () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
 
       const response = await caller.post(`${campaignsPath}/${campaignId}/activate`).send({});
       expect(response.status).toBe(409);
-      expect(response.body.error.code).toBe('idempotency_key_required');
+      expect(response.body.error.code).toBe('campaign_activation_unavailable');
     });
 
-    it('requires a scheduledAt for scheduling', async () => {
+    it('refuses scheduling without reaching schedule validation', async () => {
       const caller = await asUser(EMAIL_OWNER);
       const campaignId = await readyDraft(caller);
 
@@ -787,7 +789,7 @@ describe('campaign routes: validation over HTTP', () => {
         .set('Idempotency-Key', 'schedule-key-2')
         .send({});
       expect(response.status).toBe(409);
-      expect(response.body.error.code).toBe('schedule_required');
+      expect(response.body.error.code).toBe('campaign_activation_unavailable');
     });
   });
 

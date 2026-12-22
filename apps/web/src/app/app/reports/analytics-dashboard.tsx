@@ -201,8 +201,8 @@ export function AnalyticsDashboard({
   return (
     <>
       <SectionCard
-        title="Call analytics"
-        description="Live totals from the authenticated analytics API for this organization. No figures are estimated."
+        title="Campaign performance"
+        description="Track campaign outcomes, call history, and spend."
       >
         <form className="analytics-filters" onSubmit={applyFilters}>
           <label className="field">
@@ -281,13 +281,10 @@ export function AnalyticsDashboard({
         <>
           <SectionCard
             title="Organization totals"
-            description="Every value below is returned by the analytics API for the applied filters."
+            description="Totals for the selected dates and campaigns."
           >
             {summary.totals.attempts === 0 ? (
-              <EmptyState title="No call attempts yet">
-                No attempts match the current filters. These zeros are the actual empty result
-                returned by the API, not a replacement for a failed reconciliation.
-              </EmptyState>
+              <EmptyState title="No calls yet">No calls match the current filters.</EmptyState>
             ) : (
               <AnalyticsMetrics totals={summary.totals} />
             )}
@@ -295,24 +292,28 @@ export function AnalyticsDashboard({
 
           <SectionCard
             title="Campaign performance"
-            description="Per-campaign attempts, answered/completed counts and exact customer spend."
+            description="Calls, outcomes, and spend by campaign."
           >
             {campaigns.campaigns.length === 0 ? (
-              <EmptyState title="No campaigns to report">No campaign records were returned.</EmptyState>
+              <EmptyState title="No campaigns to report">
+                No campaign records were returned.
+              </EmptyState>
             ) : (
               <div className="table-scroll">
                 <table className="table">
-                  <caption className="visually-hidden">Campaign analytics for the organization</caption>
+                  <caption className="visually-hidden">
+                    Campaign analytics for the organization
+                  </caption>
                   <thead>
                     <tr>
                       <th scope="col">Campaign</th>
                       <th scope="col">Status</th>
-                      <th scope="col">Attempts</th>
+                      <th scope="col">Calls</th>
                       <th scope="col">Answered</th>
                       <th scope="col">Completed</th>
                       <th scope="col">Failed</th>
-                      <th scope="col">Authorized estimate</th>
-                      <th scope="col">Actual spend</th>
+                      <th scope="col">Estimated spend</th>
+                      <th scope="col">Spend</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -324,7 +325,9 @@ export function AnalyticsDashboard({
                           <small>{formatDateTime(campaign.createdAt)}</small>
                         </td>
                         <td>
-                          <StatusBadge tone={campaignTone(campaign.status)}>{campaign.status}</StatusBadge>
+                          <StatusBadge tone={campaignTone(campaign.status)}>
+                            {campaign.status}
+                          </StatusBadge>
                         </td>
                         <td>{campaign.attempts}</td>
                         <td>{campaign.answered}</td>
@@ -344,17 +347,11 @@ export function AnalyticsDashboard({
             )}
           </SectionCard>
 
-          <SectionCard
-            title="Status breakdown"
-            description="Current attempt states from the immutable call-attempt records."
-          >
+          <SectionCard title="Status breakdown" description="Current call statuses.">
             <AnalyticsStatusBreakdown counts={summary.totals.statusCounts} />
           </SectionCard>
 
-          <SectionCard
-            title="Call logs"
-            description="Paginated call attempts for the applied filters."
-          >
+          <SectionCard title="Call history" description="Call history for the selected filters.">
             <CallLogsTable items={calls.items} campaignNames={campaignNames} />
             <AnalyticsPager
               page={calls.page}

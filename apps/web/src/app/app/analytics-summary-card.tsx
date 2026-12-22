@@ -3,7 +3,11 @@
 import { useEffect, useState } from 'react';
 
 import { request } from '../../lib/api';
-import { analyticsPath, formatAnalyticsMoney, type AnalyticsSummaryResponse } from '../../lib/analytics';
+import {
+  analyticsPath,
+  formatAnalyticsMoney,
+  type AnalyticsSummaryResponse,
+} from '../../lib/analytics';
 import { SectionCard } from './AppUI';
 import { AnalyticsMetrics, AnalyticsNotice } from './reports/analytics-parts';
 
@@ -59,8 +63,8 @@ export function AnalyticsSummaryCard({
 
   return (
     <SectionCard
-      title="Call analytics"
-      description="Live call outcomes and exact customer spend from the authenticated analytics API."
+      title="Campaign performance"
+      description="Current call outcomes and spend."
       actions={
         <a className="button-secondary" href={`/app/reports?${organizationParam}#call-analytics`}>
           Open analytics
@@ -71,15 +75,14 @@ export function AnalyticsSummaryCard({
         <AnalyticsNotice error={error} />
       ) : showingLoading ? (
         <p className="notice notice-info" role="status" aria-busy="true">
-          Loading call analytics…
+          Loading campaign performance…
         </p>
       ) : current && summary !== null ? (
         <>
           <AnalyticsMetrics totals={summary.totals} />
           {summary.reconciliation.status === 'RECONCILED' && (
             <p className="field-hint">
-              Reconciled against {summary.reconciliation.usageEvents} voice-usage event(s) and{' '}
-              {summary.reconciliation.ledgerEntries} ledger entr(y/ies). Spend:{' '}
+              Billing is up to date for {summary.reconciliation.usageEvents} call(s). Spend:{' '}
               {formatAnalyticsMoney(summary.totals.spend)}.
             </p>
           )}

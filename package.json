@@ -40,6 +40,7 @@
         "test:rbac-003": "npm run build:packages && npm run test --workspace @truevine/api -- campaign-manager.http.spec.ts audio.http.spec.ts billing.http.spec.ts contacts.http.spec.ts contact-groups.http.spec.ts route-guards.spec.ts authorization.guard.spec.ts disposable-database.spec.ts campaigns.service.spec.ts",
         "test:audio:e2e": "npm run build:packages && npm run test:e2e --workspace @truevine/api -- audio-assets.e2e-spec.ts",
         "test:audio:browser": "node infrastructure/scripts/audio-browser.mjs",
+        "test:campaigns:browser": "node infrastructure/scripts/campaign-browser.mjs",
         "test:billing:browser": "node infrastructure/scripts/billing-browser.mjs",
         "test:auth-ui:browser": "node infrastructure/scripts/auth-ui-browser.mjs",
         "test:admin-organizations:browser": "node infrastructure/scripts/admin-organizations-browser.mjs",
