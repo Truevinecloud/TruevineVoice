@@ -53,3 +53,21 @@ ciphertext files.
 
 The archive is evidence only; it is not a release approval and does not
 activate Campaigns, tariffs, wallets or providers.
+
+## CI/CD dependency boundary
+
+Evidence publication is deliberately independent of mandatory CI and deployment
+gates. Normal CI, lint, typecheck, build, unit, integration and browser jobs do
+not read `CAMPAIGN_EVIDENCE_AGE_RECIPIENT` and do not require the owner’s
+computer, offline identity or private key. If the recipient is absent or
+invalid, the synthetic Campaigns browser regression still runs, but the
+publication phase fails before upload; it never falls back to plaintext
+screenshots.
+
+The protected deployment workflow requires only the successful exact-SHA CI
+jobs `Lint, typecheck and Prisma validation`, `Unit tests`, `End-to-end tests`
+and `Production build`, followed by independent migration-review provenance,
+the production backup/recovery gates enforced by the release process and the
+protected `production` environment approval. It does not invoke or wait for
+`campaign-browser-evidence.yml`, decrypt evidence or require
+`CAMPAIGN_EVIDENCE_AGE_RECIPIENT`.

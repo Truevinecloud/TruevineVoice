@@ -11,6 +11,8 @@ const verifier = readFileSync(
   resolve(root, 'infrastructure/scripts/verify-campaign-evidence-encryption.sh'),
   'utf8',
 );
+const ciWorkflow = readFileSync(resolve(root, '.github/workflows/ci.yml'), 'utf8');
+const deploymentWorkflow = readFileSync(resolve(root, '.github/workflows/deploy.yml'), 'utf8');
 const documentation = readFileSync(
   resolve(root, 'docs/release/campaign-browser-evidence.md'),
   'utf8',
@@ -39,5 +41,19 @@ describe('encrypted Campaigns evidence boundary', () => {
     expect(documentation).toContain('age-keygen -o campaign-evidence.agekey');
     expect(documentation).toContain('npm run verify:campaign-evidence --');
     expect(documentation).toContain('90-day retention');
+  });
+
+  it('keeps publication configuration out of normal CI and deployment gates', () => {
+    expect(ciWorkflow).not.toContain('CAMPAIGN_EVIDENCE_AGE_RECIPIENT');
+    expect(deploymentWorkflow).not.toContain('CAMPAIGN_EVIDENCE_AGE_RECIPIENT');
+    expect(deploymentWorkflow).not.toContain('campaign-browser-evidence');
+    expect(deploymentWorkflow).toContain('assertCiJobs');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).not.toContain('needs:');
+    expect(workflow).not.toContain('workflow_run:');
+    expect(workflow).toContain('if: success()');
+    expect(workflow.indexOf('run: npm run test:campaigns:browser')).toBeLessThan(
+      workflow.indexOf('CAMPAIGN_EVIDENCE_AGE_RECIPIENT'),
+    );
   });
 });

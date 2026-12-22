@@ -19,6 +19,11 @@ archive before retaining it. The owner-controlled age recipient must be
 configured; no private key enters GitHub. See
 `docs/release/campaign-browser-evidence.md`.
 
+Evidence publication is separate from mandatory CI and deployment gates:
+ordinary CI does not require `CAMPAIGN_EVIDENCE_AGE_RECIPIENT`, and a missing
+recipient fails only the evidence publication workflow without uploading
+plaintext evidence or blocking deployment checks.
+
 The hosted **Admin Organizations browser regression** workflow runs
 `npm run test:admin-organizations:browser` against a disposable Admin/API
 fixture. It covers the onboarding wizard, existing-user check, edit/lifecycle
