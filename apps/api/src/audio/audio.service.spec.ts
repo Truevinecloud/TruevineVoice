@@ -185,4 +185,42 @@ describe('AudioService', () => {
       code: 'permission_denied',
     });
   });
+
+  it('deletes audio asset and returns byte size and storage key', async () => {
+    store.deleteAsset.mockResolvedValue({ byteSize: 46, storageKey: 'org/audio/asset-a.wav' });
+    const service = new AudioService(store, objects, tts);
+
+    const result = await service.deleteAsset('org', 'user', 'asset-a');
+
+    expect(store.deleteAsset).toHaveBeenCalledWith({
+      organizationId: 'org',
+      actorUserId: 'user',
+      assetId: 'asset-a',
+    });
+    expect(objects.deleteObject).toHaveBeenCalledWith('org/audio/asset-a.wav');
+    expect(result).toEqual({ byteSize: 46, storageKey: 'org/audio/asset-a.wav' });
+  });
+
+  it('does not fail deletion when object storage delete fails', async () => {
+    store.deleteAsset.mockResolvedValue({ byteSize: 46, storageKey: 'org/audio/asset-a.wav' });
+    objects.deleteObject.mockRejectedValue(new Error('storage unavailable'));
+    const service = new AudioService(store, objects, tts);
+
+    const result = await service.deleteAsset('org', 'user', 'asset-a');
+
+    expect(result).toEqual({ byteSize: 46, storageKey: 'org/audio/asset-a.wav' });
+  });
+
+  it('preserves tenant isolation on delete — organizationId is passed to store', async () => {
+    store.deleteAsset.mockResolvedValue({ byteSize: 46, storageKey: 'org-a/audio/asset-a.wav' });
+    const service = new AudioService(store, objects, tts);
+
+    await service.deleteAsset('org-a', 'user', 'asset-a');
+
+    expect(store.deleteAsset).toHaveBeenCalledWith({
+      organizationId: 'org-a',
+      actorUserId: 'user',
+      assetId: 'asset-a',
+    });
+  });
 });
