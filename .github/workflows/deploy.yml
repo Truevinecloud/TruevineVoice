@@ -16,6 +16,7 @@ on:
 permissions:
   contents: read
   actions: read
+  pull-requests: read
 
 concurrency:
   group: truevinevoice-production-deploy
@@ -87,6 +88,11 @@ jobs:
             echo "release_sha is no longer the exact tip of main; deployment refused" >&2
             exit 1
           fi
+
+      - name: Verify independent migration review provenance
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node infrastructure/scripts/validate-migration-reviews.mjs "$RELEASE_SHA"
 
       - name: Build and activate isolated release
         env:

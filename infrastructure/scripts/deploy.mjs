@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -211,6 +212,91 @@ export function readReviewedMigrations(directory) {
   return manifest.migrations;
 }
 
+export function readIndependentMigrationReviews(directory) {
+  const manifest = JSON.parse(
+    readFileSync(join(directory, 'infrastructure/independent-migration-reviews.json'), 'utf8'),
+  );
+  if (
+    !Array.isArray(manifest.requiredMigrations) ||
+    manifest.requiredMigrations.some((name) => typeof name !== 'string') ||
+    !Array.isArray(manifest.reviews)
+  ) {
+    throw new Error(
+      'infrastructure/independent-migration-reviews.json must list requiredMigrations and reviews arrays',
+    );
+  }
+  return manifest;
+}
+
+export function assertIndependentMigrationReviews(directory) {
+  const present = migrationDirectories(directory);
+  const { requiredMigrations, reviews } = readIndependentMigrationReviews(directory);
+  const duplicateRequirements = requiredMigrations.filter(
+    (name, index) => requiredMigrations.indexOf(name) !== index,
+  );
+  if (duplicateRequirements.length > 0) {
+    throw new Error(
+      `Duplicate independent migration review requirement: ${duplicateRequirements[0]}`,
+    );
+  }
+  const missing = requiredMigrations.filter((name) => !present.includes(name));
+  if (missing.length > 0) {
+    throw new Error(
+      `Independent review required for migration absent from this tree: ${missing.join(', ')}`,
+    );
+  }
+  const byMigration = new Map();
+  for (const review of reviews) {
+    if (!review || typeof review !== 'object' || typeof review.migration !== 'string') {
+      throw new Error('Migration review records must contain a migration name');
+    }
+    if (byMigration.has(review.migration)) {
+      throw new Error(`Duplicate independent migration review record: ${review.migration}`);
+    }
+    if (!requiredMigrations.includes(review.migration)) {
+      throw new Error(
+        `Migration review record is not required by independent-migration-reviews.json: ${review.migration}`,
+      );
+    }
+    byMigration.set(review.migration, review);
+  }
+  for (const migration of requiredMigrations) {
+    const review = byMigration.get(migration);
+    if (!review) {
+      throw new Error(`Independent migration review record missing: ${migration}`);
+    }
+    const sql = readFileSync(
+      join(directory, 'packages/database/prisma/migrations', migration, 'migration.sql'),
+    );
+    const expected = createHash('sha256').update(sql).digest('hex').toUpperCase();
+    if (review.status !== 'approved') {
+      throw new Error(`Independent migration review is not approved: ${migration}`);
+    }
+    if (review.sqlSha256 !== expected) {
+      throw new Error(
+        `Independent migration review SQL checksum mismatch for ${migration}: expected ${expected}`,
+      );
+    }
+    if (!/^[0-9a-f]{40}$/i.test(review.reviewedCommit ?? '')) {
+      throw new Error(`Independent migration review commit is invalid: ${migration}`);
+    }
+    if (
+      !Number.isSafeInteger(review.recordPr) ||
+      !Number.isSafeInteger(review.reviewPr) ||
+      !Number.isSafeInteger(review.reviewId) ||
+      review.recordPr === review.reviewPr
+    ) {
+      throw new Error(`Independent migration review reference is invalid: ${migration}`);
+    }
+    if (typeof review.reviewer !== 'string' || review.reviewer.length === 0) {
+      throw new Error(`Independent migration reviewer is missing: ${migration}`);
+    }
+    if (typeof review.approvedAt !== 'string' || Number.isNaN(Date.parse(review.approvedAt))) {
+      throw new Error(`Independent migration approval timestamp is invalid: ${migration}`);
+    }
+  }
+}
+
 function switchCurrent(release) {
   const temporary = `${CURRENT}.${process.pid}`;
   symlinkSync(release, temporary);
@@ -249,6 +335,7 @@ async function verify(release, config) {
 /** Apply only approved SQL using the shared production configuration, without logging it. */
 export function migrateReviewedRelease({ release, envFile, execute = execFileSync }) {
   assertReviewedMigrations(release);
+  assertIndependentMigrationReviews(release);
   assertReleaseEnvAccessible(release, envFile);
   let databaseUrl;
   try {
