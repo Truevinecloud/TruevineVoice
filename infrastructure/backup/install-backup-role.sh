@@ -43,8 +43,7 @@ die() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --role|--source|--release-sha|--checksums|--approval-file|
-    --signer-config|--production-public-key|--source-cidr|--age-key|--aws-credentials)
+    --role|--source|--release-sha|--checksums|--approval-file|--signer-config|--production-public-key|--source-cidr|--age-key|--aws-credentials)
       [ "$#" -ge 2 ] || usage
       case "$1" in
         --role) ROLE=$2 ;;
