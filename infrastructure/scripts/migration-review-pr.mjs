@@ -31,6 +31,11 @@ export function requiresMigrationReview(files) {
   return files.some((file) => isMigrationReviewPath(file.filename ?? file));
 }
 
+export function isIndependentReviewRecordOnly(files) {
+  const paths = files.map((file) => file.filename ?? file);
+  return paths.length === 1 && paths[0] === 'infrastructure/independent-migration-reviews.json';
+}
+
 export function sha256Upper(value) {
   return createHash('sha256').update(value).digest('hex').toUpperCase();
 }
@@ -139,7 +144,7 @@ function contentsPath(path) {
     .join('/');
 }
 
-async function readGithubFile(repository, path, ref, token) {
+export async function readGithubFile(repository, path, ref, token) {
   const response = await githubJson(
     `/repos/${repository}/contents/${contentsPath(path)}?ref=${encodeURIComponent(ref)}`,
     token,
@@ -150,8 +155,115 @@ async function readGithubFile(repository, path, ref, token) {
   return Buffer.from(response.content.replace(/\s/g, ''), 'base64');
 }
 
+export function assertIndependentReviewRecordManifest(manifest, recordPr) {
+  if (
+    !manifest ||
+    !Array.isArray(manifest.requiredMigrations) ||
+    !Array.isArray(manifest.reviews) ||
+    manifest.reviews.length === 0
+  ) {
+    throw new Error(
+      'The independent review record PR must contain requiredMigrations and at least one review',
+    );
+  }
+  const required = new Set();
+  for (const migration of manifest.requiredMigrations) {
+    assertSafeMigrationName(migration);
+    if (required.has(migration)) {
+      throw new Error(`Duplicate independent review requirement: ${migration}`);
+    }
+    required.add(migration);
+  }
+  const recorded = new Set();
+  for (const record of manifest.reviews) {
+    assertSafeMigrationName(record?.migration);
+    if (!required.has(record.migration)) {
+      throw new Error(`Review record is not required: ${record.migration}`);
+    }
+    if (recorded.has(record.migration)) {
+      throw new Error(`Duplicate independent review record: ${record.migration}`);
+    }
+    recorded.add(record.migration);
+    if (
+      !Number.isSafeInteger(record?.recordPr) ||
+      record.recordPr !== recordPr ||
+      !Number.isSafeInteger(record?.reviewPr) ||
+      record.reviewPr === recordPr
+    ) {
+      throw new Error(
+        `Review record for ${record?.migration ?? 'unknown migration'} must bind to this record PR and a different source review PR`,
+      );
+    }
+  }
+  for (const migration of required) {
+    if (!recorded.has(migration)) {
+      throw new Error(`Independent migration review record missing: ${migration}`);
+    }
+  }
+  return manifest.reviews;
+}
+
+export async function assertIndependentReviewRecordProvenance(
+  repository,
+  pullRequest,
+  files,
+  token,
+) {
+  if (!isIndependentReviewRecordOnly(files)) {
+    throw new Error('Independent review provenance PR must change only its record manifest');
+  }
+  const manifest = JSON.parse(
+    (
+      await readGithubFile(
+        repository,
+        'infrastructure/independent-migration-reviews.json',
+        pullRequest.head.sha,
+        token,
+      )
+    ).toString('utf8'),
+  );
+  const records = assertIndependentReviewRecordManifest(manifest, pullRequest.number);
+  for (const record of records) {
+    const sourcePullRequest = await githubJson(
+      `/repos/${repository}/pulls/${record.reviewPr}`,
+      token,
+    );
+    if (sourcePullRequest.head?.sha !== record.reviewedCommit) {
+      throw new Error(`Review record for ${record.migration} is not bound to the source PR head`);
+    }
+    const sql = (
+      await readGithubFile(
+        repository,
+        migrationSqlPath(record.migration),
+        record.reviewedCommit,
+        token,
+      )
+    ).toString('utf8');
+    const expected = sha256Upper(sql);
+    const sourceReviews = await allPages(
+      `/repos/${repository}/pulls/${record.reviewPr}/reviews`,
+      token,
+    );
+    const approvals = assertIndependentApproval(sourcePullRequest, sourceReviews, [expected]);
+    assertReviewRecordMatchesApproval(
+      record,
+      approvals,
+      record.reviewPr,
+      record.reviewedCommit,
+      sql,
+    );
+  }
+  return records;
+}
+
 function migrationSqlPath(name) {
   return `packages/database/prisma/migrations/${name}/migration.sql`;
+}
+
+function assertSafeMigrationName(name) {
+  if (typeof name !== 'string' || !/^[0-9]{14}_[a-z0-9_]+$/.test(name)) {
+    throw new Error(`Invalid migration name in independent review record: ${name}`);
+  }
 }
 
 function changedMigrationSqlPaths(files) {
@@ -178,6 +290,7 @@ export async function expectedMigrationSqlHashes(repository, pullRequest, files,
       ).toString('utf8'),
     );
     for (const migration of manifest.requiredMigrations ?? []) {
+      assertSafeMigrationName(migration);
       if (typeof migration === 'string') paths.add(migrationSqlPath(migration));
     }
   }
@@ -200,6 +313,18 @@ async function main() {
   const files = await allPages(`/repos/${repository}/pulls/${pullNumber}/files`, token);
   if (!requiresMigrationReview(files)) {
     process.stdout.write('No migration review paths changed.\n');
+    return;
+  }
+  if (isIndependentReviewRecordOnly(files)) {
+    const records = await assertIndependentReviewRecordProvenance(
+      repository,
+      pullRequest,
+      files,
+      token,
+    );
+    process.stdout.write(
+      `Independent migration review record provenance passed for ${records.length} record(s) on PR ${pullRequest.number}; source approvals remain bound to their original exact heads.\n`,
+    );
     return;
   }
   const reviews = await allPages(`/repos/${repository}/pulls/${pullNumber}/reviews`, token);

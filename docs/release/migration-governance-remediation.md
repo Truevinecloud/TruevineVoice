@@ -77,8 +77,15 @@ SHA-256 printed by the gate:
 - `backup/recovery`
 - `rollback limitations`
 
-After that approval, the durable record is added in the same PR (or a separate
-record PR that reviews the same SQL) with the review ID, reviewer login, exact
-reviewed head SHA, submitted timestamp, SQL SHA-256 and SHA-256 of the review
-body. The deployment workflow verifies all of those fields against the GitHub
-API; no copied or self-authored approval is accepted.
+After that approval, do **not** push the durable record to the approval PR:
+doing so changes its head and makes the exact-head approval stale. Create a
+separate record-only PR that changes only
+`infrastructure/independent-migration-reviews.json`. Add the record's own PR
+number as `recordPr` and the already-approved migration PR as `reviewPr`.
+The trusted migration workflow validates the source PR's exact-head approval,
+SQL checksum, reviewer identity, review ID, timestamp and review-body checksum;
+the ordinary protected ruleset independently reviews the record-only PR. The
+deployment validator also requires the record PR to be merged and verifies that
+the durable record is present at that PR's merge commit. This two-PR sequence
+preserves the source approval and avoids requiring a review record that can only
+be created after the review it is meant to describe.
