@@ -280,7 +280,12 @@ export function assertIndependentMigrationReviews(directory) {
     if (!/^[0-9a-f]{40}$/i.test(review.reviewedCommit ?? '')) {
       throw new Error(`Independent migration review commit is invalid: ${migration}`);
     }
-    if (!Number.isSafeInteger(review.reviewPr) || !Number.isSafeInteger(review.reviewId)) {
+    if (
+      !Number.isSafeInteger(review.recordPr) ||
+      !Number.isSafeInteger(review.reviewPr) ||
+      !Number.isSafeInteger(review.reviewId) ||
+      review.recordPr === review.reviewPr
+    ) {
       throw new Error(`Independent migration review reference is invalid: ${migration}`);
     }
     if (typeof review.reviewer !== 'string' || review.reviewer.length === 0) {

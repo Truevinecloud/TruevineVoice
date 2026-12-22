@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   assertIndependentApproval,
+  assertIndependentReviewRecordManifest,
+  assertIndependentReviewRecordProvenance,
   assertReviewRecordMatchesApproval,
   independentApprovals,
+  isIndependentReviewRecordOnly,
   isMigrationReviewPath,
   requiresMigrationReview,
 } from './migration-review-pr.mjs';
@@ -32,6 +35,17 @@ describe('independent migration review gate', () => {
     );
     expect(isMigrationReviewPath('apps/web/src/page.tsx')).toBe(false);
     expect(requiresMigrationReview([{ filename: 'docs/README.md' }])).toBe(false);
+    expect(
+      isIndependentReviewRecordOnly([
+        { filename: 'infrastructure/independent-migration-reviews.json' },
+      ]),
+    ).toBe(true);
+    expect(
+      isIndependentReviewRecordOnly([
+        { filename: 'infrastructure/independent-migration-reviews.json' },
+        { filename: 'docs/release/migration-governance-remediation.md' },
+      ]),
+    ).toBe(false);
   });
 
   it('requires approval from someone other than the pull request author on the current head', () => {
@@ -64,6 +78,7 @@ describe('independent migration review gate', () => {
       sqlSha256: createHash('sha256').update(sql).digest('hex').toUpperCase(),
       reviewedCommit: head,
       reviewPr: 358,
+      recordPr: 400,
       reviewId: reviewer.id,
       reviewer: 'reviewer',
       approvedAt: '2026-12-21T00:00:00Z',
@@ -79,5 +94,110 @@ describe('independent migration review gate', () => {
         sql,
       ),
     ).toThrow('SQL checksum');
+  });
+
+  it('requires a separate record PR so adding provenance cannot stale the source approval', () => {
+    const record = {
+      migration: '20261220090000_campaign_activation_idempotency',
+      recordPr: 400,
+      reviewPr: 358,
+    };
+    expect(
+      assertIndependentReviewRecordManifest(
+        {
+          requiredMigrations: [record.migration],
+          reviews: [record],
+        },
+        400,
+      ),
+    ).toEqual([record]);
+    expect(() =>
+      assertIndependentReviewRecordManifest(
+        {
+          requiredMigrations: [record.migration],
+          reviews: [{ ...record, recordPr: 358 }],
+        },
+        358,
+      ),
+    ).toThrow('different source review PR');
+  });
+
+  it('verifies the source approval while the record PR has a different head', async () => {
+    const sourceHead = 'a'.repeat(40);
+    const recordHead = 'b'.repeat(40);
+    const sql = 'ALTER TABLE example ADD COLUMN reviewed BOOLEAN;';
+    const sqlHash = createHash('sha256').update(sql).digest('hex').toUpperCase();
+    const approvedReview = {
+      ...reviewer,
+      body: `${reviewer.body} Reviewed SQL SHA-256: ${sqlHash}`,
+    };
+    const record = {
+      status: 'approved',
+      migration: '20261220090000_campaign_activation_idempotency',
+      sqlSha256: sqlHash,
+      reviewedCommit: sourceHead,
+      reviewPr: 358,
+      recordPr: 400,
+      reviewId: approvedReview.id,
+      reviewer: 'reviewer',
+      approvedAt: approvedReview.submitted_at,
+      reviewBodySha256: createHash('sha256')
+        .update(approvedReview.body)
+        .digest('hex')
+        .toUpperCase(),
+    };
+    const manifest = {
+      requiredMigrations: [record.migration],
+      reviews: [record],
+    };
+    const repository = 'Truevinecloud/TruevineVoice';
+    const responses = new Map([
+      [
+        `/repos/${repository}/contents/infrastructure/independent-migration-reviews.json?ref=${recordHead}`,
+        manifest,
+      ],
+      [
+        `/repos/${repository}/pulls/358`,
+        { number: 358, user: { login: 'author' }, head: { sha: sourceHead } },
+      ],
+      [
+        `/repos/${repository}/contents/packages/database/prisma/migrations/${record.migration}/migration.sql?ref=${sourceHead}`,
+        sql,
+      ],
+      [`/repos/${repository}/pulls/358/reviews?per_page=100&page=1`, [approvedReview]],
+    ]);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input) => {
+        const value = responses.get(String(input).replace('https://api.github.com', ''));
+        if (value === undefined) return new Response('', { status: 404 });
+        const content =
+          typeof value === 'string'
+            ? Buffer.from(value).toString('base64')
+            : Buffer.from(JSON.stringify(value)).toString('base64');
+        if (String(input).includes('/contents/')) {
+          return new Response(JSON.stringify({ type: 'file', content }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify(value), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }),
+    );
+    try {
+      await expect(
+        assertIndependentReviewRecordProvenance(
+          repository,
+          { number: 400, user: { login: 'record-author' }, head: { sha: recordHead } },
+          [{ filename: 'infrastructure/independent-migration-reviews.json' }],
+          'token',
+        ),
+      ).resolves.toEqual([record]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

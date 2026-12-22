@@ -1684,6 +1684,7 @@ describe('migration safety', () => {
               sqlSha256: createHash('sha256').update(sql).digest('hex').toUpperCase(),
               reviewedCommit: 'a'.repeat(40),
               reviewPr: 358,
+              recordPr: 400,
               reviewId: 42,
               reviewer: 'independent-reviewer',
               approvedAt: '2026-12-21T00:00:00Z',
@@ -1692,6 +1693,26 @@ describe('migration safety', () => {
         }),
       );
       expect(() => assertIndependentMigrationReviews(directory)).not.toThrow();
+      writeFileSync(
+        join(directory, 'infrastructure/independent-migration-reviews.json'),
+        JSON.stringify({
+          requiredMigrations: ['20261220090000_campaign_activation_idempotency'],
+          reviews: [
+            {
+              migration: '20261220090000_campaign_activation_idempotency',
+              status: 'approved',
+              sqlSha256: createHash('sha256').update(sql).digest('hex').toUpperCase(),
+              reviewedCommit: 'a'.repeat(40),
+              reviewPr: 358,
+              recordPr: 358,
+              reviewId: 42,
+              reviewer: 'independent-reviewer',
+              approvedAt: '2026-12-21T00:00:00Z',
+            },
+          ],
+        }),
+      );
+      expect(() => assertIndependentMigrationReviews(directory)).toThrow('reference is invalid');
     } finally {
       rmSync(directory, { recursive: true });
     }

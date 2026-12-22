@@ -7,6 +7,7 @@ import {
   assertIndependentApproval,
   assertReviewRecordMatchesApproval,
   githubJson,
+  readGithubFile,
   sha256Upper,
 } from './migration-review-pr.mjs';
 
@@ -54,25 +55,60 @@ async function main() {
     if (!record) {
       throw new Error(`Independent migration review record missing: ${migration}`);
     }
+    if (
+      !Number.isSafeInteger(record.recordPr) ||
+      !Number.isSafeInteger(record.reviewPr) ||
+      record.recordPr === record.reviewPr
+    ) {
+      throw new Error(
+        `Independent migration review record must reference a separate record PR: ${migration}`,
+      );
+    }
     const sql = readFileSync(
       join(directory, 'packages/database/prisma/migrations', migration, 'migration.sql'),
     );
     const expected = sha256Upper(sql);
-    const pullRequest = await githubJson(`/repos/${repository}/pulls/${record.reviewPr}`, token);
-    if (!pullRequest.merged_at) {
-      throw new Error(`Independent migration review PR is not merged: ${record.reviewPr}`);
+    const recordPullRequest = await githubJson(
+      `/repos/${repository}/pulls/${record.recordPr}`,
+      token,
+    );
+    if (!recordPullRequest.merged_at) {
+      throw new Error(`Independent review record PR is not merged: ${record.recordPr}`);
     }
-    if (pullRequest.head?.sha !== record.reviewedCommit) {
+    const recordFiles = await allPages(
+      `/repos/${repository}/pulls/${record.recordPr}/files`,
+      token,
+    );
+    if (
+      !recordFiles.some(
+        (file) => file.filename === 'infrastructure/independent-migration-reviews.json',
+      )
+    ) {
+      throw new Error(`Record PR does not contain the durable review record: ${record.recordPr}`);
+    }
+    const mergedManifest = JSON.parse(
+      (
+        await readGithubFile(
+          repository,
+          'infrastructure/independent-migration-reviews.json',
+          recordPullRequest.merge_commit_sha,
+          token,
+        )
+      ).toString('utf8'),
+    );
+    const mergedRecord = mergedManifest.reviews?.find((entry) => entry.migration === migration);
+    if (JSON.stringify(mergedRecord) !== JSON.stringify(record)) {
+      throw new Error(`Durable review record differs from the record PR merge: ${record.recordPr}`);
+    }
+    const sourcePullRequest = await githubJson(
+      `/repos/${repository}/pulls/${record.reviewPr}`,
+      token,
+    );
+    if (sourcePullRequest.head?.sha !== record.reviewedCommit) {
       throw new Error(`Independent migration review PR head changed: ${record.reviewPr}`);
     }
-    const files = await allPages(`/repos/${repository}/pulls/${record.reviewPr}/files`, token);
-    if (
-      !files.some((file) => file.filename === 'infrastructure/independent-migration-reviews.json')
-    ) {
-      throw new Error(`Review PR does not contain the durable review record: ${record.reviewPr}`);
-    }
     const reviews = await allPages(`/repos/${repository}/pulls/${record.reviewPr}/reviews`, token);
-    const approvals = assertIndependentApproval(pullRequest, reviews, [expected]);
+    const approvals = assertIndependentApproval(sourcePullRequest, reviews, [expected]);
     assertReviewRecordMatchesApproval(
       record,
       approvals,
