@@ -81,6 +81,7 @@
     "20261216175618_audio_asset_usage_trigger_set_null",
     "20261216190000_manual_onboarding_invariants",
     "20261217120000_voice_usage_fixed_charge_snapshot",
-    "20261220090000_campaign_activation_idempotency"
+    "20261220090000_campaign_activation_idempotency",
+    "20261223190000_platform_tariff_creator"
   ]
 }

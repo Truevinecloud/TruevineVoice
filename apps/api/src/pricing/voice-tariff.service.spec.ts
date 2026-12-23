@@ -38,11 +38,13 @@ type TxMock = {
   securityAuditEvent: {
     create: ReturnType<typeof vi.fn>;
   };
+  $executeRaw: ReturnType<typeof vi.fn>;
 };
 
 type TariffDb = {
   voiceTariff: TxMock['voiceTariff'];
   securityAuditEvent: TxMock['securityAuditEvent'];
+  $executeRaw: ReturnType<typeof vi.fn>;
   $transaction: ReturnType<typeof vi.fn>;
 };
 
@@ -69,10 +71,12 @@ function prisma(overrides: {
     securityAuditEvent: {
       create: vi.fn(async () => {}),
     },
+    $executeRaw: vi.fn(async () => 1),
   };
   return {
     voiceTariff: tx.voiceTariff,
     securityAuditEvent: tx.securityAuditEvent,
+    $executeRaw: tx.$executeRaw,
     $transaction: vi.fn(async (work: (tx: TxMock) => Promise<unknown>) => work(tx)),
   };
 }
@@ -272,6 +276,7 @@ describe('VoiceTariffService', () => {
           effectiveUntil: null,
           provider: 'at',
           createdById: 'user-1',
+          createdByMembershipUserId: 'user-1',
         },
         select: { id: true },
       });
@@ -279,9 +284,31 @@ describe('VoiceTariffService', () => {
   });
 
   describe('createTariff', () => {
+    it('returns the existing draft for an identical retry without creating or auditing again', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.findFirst.mockResolvedValueOnce({ id: 'already-created' });
+
+      const result = await service.createTariff(ORG, 'user-1', {
+        name: 'New',
+        currency: 'UGX',
+        ratePerSecondMinor: 10n,
+        customerChargeMinor: 1000n,
+        effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+        effectiveUntil: null,
+        provider: 'generic',
+      });
+
+      expect(result).toEqual({ id: 'already-created' });
+      expect(prisma.voiceTariff.create).not.toHaveBeenCalled();
+      expect(prisma.securityAuditEvent.create).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).toHaveBeenCalled();
+    });
+
     it('throws tariff_overlap when an approved tariff already covers the period', async () => {
       const { service, prisma } = buildService();
-      prisma.voiceTariff.findFirst.mockResolvedValue(APPROVED_TARIFF);
+      prisma.voiceTariff.findFirst
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValue(APPROVED_TARIFF);
 
       await expect(
         service.createTariff(ORG, 'user-1', {
@@ -324,6 +351,7 @@ describe('VoiceTariffService', () => {
           effectiveUntil: null,
           provider: 'at',
           createdById: 'user-1',
+          createdByMembershipUserId: 'user-1',
         },
         select: { id: true },
       });
@@ -358,6 +386,53 @@ describe('VoiceTariffService', () => {
           outcome: 'SUCCESS',
         }),
       });
+    });
+
+    it('keeps a platform actor as the creator without pretending it is a tenant member', async () => {
+      const { service, prisma } = buildService();
+      prisma.voiceTariff.create.mockResolvedValue({ id: 'platform-tariff' });
+
+      await service.createTariff(
+        ORG,
+        'platform-user',
+        {
+          name: 'Platform draft',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'generic',
+        },
+        'PLATFORM',
+      );
+
+      expect(prisma.voiceTariff.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          createdById: 'platform-user',
+          createdByMembershipUserId: null,
+        }),
+        select: { id: true },
+      });
+    });
+
+    it('does not commit a tariff when the audit insert fails', async () => {
+      const { service, prisma } = buildService();
+      prisma.securityAuditEvent.create.mockRejectedValue(new Error('audit unavailable'));
+
+      await expect(
+        service.createTariff(ORG, 'user-1', {
+          name: 'Audit failure',
+          currency: 'UGX',
+          ratePerSecondMinor: 10n,
+          customerChargeMinor: 0n,
+          effectiveFrom: new Date('2026-06-01T00:00:00Z'),
+          effectiveUntil: null,
+          provider: 'generic',
+        }),
+      ).rejects.toThrow('audit unavailable');
+      expect(prisma.voiceTariff.create).toHaveBeenCalled();
+      expect(prisma.$transaction).toHaveBeenCalled();
     });
   });
 
