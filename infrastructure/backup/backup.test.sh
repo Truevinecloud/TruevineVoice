@@ -99,7 +99,14 @@ make_key() {
   # The repository's recipient contract is the classic native X25519 form.
   # age 1.4 defaults to a post-quantum recipient that older production age
   # clients cannot parse and that validate_config intentionally rejects.
-  age-keygen -pq=false -o "$1" >/dev/null 2>&1
+  # Ubuntu's currently packaged age predates the -pq option and already
+  # defaults to the classic form, so keep the runtime test portable across
+  # both versions instead of treating an older client as unavailable.
+  if age-keygen --help 2>&1 | grep -q -- '-pq'; then
+    age-keygen -pq=false -o "$1" >/dev/null 2>&1
+  else
+    age-keygen -o "$1" >/dev/null 2>&1
+  fi
   chmod 600 "$1"
 }
 
