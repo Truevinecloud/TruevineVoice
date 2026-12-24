@@ -74,6 +74,26 @@ async function assertNoApprovedOverlap(
   }
 }
 
+function tariffCreateRetryKey(
+  organizationId: string,
+  actorUserId: string,
+  auditScope: TariffAuditScope,
+  input: CreateTariffInput,
+): string {
+  return JSON.stringify([
+    organizationId,
+    actorUserId,
+    auditScope,
+    input.name,
+    input.currency,
+    input.ratePerSecondMinor.toString(),
+    input.customerChargeMinor.toString(),
+    input.effectiveFrom.toISOString(),
+    input.effectiveUntil?.toISOString() ?? null,
+    input.provider,
+  ]);
+}
+
 export interface TariffPrice {
   readonly tariff: ApprovedTariff;
   readonly estimatedSecondsPerCall: number;
@@ -166,6 +186,34 @@ export class VoiceTariffService {
     assertMinorInRange(input.ratePerSecondMinor, 'ratePerSecondMinor');
     assertMinorInRange(input.customerChargeMinor, 'customerChargeMinor');
     return this.prisma.$transaction(async (tx) => {
+      // A lost response or a client retry must not create a second identical
+      // draft. The transaction-scoped advisory lock closes the race between
+      // the lookup and insert without adding a second business idempotency
+      // table for this non-paid operation.
+      const retryKey = tariffCreateRetryKey(
+        organizationId,
+        createdByUserId,
+        auditScope,
+        input,
+      );
+      await tx.$executeRaw`SELECT 1::int FROM (SELECT pg_advisory_xact_lock(hashtextextended(${retryKey}, 0)) AS lock) AS advisory_lock`;
+      const existingDraft = await tx.voiceTariff.findFirst({
+        where: {
+          organizationId,
+          createdById: createdByUserId,
+          status: 'DRAFT',
+          name: input.name,
+          currency: input.currency,
+          ratePerSecondMinor: input.ratePerSecondMinor,
+          customerChargeMinor: input.customerChargeMinor,
+          effectiveFrom: input.effectiveFrom,
+          effectiveUntil: input.effectiveUntil,
+          provider: input.provider,
+        },
+        select: { id: true },
+      });
+      if (existingDraft) return { id: existingDraft.id };
+
       await assertNoApprovedOverlap(
         tx,
         organizationId,
@@ -185,6 +233,8 @@ export class VoiceTariffService {
           effectiveUntil: input.effectiveUntil,
           provider: input.provider,
           createdById: createdByUserId,
+          createdByMembershipUserId:
+            auditScope === 'ORGANIZATION' ? createdByUserId : null,
         },
         select: { id: true },
       });

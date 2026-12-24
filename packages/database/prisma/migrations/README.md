@@ -8,6 +8,7 @@ Prisma stores one folder per migration in this directory.
 | `20261021120000_call_persistence` | Existing `contacts`, campaign recipients and call history |
 | `20261022120000_contacts_groups_import_w2_02` | Additive contact management fields, groups and resumable imports |
 | `20261220090000_campaign_activation_idempotency` | Durable organization-scoped activation request keys |
+| `20261223190000_platform_tariff_creator` | Separate platform actor provenance from tenant membership provenance on voice tariffs |
 
 W2-02 extends the existing `contacts` table; it does not recreate or replace the
 campaign contact model. Its migration is listed in the W2-02 release-candidate
@@ -32,9 +33,10 @@ Rules that apply to every migration in this repository:
 
 ## Production
 
-**Adding a migration blocks production deployment.** `assertNoMigrations` in
-`infrastructure/scripts/deploy.mjs` refuses to deploy a tree whose migrations
-directory contains anything but this file. The check is intentional.
+**Adding a migration blocks production deployment until it is reviewed.**
+`assertReviewedMigrations` in `infrastructure/scripts/deploy.mjs` refuses to
+deploy a tree whose migrations directory is not an exact match for the reviewed
+migration manifest. The check is intentional.
 
 The reviewed SQL, backward-compatibility argument, rollback and supervised
 execution plan for `20261014042915_tenancy_core` are in

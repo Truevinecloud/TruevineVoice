@@ -548,6 +548,47 @@ describe('TariffController platform tariff writes', () => {
     );
   });
 
+  it('normalizes an empty provider to the provider-neutral default', async () => {
+    const { controller, tariff } = makeController();
+
+    await controller.createPlatformTariff(
+      ORG_ID,
+      makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+      { ...TARIFF_BODY, provider: '' },
+    );
+
+    expect(tariff.createTariff).toHaveBeenCalledWith(
+      ORG_ID,
+      'user-1',
+      expect.objectContaining({ provider: 'generic' }),
+      'PLATFORM',
+    );
+  });
+
+  it('keeps PostgreSQL INT64 tariff amounts exact when parsing a platform write', async () => {
+    const { controller, tariff } = makeController();
+
+    await controller.createPlatformTariff(
+      ORG_ID,
+      makePrincipal({ platformRole: 'PLATFORM_OWNER' }),
+      {
+        ...TARIFF_BODY,
+        ratePerSecondMinor: '9007199254740993',
+        customerChargeMinor: '9223372036854775807',
+      },
+    );
+
+    expect(tariff.createTariff).toHaveBeenCalledWith(
+      ORG_ID,
+      'user-1',
+      expect.objectContaining({
+        ratePerSecondMinor: 9007199254740993n,
+        customerChargeMinor: 9223372036854775807n,
+      }),
+      'PLATFORM',
+    );
+  });
+
   it('refuses an organization that does not exist', async () => {
     const { controller, tariff } = makeController({
       organizationStore: { findOrganizationById: vi.fn().mockResolvedValue(undefined) },

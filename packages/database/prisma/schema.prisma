@@ -194,6 +194,7 @@ model User {
   identityAuditEvents           IdentityAuditEvent[]
   platformOwnerBootstrap        PlatformOwnerBootstrap?
   campaignsCreated              Campaign[]
+  voiceTariffsCreated           VoiceTariff[]                  @relation("VoiceTariffUserCreator")
   paymentProviderConfigurations PaymentProviderConfiguration[] @relation("PaymentProviderConfiguredBy")
   emailProvidersCreated         EmailProviderConfiguration[]   @relation("EmailProviderCreatedBy")
   emailProvidersUpdated         EmailProviderConfiguration[]   @relation("EmailProviderUpdatedBy")
@@ -554,7 +555,7 @@ model Membership {
   audioAssetsCreated      AudioAsset[]
   audioAssetOperations    AudioAssetOperation[]
   audioAssetUsage         AudioAssetUsage[]
-  voiceTariffsCreated     VoiceTariff[]
+  voiceTariffsCreated     VoiceTariff[]         @relation("VoiceTariffMembershipCreator")
   roleAssignments         RoleAssignment[]
 
   @@id([organizationId, userId])
@@ -683,14 +684,19 @@ model VoiceTariff {
   effectiveUntil      DateTime?         @map("effective_until") @db.Timestamptz(3)
   provider            String            @db.VarChar(32)
   createdById         String            @map("created_by_user_id") @db.Uuid
+  /// Null only for platform-created tariffs. When present, this is the
+  /// organization membership through which a customer-authority creator acted.
+  createdByMembershipUserId String?     @map("created_by_membership_user_id") @db.Uuid
   createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  creator      Membership   @relation(fields: [organizationId, createdById], references: [organizationId, userId], onDelete: Restrict)
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  creator           User         @relation("VoiceTariffUserCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  creatorMembership Membership?  @relation("VoiceTariffMembershipCreator", fields: [organizationId, createdByMembershipUserId], references: [organizationId, userId], onDelete: Restrict)
 
   @@id([organizationId, id])
   @@index([organizationId, status, effectiveFrom, effectiveUntil], map: "voice_tariffs_org_status_effective_idx")
+  @@index([organizationId, createdByMembershipUserId])
   @@map("voice_tariffs")
 }
 
