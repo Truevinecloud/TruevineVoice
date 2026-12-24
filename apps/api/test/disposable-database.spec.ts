@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertConnectedToDisposableDatabase,
   assertDisposableDatabase,
+  configuredDisposableDatabasePort,
   isDisposableDatabaseName,
   isLoopbackHostname,
   ISOLATED_QA_DATABASE,
@@ -45,6 +46,13 @@ const expected: DisposableDatabase = {
 };
 
 describe('assertDisposableDatabase', () => {
+  it('uses the explicitly configured Compose port for an isolated run', () => {
+    vi.stubEnv('POSTGRES_PORT', '55433');
+    const isolated = SHARED.replace(':55432', ':55433');
+    expect(configuredDisposableDatabasePort()).toBe('55433');
+    expect(assertDisposableDatabase(isolated, 'test').port).toBe('55433');
+  });
+
   it('accepts the shared development database in the test environment', () => {
     expect(assertDisposableDatabase(SHARED, 'test')).toEqual(expected);
   });
