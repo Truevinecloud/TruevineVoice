@@ -182,7 +182,8 @@ describe('backup preconditions', () => {
   });
 
   it('validates the storage backend choice', () => {
-    expect(common).toMatch(/BACKUP_STORE must be 's3' or 'local'/);
+    expect(common).toMatch(/BACKUP_STORE must be 's3', 'local' or 'local-encrypted'/);
+    expect(common).toContain('local|local-encrypted');
   });
 
   it('uses distinct exit codes so monitoring can tell failures apart', () => {

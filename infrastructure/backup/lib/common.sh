@@ -84,7 +84,8 @@ validate_config() {
     [[ "$BACKUP_RECIPIENT" =~ ^age1[0-9a-z]{58}$ ]] \
       || die "$EXIT_PRECONDITION" "public recipient file must contain one native age recipient"
   else
-    [ "${BACKUP_STORE:-}" = local ] || die "$EXIT_PRECONDITION" "public recipient file is required for off-site backup"
+    [ "${BACKUP_STORE:-}" = local ] \
+      || die "$EXIT_PRECONDITION" "public recipient file is required for encrypted recovery backup"
   [ -n "${BACKUP_KEYFILE:-}" ] || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE is not set"
   [ -f "$BACKUP_KEYFILE" ]     || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE does not exist: $BACKUP_KEYFILE"
   [ -r "$BACKUP_KEYFILE" ]     || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE is not readable"
@@ -107,8 +108,8 @@ validate_config() {
   fi
 
   case "${BACKUP_STORE:-}" in
-    s3|local) : ;;
-    *) die "$EXIT_PRECONDITION" "BACKUP_STORE must be 's3' or 'local' (got '${BACKUP_STORE:-unset}')" ;;
+    s3|local|local-encrypted) : ;;
+    *) die "$EXIT_PRECONDITION" "BACKUP_STORE must be 's3', 'local' or 'local-encrypted' (got '${BACKUP_STORE:-unset}')" ;;
   esac
   if [ "${BACKUP_STORE:-}" = "s3" ]; then
     require_cmd aws
@@ -234,7 +235,7 @@ assert_no_secrets() {
 store_put() {
   local file=$1 key=$2
   case "$BACKUP_STORE" in
-    local)
+    local|local-encrypted)
       mkdir -p "$BACKUP_LOCAL_DIR/$(dirname "$key")"
       cp "$file" "$BACKUP_LOCAL_DIR/$key" || die "$EXIT_UPLOAD" "local store: copy failed"
       ;;
@@ -252,7 +253,7 @@ store_put() {
 store_get() {
   local key=$1 file=$2
   case "$BACKUP_STORE" in
-    local)
+    local|local-encrypted)
       [ -f "$BACKUP_LOCAL_DIR/$key" ] || die "$EXIT_VERIFY" "local store: object not found: $key"
       cp "$BACKUP_LOCAL_DIR/$key" "$file" || die "$EXIT_VERIFY" "local store: copy failed"
       ;;
@@ -268,7 +269,7 @@ store_get() {
 store_exists() {
   local key=$1
   case "$BACKUP_STORE" in
-    local) [ -f "$BACKUP_LOCAL_DIR/$key" ] ;;
+    local|local-encrypted) [ -f "$BACKUP_LOCAL_DIR/$key" ] ;;
     s3)
       local args=(s3api head-object --bucket "$BACKUP_BUCKET" --key "$key")
       [ -n "${BACKUP_S3_ENDPOINT:-}" ] && args+=(--endpoint-url "$BACKUP_S3_ENDPOINT")
@@ -281,7 +282,7 @@ store_exists() {
 store_list() {
   local prefix=$1
   case "$BACKUP_STORE" in
-    local)
+    local|local-encrypted)
       local d="$BACKUP_LOCAL_DIR/$prefix"
       [ -d "$d" ] || return 0
       ( cd "$BACKUP_LOCAL_DIR" && find "$prefix" -type f | sed "s#^$prefix/##" | sort )

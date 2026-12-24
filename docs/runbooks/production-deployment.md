@@ -241,13 +241,13 @@ These are read by the API and/or worker. Set them in the shared server `.env`
 
 Valid/expected combinations (fail-closed):
 
-| Runtime enabled | Env | Prod auth | Emergency stop | Execution mode | Expected |
-|---|---|---:|---:|---|---|
-| false | (any) | any | any | disabled | Worker stable; fake/no stored-provider dispatch; no outbound provider calls. |
-| true | SANDBOX/PRODUCTION | as required | true | disabled | Worker stable (no boot crash); readiness not-ready `emergency_stop_active`; outbound blocked. |
-| true | missing/invalid | any | any | disabled | Worker stable; readiness not-ready `configuration_*`; outbound blocked at call boundary. |
-| true | PRODUCTION | false | false | disabled/local | Activation/readiness blocked by production gate; no outbound prod dispatch until authorized+activated. |
-| true | PRODUCTION | true | false | local | Controlled execution possible only after provider is verified+activated and campaign preflight passes. |
+| Runtime enabled | Env                |   Prod auth | Emergency stop | Execution mode | Expected                                                                                               |
+| --------------- | ------------------ | ----------: | -------------: | -------------- | ------------------------------------------------------------------------------------------------------ |
+| false           | (any)              |         any |            any | disabled       | Worker stable; fake/no stored-provider dispatch; no outbound provider calls.                           |
+| true            | SANDBOX/PRODUCTION | as required |           true | disabled       | Worker stable (no boot crash); readiness not-ready `emergency_stop_active`; outbound blocked.          |
+| true            | missing/invalid    |         any |            any | disabled       | Worker stable; readiness not-ready `configuration_*`; outbound blocked at call boundary.               |
+| true            | PRODUCTION         |       false |          false | disabled/local | Activation/readiness blocked by production gate; no outbound prod dispatch until authorized+activated. |
+| true            | PRODUCTION         |        true |          false | local          | Controlled execution possible only after provider is verified+activated and campaign preflight passes. |
 
 Never auto-release queued campaigns when configuration becomes available. Clear
 emergency stop / enable execution only with explicit operator authorization.
@@ -479,17 +479,17 @@ environment values or secrets.
 
 The default hard requirements are:
 
-| Setting | Default | Purpose |
-|---|---:|---|
-| `minFreeBytes` | `10GiB` | Operational free-space reserve after estimated work |
-| `minFreeInodes` | `250000` | Operational inode reserve |
-| `minAvailableMemoryBytes` | `2GiB` | Uses Linux `MemAvailable`, not raw free memory |
-| `minAvailableSwapBytes` | `0` | Swap is measured; installations may raise this requirement |
-| `estimatedDependencyBytes` | `4GiB` | npm dependency-install allowance |
-| `estimatedBuildBytes` | `2GiB` | Package and four-application build allowance |
-| `estimatedTemporaryBytes` | `2GiB` | Archive/build/migration temporary allowance |
-| `estimatedDependencyInodes` | `250000` | Dependency inode allowance |
-| `estimatedBuildInodes` | `100000` | Build inode allowance |
+| Setting                     |  Default | Purpose                                                    |
+| --------------------------- | -------: | ---------------------------------------------------------- |
+| `minFreeBytes`              |  `10GiB` | Operational free-space reserve after estimated work        |
+| `minFreeInodes`             | `250000` | Operational inode reserve                                  |
+| `minAvailableMemoryBytes`   |   `2GiB` | Uses Linux `MemAvailable`, not raw free memory             |
+| `minAvailableSwapBytes`     |      `0` | Swap is measured; installations may raise this requirement |
+| `estimatedDependencyBytes`  |   `4GiB` | npm dependency-install allowance                           |
+| `estimatedBuildBytes`       |   `2GiB` | Package and four-application build allowance               |
+| `estimatedTemporaryBytes`   |   `2GiB` | Archive/build/migration temporary allowance                |
+| `estimatedDependencyInodes` | `250000` | Dependency inode allowance                                 |
+| `estimatedBuildInodes`      | `100000` | Build inode allowance                                      |
 
 The inode and resource allowances are conservative starting values. Before
 production activation, perform the read-only VPS capacity verification and
@@ -555,6 +555,25 @@ that exact SHA and still refuses a commit that is not the tip of `main`.
 GitHub's `production` environment should independently require designated
 reviewers and allow only `main`; configuring those live settings is a separate
 operator action and is not part of the workflow code change.
+
+### Temporary migration-safety exception — proposed, not in force
+
+The one-time owner-workstation procedure is proposed in
+[`ADR 0044`](../adr/0044-temporary-migration-safety-recovery.md) and
+[`temporary-migration-safety-recovery.md`](./temporary-migration-safety-recovery.md).
+It is not a waiver and does not authorize dispatch by itself. It may be used
+only if that ADR is formally accepted for the named release and migration,
+the required Platform Owner, Tech Lead/DevOps and Security approvals are
+recorded, and the evidence package proves encrypted backup, checksums,
+verify-only recovery, populated isolated restore, restore-forward migration,
+integrity, capacity and ownership-checked cleanup.
+
+This exception does not mark W1-10 or W6-03 accepted, does not create a
+deployment input, does not weaken any CI/CD or protected-environment gate, and
+does not permit direct production SQL or a manual migration. The normal exact
+SHA, main-push CI, migration allow-list, explicit migration approval,
+`authorize_production=true`, protected environment review and current release
+authorization remain mandatory.
 The switch deletes and restarts only the four managed processes; unrelated PM2
 applications on the deployment account's daemon are never touched. Process
 restarts briefly interrupt each application; this is not a zero-downtime

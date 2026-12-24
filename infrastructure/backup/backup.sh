@@ -12,9 +12,9 @@
 #
 # Required environment:
 #   BACKUP_RECIPIENT_FILE path to a file containing one public age recipient
-#   BACKUP_STORE     s3 | local
+#   BACKUP_STORE     s3 | local | local-encrypted
 #   BACKUP_BUCKET    bucket name                     (BACKUP_STORE=s3)
-#   BACKUP_LOCAL_DIR directory simulating the bucket (BACKUP_STORE=local)
+#   BACKUP_LOCAL_DIR directory simulating the bucket (local stores)
 #
 # Optional:
 #   BACKUP_S3_ENDPOINT    custom S3 endpoint (MinIO and other S3-compatible)
@@ -66,8 +66,9 @@ main() {
     docker|host) : ;;
     *) die "$EXIT_PRECONDITION" "BACKUP_PG_MODE must be 'docker' or 'host' (got '$PG_MODE')" ;;
   esac
-  if [ "$BACKUP_STORE" = s3 ] && [ "$PG_MODE" != host ]; then
-    die "$EXIT_PRECONDITION" "off-site backup requires native PostgreSQL host mode"
+  if { [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; } &&
+      [ "$PG_MODE" != host ]; then
+    die "$EXIT_PRECONDITION" "encrypted recovery backup requires native PostgreSQL host mode"
   fi
   # A single EXIT handler: bash keeps only the last trap set for a signal, so
   # staging cleanup and failure reporting have to live in one function.
@@ -85,9 +86,9 @@ main() {
       || die "$EXIT_DUMP" "could not record PostgreSQL server version"
     [[ "$server_version" =~ ^[0-9]+$ ]] || die "$EXIT_DUMP" "invalid PostgreSQL server version"
     dump_version=$("${pg_bin}pg_dump" --version)
-    if [ "$BACKUP_STORE" = s3 ]; then
+    if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
       [[ "$server_version" =~ ^18[0-9]{4}$ && "$dump_version" =~ ^pg_dump\ \(PostgreSQL\)\ 18\. ]] \
-        || die "$EXIT_DUMP" "off-site backup requires a PostgreSQL 18 server and dump client"
+        || die "$EXIT_DUMP" "encrypted recovery backup requires a PostgreSQL 18 server and dump client"
     fi
     log "PostgreSQL server_version_num=$server_version dump client=$dump_version"
     if ! PGPASSWORD="${BACKUP_PG_PASSWORD:-}" "${pg_bin}pg_dump" \
@@ -158,7 +159,7 @@ JSON
   # ------------------------------------------------------------ 4. upload
   local dump_key="$KEY_PREFIX/$TIMESTAMP.dump.age"
   local manifest_upload="$manifest"
-  if [ "$BACKUP_STORE" = s3 ]; then
+  if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
     manifest_upload="$manifest.age"
     encrypt_stream "$manifest_upload" < "$manifest"
     rm -f "$manifest"

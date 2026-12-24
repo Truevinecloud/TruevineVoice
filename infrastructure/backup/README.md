@@ -14,10 +14,16 @@ published last, records source PostgreSQL version evidence and binds archive
 sizes and checksums to the selected timestamp and database. The service checks
 the remote ciphertext against its local ciphertext before reporting success.
 
-| Prefix | Object |
-| --- | --- |
-| `prod/postgres/` | `<timestamp>.dump.age` |
-| `prod/config/` | `config-<timestamp>.tar.gz.age` |
+The ordinary `BACKUP_STORE=local` backend is a plaintext-manifest simulation
+used by development tests. The proposed one-time workstation procedure uses
+`BACKUP_STORE=local-encrypted` instead; it keeps the filesystem store but
+encrypts and verifies the manifest as well. This is not a replacement for the
+approved off-host W1-10 destination or evidence that W1-10 is complete.
+
+| Prefix           | Object                          |
+| ---------------- | ------------------------------- |
+| `prod/postgres/` | `<timestamp>.dump.age`          |
+| `prod/config/`   | `config-<timestamp>.tar.gz.age` |
 | `prod/postgres/` | `<timestamp>.manifest.json.age` |
 
 The configuration bundle includes the reviewed nonsecret deployment and host
@@ -55,14 +61,14 @@ only after the external bucket, signer, custody and recovery approvals exist.
 The prepared [independent-host provisioning runbook](../../docs/runbooks/backup-host-provisioning.md)
 documents the plan-first, approval-bound scripts:
 
-| Script | Purpose |
-| --- | --- |
-| `provision-host.sh` | Harden a dedicated AMD64/ARM64 signer or recovery host |
-| `generate-host-manifest.sh` | Create a role-specific non-secret artifact manifest |
-| `install-backup-role.sh` | Install reviewed tooling and private role files by path |
+| Script                         | Purpose                                                            |
+| ------------------------------ | ------------------------------------------------------------------ |
+| `provision-host.sh`            | Harden a dedicated AMD64/ARM64 signer or recovery host             |
+| `generate-host-manifest.sh`    | Create a role-specific non-secret artifact manifest                |
+| `install-backup-role.sh`       | Install reviewed tooling and private role files by path            |
 | `install-signer-ssh-client.sh` | Install production's pinned signer SSH boundary without connecting |
-| `accept-backup-host.sh` | Read-only host, SSH, firewall and file-permission acceptance |
-| `measure-host-capacity.sh` | Read-only recovery capacity calculation with safety margin |
+| `accept-backup-host.sh`        | Read-only host, SSH, firewall and file-permission acceptance       |
+| `measure-host-capacity.sh`     | Read-only recovery capacity calculation with safety margin         |
 
 All mutating scripts require `--apply` plus an expiring owner approval record.
 They do not provision cloud resources, create credentials, enable backup timers

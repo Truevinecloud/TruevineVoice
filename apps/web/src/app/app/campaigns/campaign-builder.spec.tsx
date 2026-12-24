@@ -171,6 +171,7 @@ describe('CampaignBuilder', () => {
     await mount(baseCampaign);
 
     const schedule = host!.querySelector<HTMLInputElement>('#campaign-scheduled-at')!;
+    const futureSchedule = localDateTimeValue(new Date(Date.now() + 30 * 60_000).toISOString());
     // Regression for the UTC-in-a-local-control bug. The helper's own spec
     // proves it uses local getters; here the editor must simply display the
     // helper's value. Under a UTC runner local and UTC clocks legitimately
@@ -178,7 +179,7 @@ describe('CampaignBuilder', () => {
     expect(schedule.value).toBe(localDateTimeValue(baseCampaign.scheduledAt));
 
     await act(async () => {
-      setInputValue(schedule, '2026-12-24T09:15');
+      setInputValue(schedule, futureSchedule);
     });
 
     const form = host!.querySelector('form')!;
@@ -189,7 +190,7 @@ describe('CampaignBuilder', () => {
     const patch = requests.find((request) => request.url.endsWith('/campaigns/campaign-id'));
     expect(patch).toBeDefined();
     const body = patch!.body as { scheduledAt: string; audienceGroupIds: string[] };
-    expect(body.scheduledAt).toBe(new Date('2026-12-24T09:15').toISOString());
+    expect(body.scheduledAt).toBe(new Date(futureSchedule).toISOString());
     expect(body.scheduledAt).toMatch(/Z$/);
     expect(body.audienceGroupIds).toEqual(['group-1']);
     expect(onSaved).toHaveBeenCalledTimes(1);

@@ -49,8 +49,8 @@ done
 log "restore command starting"
 
 case "${BACKUP_STORE:-}" in
-  s3|local) : ;;
-  *) die "$EXIT_PRECONDITION" "BACKUP_STORE must be 's3' or 'local'" ;;
+  s3|local|local-encrypted) : ;;
+  *) die "$EXIT_PRECONDITION" "BACKUP_STORE must be 's3', 'local' or 'local-encrypted'" ;;
 esac
 [ -n "${BACKUP_KEYFILE:-}" ] || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE is not set"
 [ -f "$BACKUP_KEYFILE" ]     || die "$EXIT_PRECONDITION" "BACKUP_KEYFILE does not exist"
@@ -90,9 +90,9 @@ trap restore_exit_cleanup EXIT
 # KEY_PREFIX and CONFIG_PREFIX are set once by lib/common.sh; redeclaring them
 # here fails with "readonly variable" and aborts the run.
 
-manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json$'
-if [ "$BACKUP_STORE" = s3 ]; then
-  manifest_pattern='^[0-9]{8}T[0-9]{6}Z\.manifest\.json\.age$'
+manifest_pattern='^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\.manifest\.json$'
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
+  manifest_pattern='^[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z\.manifest\.json\.age$'
 fi
 
 if [ "$DO_LIST" = 1 ]; then
@@ -126,7 +126,7 @@ log "selected backup: $BACKUP_TS"
 
 DUMP_KEY="$KEY_PREFIX/$BACKUP_TS.dump.age"
 MANIFEST_KEY="$KEY_PREFIX/$BACKUP_TS.manifest.json"
-if [ "$BACKUP_STORE" = s3 ]; then
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
   MANIFEST_KEY="$MANIFEST_KEY.age"
 fi
 store_exists "$DUMP_KEY" || die "$EXIT_VERIFY" "backup object not found: $DUMP_KEY"
@@ -138,7 +138,7 @@ cipher="$BACKUP_WORK_DIR/$BACKUP_TS.dump.age"
 manifest="$BACKUP_WORK_DIR/$BACKUP_TS.manifest.json"
 log "downloading ciphertext"
 store_get "$DUMP_KEY" "$cipher"
-if [ "$BACKUP_STORE" = s3 ]; then
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
   store_get "$MANIFEST_KEY" "$manifest.age"
   decrypt_file "$manifest.age" "$manifest"
   store_get "$CONFIG_PREFIX/config-$BACKUP_TS.tar.gz.age" "$BACKUP_WORK_DIR/config.tar.gz.age"
@@ -171,7 +171,7 @@ manifest_cipher=$(node -e 'const m=JSON.parse(require("fs").readFileSync(process
 [ "$manifest_format" = PGDMP ] && [ "$manifest_encrypted" = true ] && [ "$manifest_cipher" = "age/ChaCha20-Poly1305" ] \
   || die "$EXIT_VERIFY" "manifest does not identify an encrypted custom-format dump"
 log "backup creation timestamp: $manifest_timestamp"
-if [ "$BACKUP_STORE" = s3 ]; then
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
   version_evidence=$(node -e '
     const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
     if (typeof manifest.server_version_num !== "string" ||
@@ -230,9 +230,9 @@ if [ "$DO_RESTORE" = 0 ]; then
   require_cmd "$restore_client"
   restore_client_version=$("$restore_client" --version 2>/dev/null) \
     || die "$EXIT_VERIFY" "could not record restore client version"
-  if [ "$BACKUP_STORE" = s3 ]; then
+  if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
     [[ "$restore_client_version" =~ ^pg_restore\ \(PostgreSQL\)\ 18\. ]] \
-      || die "$EXIT_VERIFY" "off-site verification requires a PostgreSQL 18 restore client"
+      || die "$EXIT_VERIFY" "encrypted recovery verification requires a PostgreSQL 18 restore client"
   fi
   log "restore client: $restore_client_version"
   toc_out=$("$restore_client" --list < "$plain" 2>/dev/null) \
@@ -254,9 +254,9 @@ fi
 log "restoring into an isolated instance (production is not touched)"
 PINNED_PG_IMAGE=postgres:18.7-alpine@sha256:ff64c9e3bdf8e2120107d3559de8db314e8305f7e38c5105903c6295876738ff
 PG_IMAGE="${BACKUP_PG_IMAGE:-$PINNED_PG_IMAGE}"
-if [ "$BACKUP_STORE" = s3 ]; then
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then
   [ "$PG_IMAGE" = "$PINNED_PG_IMAGE" ] \
-    || die "$EXIT_PRECONDITION" "off-site restore requires a reviewed PostgreSQL 18.7 Alpine image digest"
+    || die "$EXIT_PRECONDITION" "encrypted recovery restore requires a reviewed PostgreSQL 18.7 Alpine image digest"
 fi
 PG_DB="${BACKUP_PG_DB:-truevine_voice}"
 [[ "$BACKUP_TS" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] \
@@ -365,7 +365,8 @@ done
 isolated_version=$(docker exec "$RESTORE_CONTAINER_ID" psql -XAt -U postgres -d "$PG_DB" -c 'SHOW server_version_num' 2>/dev/null) \
   || die "$EXIT_VERIFY" "could not record isolated server version"
 [[ "$isolated_version" =~ ^[0-9]+$ ]] || die "$EXIT_VERIFY" "invalid isolated server version"
-if [ "$BACKUP_STORE" = s3 ] && [ "$isolated_version" != 180007 ]; then
+if { [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; } &&
+   [ "$isolated_version" != 180007 ]; then
   die "$EXIT_VERIFY" "isolated PostgreSQL server is not the approved 18.7 release"
 fi
 log "isolated PostgreSQL server_version_num=$isolated_version"

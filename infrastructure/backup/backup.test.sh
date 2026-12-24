@@ -96,7 +96,10 @@ fi
 
 make_key() {
   command -v age-keygen >/dev/null 2>&1 || return 1
-  age-keygen -o "$1" >/dev/null 2>&1
+  # The repository's recipient contract is the classic native X25519 form.
+  # age 1.4 defaults to a post-quantum recipient that older production age
+  # clients cannot parse and that validate_config intentionally rejects.
+  age-keygen -pq=false -o "$1" >/dev/null 2>&1
   chmod 600 "$1"
 }
 
@@ -402,6 +405,32 @@ SH
     fi
   else
     bad "native encrypted upload contract failed (exit $rc)"
+  fi
+
+  echo
+  echo "=== 4a. local-encrypted store encrypts and verifies the manifest ==="
+  encrypted_store="$WORK/local-encrypted-store"
+  encrypted_out=$(env -u BACKUP_KEYFILE PATH="$WORK/native-bin:$PATH" \
+    BACKUP_STORE=local-encrypted BACKUP_LOCAL_DIR="$encrypted_store" \
+    BACKUP_RECIPIENT_FILE="$WORK/recipient.txt" BACKUP_PG_MODE=host \
+    BACKUP_PG_BIN_DIR="$WORK/native-bin" BACKUP_CONFIG_SOURCE="$WORK/native-config" \
+    BACKUP_STATUS_FILE="$WORK/local-encrypted-status.json" bash "$BACKUP" 2>&1); rc=$?
+  encrypted_manifest=$(find "$encrypted_store" -name '*.manifest.json.age' -type f | head -1)
+  plaintext_manifest=$(find "$encrypted_store" -name '*.manifest.json' -type f)
+  if [ "$rc" = 0 ] && [ -n "$encrypted_manifest" ] && [ -z "$plaintext_manifest" ]; then
+    ok "local-encrypted store publishes an encrypted manifest"
+    encrypted_ts=$(basename "$encrypted_manifest" .manifest.json.age)
+    encrypted_verify=$(BACKUP_STORE=local-encrypted BACKUP_LOCAL_DIR="$encrypted_store" \
+      BACKUP_PG_BIN_DIR="$WORK/native-bin" bash "$RESTORE" --backup "$encrypted_ts" 2>&1); rc=$?
+    if [ "$rc" = 0 ] && [[ "$encrypted_verify" = *"VERIFY OK"* ]]; then
+      ok "local-encrypted manifest and archives verify successfully"
+    else
+      bad "local-encrypted restore verification failed (exit $rc)"
+      printf '%s\n' "$encrypted_verify" | sed 's/^/        /'
+    fi
+  else
+    bad "local-encrypted store did not publish only an encrypted manifest (exit $rc)"
+    printf '%s\n' "$encrypted_out" | sed 's/^/        /'
   fi
 
   echo

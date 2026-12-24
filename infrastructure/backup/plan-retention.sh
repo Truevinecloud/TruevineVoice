@@ -18,14 +18,14 @@ case "${1:-}" in
 esac
 case "${BACKUP_STORE:-}" in
   s3) : "${BACKUP_BUCKET:?required}" ;;
-  local) : "${BACKUP_LOCAL_DIR:?required}" ;;
+  local|local-encrypted) : "${BACKUP_LOCAL_DIR:?required}" ;;
   *) die "$EXIT_PRECONDITION" "invalid retention store" ;;
 esac
 postgres=$(store_list "$KEY_PREFIX")
 configs=$(store_list "$CONFIG_PREFIX")
 now=$(date -u +%Y%m%dT%H%M%SZ)
 manifest_suffix=.manifest.json
-if [ "$BACKUP_STORE" = s3 ]; then manifest_suffix+=.age; fi
+if [ "$BACKUP_STORE" = s3 ] || [ "$BACKUP_STORE" = local-encrypted ]; then manifest_suffix+=.age; fi
 complete=()
 while IFS= read -r name; do
   stamp=${name%"$manifest_suffix"}
