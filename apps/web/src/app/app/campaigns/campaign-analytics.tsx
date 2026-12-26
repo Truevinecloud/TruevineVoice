@@ -109,8 +109,12 @@ export function CampaignAnalytics({
           <p className="campaign-detail__eyebrow">Campaign performance</p>
           <h3 id="campaign-analytics-heading">Performance and spend</h3>
         </div>
-        {detail !== null && detail.campaign.attempts > 0 && (
+        {detail !== null && detail.reconciliation.status === 'RECONCILED' && detail.campaign.attempts > 0 ? (
          <StatusBadge tone="info">Billing reconciled</StatusBadge>
+       ) : detail !== null && detail.campaign.attempts > 0 ? (
+         <StatusBadge tone="warning">Billing pending</StatusBadge>
+       ) : (
+         <StatusBadge tone="neutral">No billing activity</StatusBadge>
        )}
       </header>
 
