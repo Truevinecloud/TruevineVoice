@@ -34,6 +34,7 @@ type TxMock = {
     create: ReturnType<typeof vi.fn>;
     findUnique: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+    updateMany: ReturnType<typeof vi.fn>;
   };
   securityAuditEvent: {
     create: ReturnType<typeof vi.fn>;
@@ -60,6 +61,7 @@ function prisma(overrides: {
   const create = overrides.voiceTariffCreate ?? (async () => ({ id: 'new-tariff' }));
   const findUnique = overrides.voiceTariffFindUnique ?? (async () => undefined);
   const update = overrides.voiceTariffUpdate ?? (async () => {});
+  const updateMany = overrides.voiceTariffUpdateMany ?? (async () => ({ count: 1 }));
   const tx: TxMock = {
     voiceTariff: {
       findFirst: vi.fn(findFirst),
@@ -67,6 +69,7 @@ function prisma(overrides: {
       create: vi.fn(create),
       findUnique: vi.fn(findUnique),
       update: vi.fn(update),
+      updateMany: vi.fn(updateMany),
     },
     securityAuditEvent: {
       create: vi.fn(async () => {}),
@@ -569,8 +572,8 @@ describe('VoiceTariffService', () => {
 
       await service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'user-1');
 
-      expect(prisma.voiceTariff.update).toHaveBeenCalledWith({
-        where: { organizationId_id: { organizationId: ORG, id: 'tariff-1' } },
+      expect(prisma.voiceTariff.updateMany).toHaveBeenCalledWith({
+        where: { organizationId: ORG, id: 'tariff-1', status: 'DRAFT' },
         data: { status: 'APPROVED' },
       });
     });
@@ -591,7 +594,7 @@ describe('VoiceTariffService', () => {
         service.updateTariffStatus(ORG, 'tariff-1', 'APPROVED', 'user-1'),
       ).rejects.toThrow(ConflictException);
 
-      expect(prisma.voiceTariff.update).not.toHaveBeenCalled();
+      expect(prisma.voiceTariff.updateMany).not.toHaveBeenCalled();
       expect(prisma.voiceTariff.findFirst).toHaveBeenCalledWith({
         where: {
           organizationId: ORG,
