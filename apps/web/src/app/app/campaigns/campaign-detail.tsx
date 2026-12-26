@@ -235,6 +235,7 @@ export function CampaignDetail({
   const [walletBalance, setWalletBalance] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
 
+  const [activeTab, setActiveTab] = useState<'overview' | 'readiness' | 'analytics' | 'calls'>('readiness');
   const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
 
   useEffect(() => {
@@ -485,6 +486,28 @@ export function CampaignDetail({
         </div>
       </header>
 
+      <nav className="flex flex-wrap gap-2" aria-label="Campaign sections">
+        {[
+          ['overview', 'Overview'],
+          ['readiness', 'Readiness'],
+          ['analytics', 'Analytics'],
+          ['calls', 'Call History'],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              activeTab === value
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+            onClick={() => setActiveTab(value as 'overview' | 'readiness' | 'analytics' | 'calls')}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {error && (
         <p className="notice notice-error campaign-detail__notice" role="alert">
           {error}
@@ -502,7 +525,8 @@ export function CampaignDetail({
         </p>
       )}
 
-      <dl className="campaign-detail__facts !gap-3 !bg-slate-50/70 sm:!gap-4">
+      {activeTab === 'overview' && (
+        <dl className="campaign-detail__facts !gap-3 !bg-slate-50/70 sm:!gap-4">
         <div className="!rounded-xl !border !border-slate-200 !bg-white !p-4">
           <dt>Voice message</dt>
           <dd>
@@ -542,8 +566,9 @@ export function CampaignDetail({
           <dd>{formatDateTime(campaign.updatedAt)}</dd>
         </div>
       </dl>
+      )}
 
-      {draft ? (
+      {activeTab === 'readiness' && (draft ? (
         <div className="campaign-detail__draft !rounded-2xl !border-slate-200 !bg-slate-50/70">
           <div>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -584,10 +609,10 @@ export function CampaignDetail({
               <p>{preflight.eligibleContactCount} eligible recipients</p>
               {preflight.activation?.status === 'unavailable' && (
                 <p>
-                  Launch isn’t available right now. You can keep preparing this draft or contact
-                  your organization owner.
-                </p>
-              )}
+Launch isn’t available right now. You can keep preparing this draft or contact
+your organization owner.
+        </p>
+      )}
               <PricingEstimate pricing={preflight.pricing} />
               {(preflight.issues ?? []).filter((issue) => issue.code !== 'pricing_unavailable')
                 .length > 0 && (
@@ -674,7 +699,7 @@ export function CampaignDetail({
           Only drafts can be edited or checked for readiness. This campaign shows its current state
           and cannot be changed here.
         </p>
-      )}
+      ))}
 
       {confirmAction && (
         <div className="campaign-detail__confirm-backdrop">
@@ -830,8 +855,16 @@ export function CampaignDetail({
         Launches check your permissions, consent, balance, spending limit, and emergency stop.
       </p>
 
-      {canReadReports && (
+      <section hidden={activeTab !== 'analytics'} aria-hidden={activeTab !== 'analytics'}>
+        {canReadReports && (
+          <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
+        )}
+      </section>
+      {activeTab === 'calls' && canReadReports && (
         <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
+      )}
+      {activeTab === 'calls' && !canReadReports && (
+        <p className="notice notice-info">Reporting access is required to view call history.</p>
       )}
     </section>
   );
