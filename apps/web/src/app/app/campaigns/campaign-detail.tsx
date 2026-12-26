@@ -2,7 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import { messageFor, request } from '../../../lib/api';
+import {
+  ANALYTICS_PAGE_SIZE,
+  analyticsPageQueryString,
+  analyticsPath,
+  type AnalyticsCampaignCallLogsResponse,
+} from '../../../lib/analytics';
+import { CallLogsTable } from '../reports/call-logs';
+import { AnalyticsNotice, AnalyticsPager } from '../reports/analytics-parts';
 import { formatMoneyMinor } from '../../../lib/billing';
 import { campaignStatusLabel, campaignStatusTone, isDraft } from '../../../lib/campaigns';
 import {
@@ -203,6 +210,87 @@ function newIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
     return crypto.randomUUID();
   return `act-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function CampaignCallHistory({
+  organizationId,
+  campaignId,
+  canReadReports,
+}: {
+  readonly organizationId: string;
+  readonly campaignId: string;
+  readonly canReadReports: boolean;
+}): React.JSX.Element {
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AnalyticsCampaignCallLogsResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!canReadReports) return;
+    let active = true;
+    const controller = new AbortController();
+    setLoading(true);
+    void request<AnalyticsCampaignCallLogsResponse>(
+      analyticsPath(organizationId, `campaigns/${encodeURIComponent(campaignId)}/calls`, analyticsPageQueryString({ page, pageSize: ANALYTICS_PAGE_SIZE })),
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setData(null);
+        setError(cause);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [organizationId, campaignId, page, canReadReports]);
+
+  if (!canReadReports) {
+    return <p className="notice notice-info">Reporting access is required to view call history.</p>;
+  }
+  if (loading) {
+    return <p className="notice notice-info" role="status" aria-busy="true">Loading call history…</p>;
+  }
+  if (error !== null) {
+    return <AnalyticsNotice error={error} />;
+  }
+  if (!data) return <p className="notice notice-info">No call history available.</p>;
+
+  const filtered = data.items.filter((item) =>
+    query.trim() === '' ? true : item.attemptId.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  return (
+    <section className="space-y-4" aria-labelledby="campaign-call-history-heading">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h3 id="campaign-call-history-heading" className="text-lg font-semibold text-slate-900">
+          Call History
+        </h3>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search call attempts…"
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:max-w-xs"
+        />
+      </header>
+      <CallLogsTable items={filtered} campaignNames={{ [campaignId]: 'This campaign' }} emptyTitle="No calls yet" />
+      {data.totalPages > 1 && (
+        <AnalyticsPager page={data.page} pageSize={data.pageSize} total={data.total} totalPages={data.totalPages} onPage={setPage} />
+      )}
+      {data.total === 0 && <p className="text-sm text-slate-500">No calls have been recorded for this campaign.</p>}
+    </section>
+  );
 }
 
 export function CampaignDetail({
@@ -860,11 +948,8 @@ your organization owner.
           <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
         )}
       </section>
-      {activeTab === 'calls' && canReadReports && (
-        <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
-      )}
-      {activeTab === 'calls' && !canReadReports && (
-        <p className="notice notice-info">Reporting access is required to view call history.</p>
+      {activeTab === 'calls' && (
+        <CampaignCallHistory organizationId={organizationId} campaignId={campaign.id} canReadReports={canReadReports} />
       )}
     </section>
   );

@@ -120,13 +120,56 @@ export function CampaignAnalytics({
 
       {error !== null && <AnalyticsNotice error={error} />}
 
-      {showingLoading ? (
+       {showingLoading ? (
         <p className="notice notice-info" role="status" aria-busy="true">
           Loading campaign analytics…
         </p>
       ) : current && detail !== null && calls !== null ? (
         <>
           <AnalyticsMetrics totals={detail.campaign} />
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm" aria-label="Call outcome chart">
+            <h4 className="mb-3 text-sm font-semibold text-slate-900">Call outcomes</h4>
+            {detail.campaign.attempts === 0 ? (
+              <p className="text-sm text-slate-500">No calls have been recorded yet.</p>
+            ) : (
+              <div className="flex flex-col items-center gap-4 sm:flex-row">
+                <svg viewBox="0 0 42 42" className="h-32 w-32" role="img" aria-label="Call outcome donut chart">
+                  <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#e2e8f0" strokeWidth="4" />
+                  {Object.entries(detail.campaign.statusCounts)
+                    .filter(([, value]) => (value ?? 0) > 0)
+                    .map(([state, value], index) => {
+                      const total = detail.campaign.attempts || 1;
+                      const percent = ((value ?? 0) / total) * 100;
+                      const colors = ['#059669', '#2563eb', '#d97706', '#dc2626', '#7c3aed', '#475569'];
+                      return (
+                        <circle
+                          key={state}
+                          cx="21"
+                          cy="21"
+                          r="15.915"
+                          fill="transparent"
+                          stroke={colors[index % colors.length]}
+                          strokeWidth="4"
+                          strokeDasharray={`${percent} ${100 - percent}`}
+                          strokeDashoffset="25"
+                        />
+                      );
+                    })}
+                </svg>
+                <div className="grid gap-2 text-sm">
+                  {Object.entries(detail.campaign.statusCounts)
+                    .filter(([, value]) => (value ?? 0) > 0)
+                    .map(([state, value]) => (
+                      <div key={state} className="flex items-center gap-2">
+                        <span className="h-3 w-3 rounded-full bg-emerald-600" aria-hidden="true" />
+                        <span className="text-slate-600">{state}</span>
+                        <span className="font-semibold text-slate-900">{value}</span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+          </section>
           <AnalyticsExpenditure
             estimated={detail.campaign.estimatedSpend}
             actual={detail.campaign.spend}

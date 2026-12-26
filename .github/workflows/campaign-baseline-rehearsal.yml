@@ -2,12 +2,6 @@ name: Campaign baseline rehearsal
 
 on:
   pull_request:
-    paths:
-      - 'packages/database/prisma/**'
-      - 'apps/api/src/campaigns/**'
-      - 'apps/worker/src/campaigns/**'
-      - 'infrastructure/scripts/campaign-baseline-rehearsal.*'
-      - '.github/workflows/campaign-baseline-rehearsal.yml'
   workflow_dispatch:
 
 permissions:
