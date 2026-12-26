@@ -409,7 +409,7 @@ try {
         await tariffForm.waitFor();
         await page.getByText('Provider cost is the per-second rate paid to the voice provider.', { exact: false }).waitFor();
         await capture(width, 'tariff-modal');
-        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await page.locator('main.min-h-screen').getByRole('button', { name: 'Close', exact: true }).click();
         await tariffForm.waitFor({ state: 'hidden' });
       }
     }
