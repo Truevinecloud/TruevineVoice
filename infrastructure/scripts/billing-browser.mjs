@@ -399,21 +399,15 @@ try {
           true,
           `admin tariffs overflow at ${width}`,
         );
-        await page.locator('td[data-label="Provider cost / sec"]').waitFor();
+        await page.locator('td[data-label="Rate / sec"]').waitFor();
         await capture(width, 'tariffs');
         await page.getByRole('button', { name: 'Create draft tariff', exact: true }).click();
-        const tariffDialog = page.getByRole('dialog');
-        await tariffDialog.waitFor();
+        const tariffForm = page.locator('form').filter({ hasText: 'Create draft tariff' });
+        await tariffForm.waitFor();
         await page.getByText('Provider cost is the per-second rate paid to the voice provider.', { exact: false }).waitFor();
         await capture(width, 'tariff-modal');
-        assert.ok(
-          await tariffDialog.evaluate(
-            (el) =>
-              el.contains(el.ownerDocument.activeElement) && el.scrollWidth <= el.clientWidth,
-          ),
-        );
-        await page.keyboard.press('Escape');
-        await tariffDialog.waitFor({ state: 'hidden' });
+        await page.getByRole('button', { name: 'Close', exact: true }).click();
+        await tariffForm.waitFor({ state: 'hidden' });
       }
     }
     assert.deepEqual(writes, [], 'No writes on review or cancellation');

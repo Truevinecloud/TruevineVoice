@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'r
 import Link from 'next/link';
 
 import { api, ApiError } from '../../../../lib/api';
-import { validateTariffDraft } from '../../../../lib/tariff-draft';
+import { resolveTariffAccess, type TariffAccess } from '../../../../lib/tariff-access';
+import { validateTariffDraft, toDateTimeLocal } from '../../../../lib/tariff-draft';
 
 export type TariffRow = {
   readonly id: string;
@@ -76,7 +77,14 @@ type MembershipSummary = {
   readonly permissions: readonly string[];
 };
 
+type OrganizationView = {
+  readonly id: string;
+  readonly name: string;
+  readonly slug: string;
+};
+
 type MeView = {
+  readonly platformRole: string | null;
   readonly memberships: readonly MembershipSummary[];
 };
 
@@ -102,8 +110,9 @@ export default function OrganizationTariffsPage({
   const [state, setState] = useState<PageState>('loading');
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [error, setError] = useState('');
-  const [organizationName, setOrganizationName] = useState('');
-  const [canUpdate, setCanUpdate] = useState<boolean | null>(null);
+  const [access, setAccess] = useState<TariffAccess | null>(null);
+  const [platformOrganization, setPlatformOrganization] = useState<OrganizationView | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | TariffStatus>('ALL');
@@ -125,6 +134,10 @@ export default function OrganizationTariffsPage({
   const [confirm, setConfirm] = useState<{ id: string; status: TariffStatus; name: string } | null>(null);
 
   const latestRequest = useRef(0);
+
+  const organizationName = platformOrganization?.name || access?.organizationName || '';
+  const canWrite = access?.canWrite === true;
+  const writeBasePath = access?.writeBasePath ?? null;
 
   const load = useCallback(() => {
     const requestId = ++latestRequest.current;
@@ -155,17 +168,36 @@ export default function OrganizationTariffsPage({
       try {
         const me = await api<MeView>('/me');
         if (!active) return;
+        const platformRole = typeof me.platformRole === 'string' ? me.platformRole : null;
         const memberships = Array.isArray(me.memberships) ? me.memberships : [];
-        const membership = memberships.find((m) => m.organizationId === organizationId);
-        if (membership) {
-          setOrganizationName(membership.organizationName);
-          const permissions = Array.isArray(membership.permissions) ? membership.permissions : [];
-          setCanUpdate(permissions.includes('billing:update'));
+        setAccess(
+          resolveTariffAccess({
+            organizationId,
+            platformRole,
+            memberships,
+          }),
+        );
+        if (
+          platformRole &&
+          !memberships.some((membership) => membership.organizationId === organizationId)
+        ) {
+          try {
+            const organization = await api<OrganizationView>(
+              `/platform/billing/organizations/${organizationId}`,
+            );
+            if (active) setPlatformOrganization(organization);
+          } catch {
+            // optional label lookup
+          }
         } else {
-          setCanUpdate(false);
+          setPlatformOrganization(null);
         }
       } catch {
-        if (active) setCanUpdate(false);
+        if (active) {
+          setAccess(
+            resolveTariffAccess({ organizationId, platformRole: null, memberships: [] }),
+          );
+        }
       }
     })();
     return () => {
@@ -176,6 +208,19 @@ export default function OrganizationTariffsPage({
   useEffect(() => {
     void load();
   }, [load]);
+
+  function startEdit(tariff: TariffRow) {
+    setEditingId(tariff.id);
+    setCreateName(tariff.name);
+    setCreateCurrency(tariff.currency);
+    setCreateRate(tariff.ratePerSecondMinor);
+    setCreateCustomerCharge(tariff.customerChargeMinor);
+    setCreateEffectiveFrom(toDateTimeLocal(tariff.effectiveFrom));
+    setCreateEffectiveUntil(tariff.effectiveUntil ? toDateTimeLocal(tariff.effectiveUntil) : '');
+    setCreateProvider(tariff.provider);
+    setCreateError('');
+    setShowCreate(true);
+  }
 
   async function submitCreateTariff(event: FormEvent) {
     event.preventDefault();
@@ -196,10 +241,20 @@ export default function OrganizationTariffsPage({
 
     setCreateBusy(true);
     try {
-      await api(`/admin/organizations/${organizationId}/tariffs`, {
-        method: 'POST',
-        body: JSON.stringify(validation.value),
-      });
+      const targetBase = writeBasePath ?? `/admin/organizations/${organizationId}/tariffs`;
+      if (editingId) {
+        await api(`${targetBase}/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify(validation.value),
+        });
+        setToast('Draft tariff updated.');
+      } else {
+        await api(targetBase, {
+          method: 'POST',
+          body: JSON.stringify(validation.value),
+        });
+        setToast('Draft tariff created.');
+      }
       setCreateName('');
       setCreateCurrency('UGX');
       setCreateRate('');
@@ -208,7 +263,7 @@ export default function OrganizationTariffsPage({
       setCreateEffectiveUntil('');
       setCreateProvider('');
       setShowCreate(false);
-      setToast('Draft tariff created.');
+      setEditingId(null);
       void load();
     } catch (caught) {
       setCreateError(
@@ -231,25 +286,25 @@ export default function OrganizationTariffsPage({
     setActionBusy(tariffId);
     setActionError('');
     try {
-      await api(`/admin/organizations/${organizationId}/tariffs/${tariffId}/status`, {
+      const targetBase = writeBasePath ?? `/admin/organizations/${organizationId}/tariffs`;
+      await api(`${targetBase}/${tariffId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      setToast(`Tariff ${status.toLowerCase()}.`);
+      setToast(`Tariff ${status === 'APPROVED' ? 'approved' : status === 'REVOKED' ? 'revoked' : status.toLowerCase()}.`);
       void load();
     } catch (caught) {
+      const verb = status === 'APPROVED' ? 'approve' : 'revoke';
       setActionError(
         caught instanceof ApiError && caught.detail
           ? caught.detail
-          : messageFor(caught, `Failed to ${status.toLowerCase()} tariff.`),
+          : messageFor(caught, `Failed to ${verb} tariff.`),
       );
     } finally {
       setActionBusy(null);
       setConfirm(null);
     }
   }
-
-  const canWrite = canUpdate === true;
 
   const filtered = tariffs.filter((t) => {
     if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
@@ -296,7 +351,10 @@ export default function OrganizationTariffsPage({
           {canWrite && (
             <button
               type="button"
-              onClick={() => setShowCreate((v) => !v)}
+              onClick={() => {
+              setEditingId(null);
+              setShowCreate((v) => !v);
+            }}
               className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-400"
             >
               {showCreate ? 'Close' : 'Create draft tariff'}
@@ -342,7 +400,7 @@ export default function OrganizationTariffsPage({
           <>
             {showCreate && canWrite && (
               <form onSubmit={submitCreateTariff} className="mb-6 rounded-lg border border-slate-800 bg-slate-900 p-5">
-                <h3 className="mb-4 text-base font-semibold">Create draft tariff</h3>
+                <h3 className="mb-4 text-base font-semibold">{editingId ? 'Edit draft tariff' : 'Create draft tariff'}</h3>
                 {createError && (
                   <div className="mb-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300" role="alert">
                     {createError}
@@ -383,6 +441,9 @@ export default function OrganizationTariffsPage({
                     />
                     <span className="text-xs text-slate-500">
                       Preview: {createRate ? minorToMajor(createRate, createCurrency) : '—'} / sec
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Provider cost is the per-second rate paid to the voice provider.
                     </span>
                   </label>
                   <label className="flex flex-col gap-1 text-sm text-slate-300">
@@ -433,7 +494,7 @@ export default function OrganizationTariffsPage({
                     type="submit"
                     className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-400 disabled:opacity-50"
                   >
-                    {createBusy ? 'Creating…' : 'Create draft tariff'}
+                    {createBusy ? 'Saving…' : editingId ? 'Save changes' : 'Create draft tariff'}
                   </button>
                 </div>
               </form>
@@ -480,27 +541,36 @@ export default function OrganizationTariffsPage({
                   <tbody>
                     {filtered.map((tariff) => (
                       <tr key={tariff.id} className="border-t border-slate-800 hover:bg-slate-900/50">
-                        <td className="px-3 py-2 font-medium">{tariff.name}</td>
-                        <td className="px-3 py-2 text-slate-300">{tariff.provider}</td>
-                        <td className="px-3 py-2 text-slate-300">{tariff.currency}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.ratePerSecondMinor, tariff.currency)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.customerChargeMinor, tariff.currency)}</td>
-                        <td className="px-3 py-2 text-slate-300">{tariffEffective(tariff.effectiveFrom)}</td>
-                        <td className="px-3 py-2">
+                        <td data-label="Name" className="px-3 py-2 font-medium">{tariff.name}</td>
+                        <td data-label="Provider" className="px-3 py-2 text-slate-300">{tariff.provider}</td>
+                        <td data-label="Currency" className="px-3 py-2 text-slate-300">{tariff.currency}</td>
+                        <td data-label="Rate / sec" className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.ratePerSecondMinor, tariff.currency)}</td>
+                        <td data-label="Customer charge" className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.customerChargeMinor, tariff.currency)}</td>
+                        <td data-label="Effective from (EAT)" className="px-3 py-2 text-slate-300">{tariffEffective(tariff.effectiveFrom)}</td>
+                        <td data-label="Status" className="px-3 py-2">
                           <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(tariff.status)}`}>
                             {tariffStatusLabel(tariff.status)}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right">
+                        <td data-label="Actions" className="px-3 py-2 text-right">
                           {canWrite && tariff.status === 'DRAFT' && (
-                            <button
-                              type="button"
-                              disabled={actionBusy === tariff.id}
-                              onClick={() => setConfirm({ id: tariff.id, status: 'APPROVED', name: tariff.name })}
-                              className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                            >
-                              {actionBusy === tariff.id ? 'Approving…' : 'Approve'}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => startEdit(tariff)}
+                                className="mr-2 rounded-md border border-slate-600 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={actionBusy === tariff.id}
+                                onClick={() => setConfirm({ id: tariff.id, status: 'APPROVED', name: tariff.name })}
+                                className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                              >
+                                {actionBusy === tariff.id ? 'Approving…' : 'Approve'}
+                              </button>
+                            </>
                           )}
                           {canWrite && tariff.status === 'APPROVED' && (
                             <button
@@ -531,7 +601,9 @@ export default function OrganizationTariffsPage({
         {confirm && (
           <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4">
             <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-5">
-              <h3 className="text-base font-semibold">Confirm {confirm.status.toLowerCase()}</h3>
+              <h3 className="text-base font-semibold">
+                Confirm {confirm.status === 'APPROVED' ? 'approve' : 'revoke'}
+              </h3>
               <p className="mt-2 text-sm text-slate-300">
                 {confirm.status === 'APPROVED'
                   ? `Approve tariff "${confirm.name}"? Approved tariffs cannot be edited.`

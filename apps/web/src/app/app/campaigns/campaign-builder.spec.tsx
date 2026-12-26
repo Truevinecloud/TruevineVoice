@@ -177,8 +177,10 @@ describe('CampaignBuilder', () => {
     // coincide, so comparing against a hard-coded UTC string would be wrong.
     expect(schedule.value).toBe(localDateTimeValue(baseCampaign.scheduledAt));
 
+    const futureSchedule = `${new Date().getFullYear() + 1}-06-15T09:15`;
+
     await act(async () => {
-      setInputValue(schedule, '2027-01-15T09:15');
+      setInputValue(schedule, futureSchedule);
     });
 
     const form = host!.querySelector('form')!;
@@ -189,7 +191,7 @@ describe('CampaignBuilder', () => {
     const patch = requests.find((request) => request.url.endsWith('/campaigns/campaign-id'));
     expect(patch).toBeDefined();
     const body = patch!.body as { scheduledAt: string; audienceGroupIds: string[] };
-    expect(body.scheduledAt).toBe(new Date('2027-01-15T09:15').toISOString());
+    expect(body.scheduledAt).toBe(new Date(futureSchedule).toISOString());
     expect(body.scheduledAt).toMatch(/Z$/);
     expect(body.audienceGroupIds).toEqual(['group-1']);
     expect(onSaved).toHaveBeenCalledTimes(1);
