@@ -238,6 +238,7 @@ export function CampaignDetail({
   const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
 
   useEffect(() => {
+    if (!canLaunch) return;
     let active = true;
     void request<{ amountMinor?: string; currency?: string }>(`/organizations/${encodeURIComponent(organizationId)}/wallet`)
       .then((wallet) => {
