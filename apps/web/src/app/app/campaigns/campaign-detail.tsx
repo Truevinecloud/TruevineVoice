@@ -613,7 +613,7 @@ export function CampaignDetail({
                       setScheduleAt(event.target.value);
                       setConfirmAction(null);
                     }}
-                    disabled={busy !== null}
+                disabled={busy !== null || launchBlockedByPreflight}
                   />
                 </label>
                 <div className="campaign-detail__confirm-actions">
@@ -669,6 +669,60 @@ export function CampaignDetail({
                 ? `This will schedule the campaign for ${formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)}.`
                 : 'This will launch the campaign now.'}
             </p>
+            <dl className="mt-3 grid gap-2 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Campaign</dt>
+                <dd className="m-0 font-semibold text-slate-900">{campaign.name}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Eligible recipients</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {preflight?.eligibleContactCount ?? 0}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Audio duration</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {audio?.durationMs ? `${Math.round(audio.durationMs / 1000)}s` : 'Unavailable'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Launch time</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {confirmAction.kind === 'schedule'
+                    ? formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)
+                    : 'Now'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Retry policy</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {campaign.retryMaxAttempts ?? 1} attempts, {campaign.retryDelayMinutes ?? 60}m delay
+                </dd>
+              </div>
+              {preflight?.pricing?.status === 'estimated' && (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Estimated maximum cost</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {formatMoneyMinor(preflight.pricing.totalMinor, preflight.pricing.currency)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Spending limit</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {formatMoneyMinor(preflight.pricing.spendingCapMinor, preflight.pricing.currency)}
+                    </dd>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Readiness</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {preflight?.valid ? 'Ready to launch' : 'Not ready'}
+                </dd>
+              </div>
+            </dl>
             <p className="field-hint">
               We’ll check recipients, consent, balance, and spending limit before launch.
             </p>
