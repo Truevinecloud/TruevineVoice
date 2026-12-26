@@ -6,7 +6,7 @@
  */
 
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { PrismaClient } from '@truevine/database';
+import type { Prisma, PrismaClient } from '@truevine/database';
 
 import { DATABASE_CLIENT } from '../tokens.js';
 
@@ -30,6 +30,68 @@ function assertMinorInRange(value: bigint, field: string): void {
       },
     });
   }
+}
+
+/**
+ * Refuses an effective window that overlaps an approved tariff.
+ *
+ * Two half-open-ish ranges `[start, end]` overlap when each starts before the
+ * other ends. A missing end means "open-ended". `excludeTariffId` lets a draft
+ * be checked against approved tariffs without matching itself (a draft is not
+ * approved, but the exclusion keeps the helper usable for any status).
+ */
+async function assertNoApprovedOverlap(
+  tx: Pick<Prisma.TransactionClient, 'voiceTariff'>,
+  organizationId: string,
+  effectiveFrom: Date,
+  effectiveUntil: Date | null,
+  excludeTariffId?: string,
+): Promise<void> {
+  const overlapping = await tx.voiceTariff.findFirst({
+    where: {
+      organizationId,
+      status: 'APPROVED',
+      ...(excludeTariffId ? { id: { not: excludeTariffId } } : {}),
+      AND: [
+        ...(effectiveUntil ? [{ effectiveFrom: { lte: effectiveUntil } }] : []),
+        {
+          OR: [
+            { effectiveUntil: null },
+            { effectiveUntil: { gte: effectiveFrom } },
+          ],
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (overlapping) {
+    throw new ConflictException({
+      error: {
+        code: 'tariff_overlap',
+        message: 'An approved tariff already covers this effective period.',
+      },
+    });
+  }
+}
+
+function tariffCreateRetryKey(
+  organizationId: string,
+  actorUserId: string,
+  auditScope: TariffAuditScope,
+  input: CreateTariffInput,
+): string {
+  return JSON.stringify([
+    organizationId,
+    actorUserId,
+    auditScope,
+    input.name,
+    input.currency,
+    input.ratePerSecondMinor.toString(),
+    input.customerChargeMinor.toString(),
+    input.effectiveFrom.toISOString(),
+    input.effectiveUntil?.toISOString() ?? null,
+    input.provider,
+  ]);
 }
 
 export interface TariffPrice {
@@ -58,6 +120,16 @@ export interface CreateTariffInput {
   readonly effectiveUntil: Date | null;
   readonly provider: string;
 }
+
+/**
+ * Which authority performed the mutation.
+ *
+ * Both authorities write the same tenant-owned tariff, but platform authority
+ * is recorded with `scope = PLATFORM` so the platform audit trail shows who
+ * exercised platform power. Actor attribution is always the real user id; this
+ * never substitutes a tenant member for the platform operator.
+ */
+export type TariffAuditScope = 'ORGANIZATION' | 'PLATFORM';
 
 @Injectable()
 export class VoiceTariffService {
@@ -109,29 +181,45 @@ export class VoiceTariffService {
     organizationId: string,
     createdByUserId: string,
     input: CreateTariffInput,
+    auditScope: TariffAuditScope = 'ORGANIZATION',
   ): Promise<{ readonly id: string }> {
     assertMinorInRange(input.ratePerSecondMinor, 'ratePerSecondMinor');
     assertMinorInRange(input.customerChargeMinor, 'customerChargeMinor');
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.voiceTariff.findFirst({
+      // A lost response or a client retry must not create a second identical
+      // draft. The transaction-scoped advisory lock closes the race between
+      // the lookup and insert without adding a second business idempotency
+      // table for this non-paid operation.
+      const retryKey = tariffCreateRetryKey(
+        organizationId,
+        createdByUserId,
+        auditScope,
+        input,
+      );
+      await tx.$executeRaw`SELECT 1::int FROM (SELECT pg_advisory_xact_lock(hashtextextended(${retryKey}, 0)) AS lock) AS advisory_lock`;
+      const existingDraft = await tx.voiceTariff.findFirst({
         where: {
           organizationId,
-          status: 'APPROVED',
-          effectiveFrom: { lte: input.effectiveFrom },
-          OR: [
-            { effectiveUntil: null },
-            { effectiveUntil: { gte: input.effectiveFrom } },
-          ],
+          createdById: createdByUserId,
+          status: 'DRAFT',
+          name: input.name,
+          currency: input.currency,
+          ratePerSecondMinor: input.ratePerSecondMinor,
+          customerChargeMinor: input.customerChargeMinor,
+          effectiveFrom: input.effectiveFrom,
+          effectiveUntil: input.effectiveUntil,
+          provider: input.provider,
         },
+        select: { id: true },
       });
-      if (existing) {
-        throw new ConflictException({
-          error: {
-            code: 'tariff_overlap',
-            message: 'An approved tariff already covers this effective period.',
-          },
-        });
-      }
+      if (existingDraft) return { id: existingDraft.id };
+
+      await assertNoApprovedOverlap(
+        tx,
+        organizationId,
+        input.effectiveFrom,
+        input.effectiveUntil,
+      );
 
       const row = await tx.voiceTariff.create({
         data: {
@@ -145,6 +233,8 @@ export class VoiceTariffService {
           effectiveUntil: input.effectiveUntil,
           provider: input.provider,
           createdById: createdByUserId,
+          createdByMembershipUserId:
+            auditScope === 'ORGANIZATION' ? createdByUserId : null,
         },
         select: { id: true },
       });
@@ -172,10 +262,115 @@ export class VoiceTariffService {
           effectiveUntil: input.effectiveUntil?.toISOString() ?? null,
         },
         reasonCode: 'tariff_created',
+        scope: auditScope,
         legacy: { organizationId },
       });
 
       return { id: row.id };
+    });
+  }
+
+  /**
+   * Edits a tariff that has not been approved.
+   *
+   * Only a DRAFT may change. An APPROVED tariff may already have priced calls
+   * and a REVOKED one is historical evidence, so both are immutable here; a
+   * correction to live pricing is a new tariff with its own effective window.
+   */
+  async updateDraftTariff(
+    organizationId: string,
+    tariffId: string,
+    actorUserId: string,
+    input: CreateTariffInput,
+    auditScope: TariffAuditScope = 'ORGANIZATION',
+  ): Promise<void> {
+    assertMinorInRange(input.ratePerSecondMinor, 'ratePerSecondMinor');
+    assertMinorInRange(input.customerChargeMinor, 'customerChargeMinor');
+    await this.prisma.$transaction(async (tx) => {
+      const tariff = await tx.voiceTariff.findUnique({
+        where: { organizationId_id: { organizationId, id: tariffId } },
+      });
+      if (!tariff) {
+        throw new NotFoundException({
+          error: { code: 'tariff_not_found', message: 'Tariff not found.' },
+        });
+      }
+      if (tariff.status !== 'DRAFT') {
+        throw new ConflictException({
+          error: {
+            code: 'tariff_not_draft',
+            message: 'Only a draft tariff can be edited.',
+          },
+        });
+      }
+
+      // Editing must not smuggle in a window that would overlap live pricing:
+      // approval does not re-check the window, so this is the last gate.
+      await assertNoApprovedOverlap(
+        tx,
+        organizationId,
+        input.effectiveFrom,
+        input.effectiveUntil,
+        tariffId,
+      );
+
+      const before = {
+        id: tariff.id,
+        name: tariff.name,
+        currency: tariff.currency,
+        ratePerSecondMinor: tariff.ratePerSecondMinor.toString(),
+        customerChargeMinor: tariff.customerChargeMinor.toString(),
+        effectiveFrom: tariff.effectiveFrom.toISOString(),
+        effectiveUntil: tariff.effectiveUntil?.toISOString() ?? null,
+        provider: tariff.provider,
+        status: tariff.status,
+      };
+      const after = {
+        id: tariff.id,
+        name: input.name,
+        currency: input.currency,
+        ratePerSecondMinor: input.ratePerSecondMinor.toString(),
+        customerChargeMinor: input.customerChargeMinor.toString(),
+        effectiveFrom: input.effectiveFrom.toISOString(),
+        effectiveUntil: input.effectiveUntil?.toISOString() ?? null,
+        provider: input.provider,
+        status: tariff.status,
+      };
+
+      await tx.voiceTariff.update({
+        where: { organizationId_id: { organizationId, id: tariffId } },
+        data: {
+          name: input.name,
+          currency: input.currency,
+          ratePerSecondMinor: input.ratePerSecondMinor,
+          customerChargeMinor: input.customerChargeMinor,
+          effectiveFrom: input.effectiveFrom,
+          effectiveUntil: input.effectiveUntil,
+          provider: input.provider,
+        },
+      });
+
+      await writeMutationAudit(tx, {
+        organizationId,
+        actorUserId,
+        action: 'organization.tariff.updated',
+        targetType: 'voice_tariff',
+        targetId: tariffId,
+        before,
+        change: {
+          name: input.name,
+          currency: input.currency,
+          ratePerSecondMinor: input.ratePerSecondMinor.toString(),
+          customerChargeMinor: input.customerChargeMinor.toString(),
+          effectiveFrom: input.effectiveFrom.toISOString(),
+          effectiveUntil: input.effectiveUntil?.toISOString() ?? null,
+          provider: input.provider,
+        },
+        after,
+        reasonCode: 'tariff_updated',
+        scope: auditScope,
+        legacy: { organizationId },
+      });
     });
   }
 
@@ -185,6 +380,7 @@ export class VoiceTariffService {
     tariffId: string,
     status: 'APPROVED' | 'REVOKED',
     actorUserId: string,
+    auditScope: TariffAuditScope = 'ORGANIZATION',
   ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const tariff = await tx.voiceTariff.findUnique({
@@ -196,30 +392,52 @@ export class VoiceTariffService {
         });
       }
 
-      // Enforce valid status transitions. Duplicate submissions for the same
-      // target status are treated as idempotent success so retries never
-      // surface a contradictory error.
+      // Duplicate submissions are idempotent: an already-approved or already-
+      // revoked tariff returns success without re-auditing or surfacing a
+      // contradictory error to the caller.
       if (tariff.status === status) {
         return;
       }
-      const allowed: Record<string, string[]> = {
-        DRAFT: ['APPROVED'],
-        APPROVED: ['REVOKED'],
-        REVOKED: [],
-      };
-      if (!(allowed[tariff.status] ?? []).includes(status)) {
+
+      // Approval is a one-way gate from DRAFT; revocation retires an approved
+      // tariff without deleting it. Historical pricing references stay valid.
+      const allowed =
+        (status === 'APPROVED' && tariff.status === 'DRAFT') ||
+        (status === 'REVOKED' && tariff.status === 'APPROVED');
+      if (!allowed) {
         throw new ConflictException({
           error: {
-            code: 'tariff_invalid_transition',
-            message: `Cannot change a ${tariff.status.toLowerCase()} tariff to ${status.toLowerCase()}.`,
+            code: 'invalid_tariff_transition',
+            message: `Cannot ${status.toLowerCase()} a ${tariff.status.toLowerCase()} tariff.`,
           },
         });
       }
 
-      await tx.voiceTariff.update({
-        where: { organizationId_id: { organizationId, id: tariffId } },
+      // A draft may have been created before another tariff was approved.
+      // Re-check at the final approval boundary so concurrent or long-lived
+      // drafts cannot create overlapping live pricing windows.
+      if (status === 'APPROVED') {
+        await assertNoApprovedOverlap(
+          tx,
+          organizationId,
+          tariff.effectiveFrom,
+          tariff.effectiveUntil,
+          tariffId,
+        );
+      }
+
+      const updateResult = await tx.voiceTariff.updateMany({
+        where: { organizationId, id: tariffId, status: tariff.status },
         data: { status },
       });
+      if (updateResult.count === 0) {
+        throw new ConflictException({
+          error: {
+            code: 'tariff_concurrent_modification',
+            message: 'Tariff was modified concurrently. Refresh and retry.',
+          },
+        });
+      }
 
       await writeMutationAudit(tx, {
         organizationId,
@@ -231,6 +449,7 @@ export class VoiceTariffService {
         change: { status },
         after: { id: tariff.id, name: tariff.name, status },
         reasonCode: 'tariff_status_changed',
+        scope: auditScope,
         legacy: { organizationId },
       });
     });
