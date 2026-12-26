@@ -5,9 +5,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, use } from 'r
 import Link from 'next/link';
 
 import { api, ApiError } from '../../../../lib/api';
-import { resolveTariffAccess, type TariffAccess } from '../../../../lib/tariff-access';
-import { toDateTimeLocal, validateTariffDraft } from '../../../../lib/tariff-draft';
-import { ModalDialog } from '../../../modal-dialog';
+import { validateTariffDraft } from '../../../../lib/tariff-draft';
 
 export type TariffRow = {
   readonly id: string;
@@ -15,8 +13,6 @@ export type TariffRow = {
   readonly status: string;
   readonly provider: string;
   readonly currency: string;
-  // Integer minor units serialized as decimal strings by the API; never
-  // parse these through Number, which would lose precision above 2^53.
   readonly ratePerSecondMinor: string;
   readonly customerChargeMinor: string;
   readonly effectiveFrom: string;
@@ -38,36 +34,40 @@ function tariffStatusLabel(status: string): string {
   }
 }
 
-function tariffRate(minor: string): string {
-  if (!/^[0-9]+$/.test(minor.trim())) return 'Unavailable';
-  try {
-    return BigInt(minor).toLocaleString('en-UG');
-  } catch {
-    return 'Unavailable';
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case 'DRAFT':
+      return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+    case 'APPROVED':
+      return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+    case 'REVOKED':
+      return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+    default:
+      return 'bg-slate-500/15 text-slate-300 border-slate-500/30';
   }
 }
 
-function tariffMoney(minor: string, currency: string): string {
-  return `${currency} ${tariffRate(minor)}`;
-}
-
-function tariffPerMinute(ratePerSecondMinor: string, currency: string): string {
-  if (!/^[0-9]+$/.test(ratePerSecondMinor.trim())) return `${currency} unavailable`;
-  try {
-    return `${currency} ${(BigInt(ratePerSecondMinor) * 60n).toLocaleString('en-UG')}`;
-  } catch {
-    return `${currency} unavailable`;
-  }
+function minorToMajor(minor: string, currency: string): string {
+  // Display integer minor units as a human-readable major-unit string without
+  // floating point: split off the last 2 digits for 2-decimal currencies.
+  const decimals = currency === 'UGX' ? 0 : 2;
+  if (decimals === 0) return `${minor} ${currency}`;
+  const padded = minor.padStart(decimals + 1, '0');
+  const whole = padded.slice(0, -decimals);
+  const frac = padded.slice(-decimals);
+  return `${whole}.${frac} ${currency}`;
 }
 
 function tariffEffective(date: string): string {
-  const value = new Date(date);
-  if (Number.isNaN(value.getTime())) return 'Unavailable';
-  return `${value.toLocaleString('en-GB', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: 'UTC',
-  })} UTC`;
+  const d = new Date(date);
+  return d.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Africa/Kampala',
+  });
 }
 
 type MembershipSummary = {
@@ -77,14 +77,7 @@ type MembershipSummary = {
 };
 
 type MeView = {
-  readonly platformRole: string | null;
   readonly memberships: readonly MembershipSummary[];
-};
-
-type OrganizationView = {
-  readonly id: string;
-  readonly name: string;
-  readonly slug: string;
 };
 
 type PageState = 'loading' | 'denied' | 'error' | 'empty' | 'populated';
@@ -109,10 +102,11 @@ export default function OrganizationTariffsPage({
   const [state, setState] = useState<PageState>('loading');
   const [tariffs, setTariffs] = useState<TariffRow[]>([]);
   const [error, setError] = useState('');
-  const [access, setAccess] = useState<TariffAccess | null>(null);
-  const [platformOrganization, setPlatformOrganization] = useState<OrganizationView | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
+  const [organizationName, setOrganizationName] = useState('');
+  const [canUpdate, setCanUpdate] = useState<boolean | null>(null);
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | TariffStatus>('ALL');
 
   const [createName, setCreateName] = useState('');
   const [createCurrency, setCreateCurrency] = useState('UGX');
@@ -123,9 +117,12 @@ export default function OrganizationTariffsPage({
   const [createProvider, setCreateProvider] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [toast, setToast] = useState('');
+  const [confirm, setConfirm] = useState<{ id: string; status: TariffStatus; name: string } | null>(null);
 
   const latestRequest = useRef(0);
 
@@ -135,7 +132,6 @@ export default function OrganizationTariffsPage({
       .then((rows) => {
         if (requestId !== latestRequest.current) return;
         if (!Array.isArray(rows)) {
-          // A malformed payload is a load failure, never an empty tariff list.
           setError('Failed to load tariffs.');
           setState('error');
           return;
@@ -159,42 +155,17 @@ export default function OrganizationTariffsPage({
       try {
         const me = await api<MeView>('/me');
         if (!active) return;
-        const platformRole = typeof me.platformRole === 'string' ? me.platformRole : null;
         const memberships = Array.isArray(me.memberships) ? me.memberships : [];
-        setAccess(
-          resolveTariffAccess({
-            organizationId,
-            platformRole,
-            memberships,
-          }),
-        );
-        // Platform operators may administer an organization without holding a
-        // customer membership. Load the authoritative name through the same
-        // platform-billing read boundary instead of displaying a generic
-        // placeholder or trusting the URL as a label.
-        if (
-          platformRole &&
-          !memberships.some((membership) => membership.organizationId === organizationId)
-        ) {
-          try {
-            const organization = await api<OrganizationView>(
-              `/platform/billing/organizations/${organizationId}`,
-            );
-            if (active) setPlatformOrganization(organization);
-          } catch {
-            // The tariff page still has its normal API error/permission state;
-            // a failed optional label lookup must not grant access or block
-            // tariff reads.
-          }
+        const membership = memberships.find((m) => m.organizationId === organizationId);
+        if (membership) {
+          setOrganizationName(membership.organizationName);
+          const permissions = Array.isArray(membership.permissions) ? membership.permissions : [];
+          setCanUpdate(permissions.includes('billing:update'));
         } else {
-          setPlatformOrganization(null);
+          setCanUpdate(false);
         }
       } catch {
-        if (active) {
-          setAccess(
-            resolveTariffAccess({ organizationId, platformRole: null, memberships: [] }),
-          );
-        }
+        if (active) setCanUpdate(false);
       }
     })();
     return () => {
@@ -206,43 +177,9 @@ export default function OrganizationTariffsPage({
     void load();
   }, [load]);
 
-  function resetForm() {
-    setFormOpen(false);
-    setEditingId(null);
-    setCreateError('');
-    setActionError('');
-    setCreateName('');
-    setCreateCurrency('UGX');
-    setCreateRate('');
-    setCreateCustomerCharge('');
-    setCreateEffectiveFrom('');
-    setCreateEffectiveUntil('');
-    setCreateProvider('');
-  }
-
-  function startEdit(tariff: TariffRow) {
-    setFormOpen(true);
-    setEditingId(tariff.id);
-    setCreateName(tariff.name);
-    setCreateCurrency(tariff.currency);
-    setCreateRate(tariff.ratePerSecondMinor);
-    setCreateCustomerCharge(tariff.customerChargeMinor);
-    setCreateEffectiveFrom(toDateTimeLocal(tariff.effectiveFrom));
-    setCreateEffectiveUntil(
-      tariff.effectiveUntil ? toDateTimeLocal(tariff.effectiveUntil) : '',
-    );
-    setCreateProvider(tariff.provider);
-    setCreateError('');
-    setActionError('');
-  }
-
-  async function submitTariff(event: FormEvent) {
+  async function submitCreateTariff(event: FormEvent) {
     event.preventDefault();
     setCreateError('');
-    setSuccess('');
-    // Amounts are integer minor units end-to-end (see lib/tariff-draft):
-    // no floating-point conversion, and no x100 scaling — the operator
-    // enters minor units and those exact units are stored.
     const validation = validateTariffDraft({
       name: createName,
       currency: createCurrency,
@@ -256,32 +193,28 @@ export default function OrganizationTariffsPage({
       setCreateError(validation.error);
       return;
     }
-    const basePath = access?.writeBasePath;
-    if (!basePath) {
-      setCreateError('Your role cannot create or manage tariffs.');
-      return;
-    }
 
     setCreateBusy(true);
     try {
-      const wasEditing = editingId !== null;
-      await api(editingId ? `${basePath}/${editingId}` : basePath, {
-        method: editingId ? 'PATCH' : 'POST',
+      await api(`/admin/organizations/${organizationId}/tariffs`, {
+        method: 'POST',
         body: JSON.stringify(validation.value),
       });
-      resetForm();
-      setSuccess(wasEditing ? 'Draft tariff updated.' : 'Draft tariff created.');
-      setState('loading');
-      setError('');
+      setCreateName('');
+      setCreateCurrency('UGX');
+      setCreateRate('');
+      setCreateCustomerCharge('');
+      setCreateEffectiveFrom('');
+      setCreateEffectiveUntil('');
+      setCreateProvider('');
+      setShowCreate(false);
+      setToast('Draft tariff created.');
       void load();
     } catch (caught) {
       setCreateError(
         caught instanceof ApiError && caught.detail
           ? caught.detail
-          : messageFor(
-              caught,
-              editingId ? 'Failed to save tariff changes.' : 'Failed to create tariff.',
-            ),
+          : messageFor(caught, 'Failed to create tariff.'),
       );
     } finally {
       setCreateBusy(false);
@@ -295,18 +228,14 @@ export default function OrganizationTariffsPage({
   }
 
   async function changeTariffStatus(tariffId: string, status: TariffStatus) {
-    const basePath = access?.writeBasePath;
-    if (!basePath) return;
     setActionBusy(tariffId);
     setActionError('');
     try {
-      await api(`${basePath}/${tariffId}/status`, {
+      await api(`/admin/organizations/${organizationId}/tariffs/${tariffId}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status }),
       });
-      if (editingId === tariffId) resetForm();
-      setSuccess(status === 'APPROVED' ? 'Tariff approved.' : 'Tariff revoked.');
-      setError('');
+      setToast(`Tariff ${status.toLowerCase()}.`);
       void load();
     } catch (caught) {
       setActionError(
@@ -316,177 +245,272 @@ export default function OrganizationTariffsPage({
       );
     } finally {
       setActionBusy(null);
+      setConfirm(null);
     }
   }
 
-  const canWrite = access?.canWrite === true;
+  const canWrite = canUpdate === true;
+
+  const filtered = tariffs.filter((t) => {
+    if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+    if (query && !t.name.toLowerCase().includes(query.toLowerCase())) return false;
+    return true;
+  });
+
+  const counts = {
+    total: tariffs.length,
+    approved: tariffs.filter((t) => t.status === 'APPROVED').length,
+    draft: tariffs.filter((t) => t.status === 'DRAFT').length,
+    revoked: tariffs.filter((t) => t.status === 'REVOKED').length,
+  };
 
   return (
-    <main className="operations-shell platform-admin-shell mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      <header className="mb-6 flex flex-col items-start gap-4 md:flex-row md:items-start md:justify-between">
-        <div className="min-w-0">
-          <span className="eyebrow">TRUEVINE VOICE · PLATFORM ADMIN</span>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl">Voice Tariffs</h1>
-        </div>
-        <div className="flex w-full flex-wrap gap-2 md:w-auto md:justify-end">
-          <Link className="quiet-button" href="/billing">
-            Billing
-          </Link>
-          <Link className="quiet-button" href="/">
-            Operations home
-          </Link>
+    <main className="min-h-screen bg-slate-950 text-slate-100">
+      <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-amber-400">
+              Truevine Voice · Platform Admin
+            </p>
+            <h1 className="text-lg font-semibold">Voice Tariffs</h1>
+          </div>
+          <div className="flex gap-2">
+            <Link className="rounded-md border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800" href="/billing">
+              Billing
+            </Link>
+            <Link className="rounded-md border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800" href="/">
+              Home
+            </Link>
+          </div>
         </div>
       </header>
 
-      {state === 'loading' ? (
-        <p className="notice" role="status">
-          Loading tariffs…
-        </p>
-      ) : state === 'denied' ? (
-        <>
-          <p className="notice form-error" role="alert">
-            {error || 'This account does not have billing access for this organization.'}
-          </p>
-          <button type="button" className="mt-3 w-full sm:w-auto" onClick={retryLoad}>
-            Retry
-          </button>
-        </>
-      ) : state === 'error' ? (
-        <>
-          <p className="notice form-error" role="alert">
-            {error}
-          </p>
-          <button type="button" className="mt-3 w-full sm:w-auto" onClick={retryLoad}>
-            Retry
-          </button>
-        </>
-      ) : (
-        <>
-          {success && (
-            <p className="notice form-success mb-4" role="status">
-              {success}
-            </p>
+      <div className="mx-auto max-w-7xl px-4 py-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">
+              {organizationName || organizationId}
+            </h2>
+            <p className="text-sm text-slate-400">Voice tariff management · per-second pricing</p>
+          </div>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((v) => !v)}
+              className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-400"
+            >
+              {showCreate ? 'Close' : 'Create draft tariff'}
+            </button>
           )}
-          <section className="card overflow-hidden">
-            <div className="mb-4 flex flex-col gap-3 border-b border-[var(--card-border)] pb-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="min-w-0">
-                <h2 className="text-xl font-semibold">
-                  {access?.organizationName || platformOrganization?.name || 'Organization'}
-                </h2>
-                <details className="mt-1 text-sm text-[var(--muted-fg)]">
-                  <summary className="cursor-pointer">Show organization identifier</summary>
-                  <code className="mt-2 block break-all text-xs">{organizationId}</code>
-                </details>
-              </div>
-              <span className="text-sm text-[var(--muted-fg)]">Voice tariff management</span>
-            </div>
-            <p className="footnote max-w-3xl">
-              Tariffs define the provider cost per billable second and the customer charge per call
-              attempt. Only approved tariffs can be used to activate campaigns. All effective times
-              below are shown in UTC.
-            </p>
+        </div>
 
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h3 className="text-lg font-semibold">Existing tariffs</h3>
-              {canWrite && (
-                <button
-                  type="button"
-                  className="w-full sm:w-auto"
-                  onClick={() => {
-                    resetForm();
-                    setFormOpen(true);
-                  }}
-                >
-                  Create draft tariff
-                </button>
-              )}
+        <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {[
+            { label: 'Total', value: counts.total, color: 'text-slate-100' },
+            { label: 'Approved', value: counts.approved, color: 'text-emerald-400' },
+            { label: 'Draft', value: counts.draft, color: 'text-amber-400' },
+            { label: 'Revoked', value: counts.revoked, color: 'text-rose-400' },
+          ].map((m) => (
+            <div key={m.label} className="rounded-lg border border-slate-800 bg-slate-900 p-4">
+              <p className="text-xs uppercase tracking-wide text-slate-400">{m.label}</p>
+              <p className={`mt-1 text-2xl font-semibold ${m.color}`}>{m.value}</p>
             </div>
-            {tariffs.length === 0 ? (
-              <p className="mt-2 rounded-lg border border-dashed border-[var(--card-border)] p-4 text-sm text-[var(--muted-fg)]">
-                No tariffs defined for this organization.
-              </p>
+          ))}
+        </div>
+
+        {state === 'loading' ? (
+          <div className="space-y-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-12 animate-pulse rounded-md bg-slate-800" />
+            ))}
+          </div>
+        ) : state === 'denied' ? (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-rose-300" role="alert">
+            {error || 'This account does not have billing access for this organization.'}
+            <button type="button" onClick={retryLoad} className="ml-3 rounded-md border border-rose-500/40 px-3 py-1 text-sm">
+              Retry
+            </button>
+          </div>
+        ) : state === 'error' ? (
+          <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-4 text-rose-300" role="alert">
+            {error}
+            <button type="button" onClick={retryLoad} className="ml-3 rounded-md border border-rose-500/40 px-3 py-1 text-sm">
+              Retry
+            </button>
+          </div>
+        ) : (
+          <>
+            {showCreate && canWrite && (
+              <form onSubmit={submitCreateTariff} className="mb-6 rounded-lg border border-slate-800 bg-slate-900 p-5">
+                <h3 className="mb-4 text-base font-semibold">Create draft tariff</h3>
+                {createError && (
+                  <div className="mb-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300" role="alert">
+                    {createError}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Name
+                    <input
+                      value={createName}
+                      onChange={(e) => setCreateName(e.target.value)}
+                      placeholder="e.g. Standard UGX"
+                      maxLength={120}
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Currency
+                    <input
+                      value={createCurrency}
+                      onChange={(e) => setCreateCurrency(e.target.value)}
+                      placeholder="UGX"
+                      maxLength={3}
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Rate per second (minor units)
+                    <input
+                      value={createRate}
+                      onChange={(e) => setCreateRate(e.target.value)}
+                      placeholder="e.g. 100"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={19}
+                      autoComplete="off"
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                    <span className="text-xs text-slate-500">
+                      Preview: {createRate ? minorToMajor(createRate, createCurrency) : '—'} / sec
+                    </span>
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Customer charge (minor units)
+                    <input
+                      value={createCustomerCharge}
+                      onChange={(e) => setCreateCustomerCharge(e.target.value)}
+                      placeholder="e.g. 0"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={19}
+                      autoComplete="off"
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Effective from (EAT)
+                    <input
+                      value={createEffectiveFrom}
+                      onChange={(e) => setCreateEffectiveFrom(e.target.value)}
+                      type="datetime-local"
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Effective until (optional)
+                    <input
+                      value={createEffectiveUntil}
+                      onChange={(e) => setCreateEffectiveUntil(e.target.value)}
+                      type="datetime-local"
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm text-slate-300">
+                    Provider
+                    <input
+                      value={createProvider}
+                      onChange={(e) => setCreateProvider(e.target.value)}
+                      placeholder="e.g. generic"
+                      maxLength={32}
+                      className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-slate-100"
+                    />
+                  </label>
+                </div>
+                <div className="mt-4 flex justify-end">
+                  <button
+                    disabled={createBusy}
+                    type="submit"
+                    className="rounded-md bg-amber-500 px-4 py-2 text-sm font-semibold text-slate-900 hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {createBusy ? 'Creating…' : 'Create draft tariff'}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search tariffs…"
+                className="w-64 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+              />
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'ALL' | TariffStatus)}
+                className="rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+              >
+                <option value="ALL">All statuses</option>
+                <option value="DRAFT">Draft</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REVOKED">Revoked</option>
+              </select>
+            </div>
+
+            {state === 'empty' || filtered.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-700 p-8 text-center text-slate-400">
+                {tariffs.length === 0 ? 'No tariffs defined for this organization.' : 'No tariffs match your filters.'}
+              </div>
             ) : (
-              <div className="table-wrap">
-                <table className="platform-admin-table tariff-table">
-                  <thead>
+              <div className="overflow-x-auto rounded-lg border border-slate-800">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
                     <tr>
-                      <th>Name</th>
-                      <th>Provider</th>
-                      <th>Currency</th>
-                      <th>Provider cost / sec</th>
-                      <th>Provider cost / min</th>
-                      <th>Customer charge / attempt</th>
-                      <th>Effective from (UTC)</th>
-                      <th>Effective until (UTC)</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                      <th className="px-3 py-2 text-left">Name</th>
+                      <th className="px-3 py-2 text-left">Provider</th>
+                      <th className="px-3 py-2 text-left">Currency</th>
+                      <th className="px-3 py-2 text-right">Rate / sec</th>
+                      <th className="px-3 py-2 text-right">Customer charge</th>
+                      <th className="px-3 py-2 text-left">Effective from (EAT)</th>
+                      <th className="px-3 py-2 text-left">Status</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {tariffs.map((tariff) => (
-                      <tr key={tariff.id}>
-                        <td data-label="Name">{tariff.name}</td>
-                        <td data-label="Provider">{tariff.provider}</td>
-                        <td data-label="Currency">{tariff.currency}</td>
-                        <td data-label="Provider cost / sec">
-                          {tariffMoney(tariff.ratePerSecondMinor, tariff.currency)}
-                        </td>
-                        <td data-label="Provider cost / min">
-                          {tariffPerMinute(tariff.ratePerSecondMinor, tariff.currency)}
-                        </td>
-                        <td data-label="Customer charge / attempt">
-                          {tariffMoney(tariff.customerChargeMinor, tariff.currency)}
-                        </td>
-                        <td data-label="Effective from (UTC)">
-                          <time dateTime={tariff.effectiveFrom}>
-                            {tariffEffective(tariff.effectiveFrom)}
-                          </time>
-                        </td>
-                        <td data-label="Effective until (UTC)">
-                          {tariff.effectiveUntil ? (
-                            <time dateTime={tariff.effectiveUntil}>
-                              {tariffEffective(tariff.effectiveUntil)}
-                            </time>
-                          ) : (
-                            'Open-ended'
-                          )}
-                        </td>
-                        <td data-label="Status">
-                          <span
-                            className={`status status-${typeof tariff.status === 'string' ? tariff.status.toLowerCase() : ''}`}
-                          >
-                            {tariffStatusLabel(typeof tariff.status === 'string' ? tariff.status : '')}
+                    {filtered.map((tariff) => (
+                      <tr key={tariff.id} className="border-t border-slate-800 hover:bg-slate-900/50">
+                        <td className="px-3 py-2 font-medium">{tariff.name}</td>
+                        <td className="px-3 py-2 text-slate-300">{tariff.provider}</td>
+                        <td className="px-3 py-2 text-slate-300">{tariff.currency}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.ratePerSecondMinor, tariff.currency)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{minorToMajor(tariff.customerChargeMinor, tariff.currency)}</td>
+                        <td className="px-3 py-2 text-slate-300">{tariffEffective(tariff.effectiveFrom)}</td>
+                        <td className="px-3 py-2">
+                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${statusBadgeClass(tariff.status)}`}>
+                            {tariffStatusLabel(tariff.status)}
                           </span>
                         </td>
-                        <td data-label="Actions">
+                        <td className="px-3 py-2 text-right">
                           {canWrite && tariff.status === 'DRAFT' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={actionBusy === tariff.id}
-                                onClick={() => startEdit(tariff)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                disabled={actionBusy === tariff.id}
-                                onClick={() => void changeTariffStatus(tariff.id, 'APPROVED')}
-                              >
-                                {actionBusy === tariff.id ? 'Approving…' : 'Approve'}
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              disabled={actionBusy === tariff.id}
+                              onClick={() => setConfirm({ id: tariff.id, status: 'APPROVED', name: tariff.name })}
+                              className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                            >
+                              {actionBusy === tariff.id ? 'Approving…' : 'Approve'}
+                            </button>
                           )}
                           {canWrite && tariff.status === 'APPROVED' && (
-                            <>
-                              <button
-                                type="button"
-                                disabled={actionBusy === tariff.id}
-                                onClick={() => void changeTariffStatus(tariff.id, 'REVOKED')}
-                              >
-                                {actionBusy === tariff.id ? 'Revoking…' : 'Revoke'}
-                              </button>
-                            </>
+                            <button
+                              type="button"
+                              disabled={actionBusy === tariff.id}
+                              onClick={() => setConfirm({ id: tariff.id, status: 'REVOKED', name: tariff.name })}
+                              className="rounded-md bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                            >
+                              {actionBusy === tariff.id ? 'Revoking…' : 'Revoke'}
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -496,147 +520,47 @@ export default function OrganizationTariffsPage({
               </div>
             )}
 
-            {formOpen && canWrite && (
-              <ModalDialog
-                title={editingId ? 'Edit draft tariff' : 'Create draft tariff'}
-                onCancel={resetForm}
-                busy={createBusy}
-              >
-                <p className="mb-4 text-sm text-[var(--muted-fg)]">
-                  {editingId
-                    ? 'Only a draft can be edited. Approved tariffs are immutable.'
-                    : 'Draft tariffs require billing approval before campaigns can use them.'}
-                </p>
-                <p className="field-hint">
-                  Provider cost is the per-second rate paid to the voice provider. Customer charge
-                  is a fixed amount per call attempt. Enter integer minor units; no decimal or
-                  floating-point conversion is applied.
-                </p>
-                <p className="field-hint">
-                  Effective times use your browser&apos;s local time when entered and are stored and
-                  displayed in UTC. Approved tariff windows cannot overlap; touching boundaries also
-                  count as overlap.
-                </p>
-                {createError && (
-                  <p className="notice form-error" role="alert">
-                    {createError}
-                  </p>
-                )}
-                <form className="grid gap-4" onSubmit={submitTariff}>
-                <label>
-                  Name
-                  <input
-                    value={createName}
-                    onChange={(event) => setCreateName(event.target.value)}
-                    placeholder="e.g. Standard UGX"
-                    maxLength={120}
-                  />
-                </label>
-                <label>
-                  Currency
-                  <input
-                    value={createCurrency}
-                    onChange={(event) => setCreateCurrency(event.target.value)}
-                    placeholder="UGX"
-                    maxLength={3}
-                  />
-                </label>
-                <label>
-                  Provider cost per second (minor units)
-                  <input
-                    aria-describedby="tariff-rate-help"
-                    value={createRate}
-                    onChange={(event) => setCreateRate(event.target.value)}
-                    placeholder="e.g. 100"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={19}
-                    autoComplete="off"
-                  />
-                  <small id="tariff-rate-help" className="field-hint">
-                    The amount paid per billable second, in {createCurrency.trim().toUpperCase() || 'the selected currency'}.
-                  </small>
-                </label>
-                <label>
-                  Customer charge per call attempt (minor units)
-                  <input
-                    aria-describedby="tariff-charge-help"
-                    value={createCustomerCharge}
-                    onChange={(event) => setCreateCustomerCharge(event.target.value)}
-                    placeholder="e.g. 0"
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    maxLength={19}
-                    autoComplete="off"
-                  />
-                  <small id="tariff-charge-help" className="field-hint">
-                    Fixed customer-facing charge per call attempt, in {createCurrency.trim().toUpperCase() || 'the selected currency'}.
-                  </small>
-                </label>
-                <label>
-                  Effective from (browser local time)
-                  <input
-                    aria-describedby="tariff-window-help"
-                    value={createEffectiveFrom}
-                    onChange={(event) => setCreateEffectiveFrom(event.target.value)}
-                    type="datetime-local"
-                  />
-                </label>
-                <label>
-                  Effective until (browser local time, optional)
-                  <input
-                    aria-describedby="tariff-window-help"
-                    value={createEffectiveUntil}
-                    onChange={(event) => setCreateEffectiveUntil(event.target.value)}
-                    type="datetime-local"
-                  />
-                </label>
-                <small id="tariff-window-help" className="field-hint">
-                  Stored and reviewed as UTC. The end must be after the start.
-                </small>
-                <label>
-                  Provider
-                  <input
-                    value={createProvider}
-                    onChange={(event) => setCreateProvider(event.target.value)}
-                    placeholder="e.g. generic"
-                    maxLength={32}
-                  />
-                </label>
-                <button disabled={createBusy} type="submit">
-                  {editingId
-                    ? createBusy
-                      ? 'Saving…'
-                      : 'Save draft changes'
-                    : createBusy
-                      ? 'Creating…'
-                      : 'Create draft tariff'}
-                </button>
-                {editingId && (
-                  <button type="button" className="quiet-button" onClick={resetForm}>
-                    Cancel edit
-                  </button>
-                )}
-                </form>
-              </ModalDialog>
-            )}
-            {!canWrite
-              ? access === null
-                ? <p className="field-hint" role="status">
-                    Checking your tariff permissions…
-                  </p>
-                : <p className="field-hint">Your role cannot create or manage tariffs.</p>
-              : null}
             {actionError && (
-              <p className="notice form-error" role="alert">
+              <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300" role="alert">
                 {actionError}
-              </p>
+              </div>
             )}
-          </section>
-        </>
-      )}
+          </>
+        )}
+
+        {confirm && (
+          <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/60 p-4">
+            <div className="w-full max-w-md rounded-lg border border-slate-700 bg-slate-900 p-5">
+              <h3 className="text-base font-semibold">Confirm {confirm.status.toLowerCase()}</h3>
+              <p className="mt-2 text-sm text-slate-300">
+                {confirm.status === 'APPROVED'
+                  ? `Approve tariff "${confirm.name}"? Approved tariffs cannot be edited.`
+                  : `Revoke tariff "${confirm.name}"?`}
+              </p>
+              <div className="mt-4 flex justify-end gap-2">
+                <button type="button" onClick={() => setConfirm(null)} className="rounded-md border border-slate-700 px-3 py-1.5 text-sm text-slate-200">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={actionBusy === confirm.id}
+                  onClick={() => void changeTariffStatus(confirm.id, confirm.status)}
+                  className="rounded-md bg-amber-500 px-3 py-1.5 text-sm font-semibold text-slate-900 hover:bg-amber-400 disabled:opacity-50"
+                >
+                  {actionBusy === confirm.id ? 'Working…' : 'Confirm'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {toast && (
+          <div className="fixed bottom-4 right-4 z-30 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-300 shadow-lg">
+            {toast}
+            <button type="button" onClick={() => setToast('')} className="ml-3 text-emerald-200">×</button>
+          </div>
+        )}
+      </div>
     </main>
   );
 }
