@@ -322,14 +322,14 @@ export default function OrganizationTariffsPage({
   return (
     <main className="min-h-screen bg-slate-950 text-slate-100">
       <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-amber-400">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            <p className="break-words text-xs font-semibold uppercase tracking-widest text-amber-400">
               Truevine Voice · Platform Admin
             </p>
             <h1 className="text-lg font-semibold">Voice Tariffs</h1>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Link className="rounded-md border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800" href="/billing">
               Billing
             </Link>
@@ -505,7 +505,7 @@ export default function OrganizationTariffsPage({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search tariffs…"
-                className="w-64 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100"
+                className="w-full min-w-0 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 sm:max-w-xs"
               />
               <select
                 value={statusFilter}
@@ -524,8 +524,8 @@ export default function OrganizationTariffsPage({
                 {tariffs.length === 0 ? 'No tariffs defined for this organization.' : 'No tariffs match your filters.'}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border border-slate-800">
-                <table className="w-full text-sm">
+              <div className="max-w-full overflow-x-auto rounded-lg border border-slate-800">
+                <table className="w-full min-w-full text-sm">
                   <thead className="bg-slate-900 text-xs uppercase tracking-wide text-slate-400">
                     <tr>
                       <th className="px-3 py-2 text-left">Name</th>
@@ -627,7 +627,7 @@ export default function OrganizationTariffsPage({
         )}
 
         {toast && (
-          <div className="fixed bottom-4 right-4 z-30 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-300 shadow-lg">
+          <div className="fixed bottom-4 right-4 z-30 max-w-[calc(100vw-2rem)] break-words rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-sm text-emerald-300 shadow-lg">
             {toast}
             <button type="button" onClick={() => setToast('')} className="ml-3 text-emerald-200">×</button>
           </div>

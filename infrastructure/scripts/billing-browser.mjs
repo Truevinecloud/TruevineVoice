@@ -22,7 +22,10 @@ const wallet = {
   reservedMinor: '0',
   availableMinor: '56900',
 };
-const createdAt = '2026-11-30T13:45:00Z';
+const now = new Date();
+const createdAt = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+const tariffEffectiveFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+const tariffEffectiveUntil = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
 const entry = {
   ...wallet,
   id: 'ledger',
@@ -65,8 +68,8 @@ const tariffRows = [
     currency: 'UGX',
     ratePerSecondMinor: '10',
     customerChargeMinor: '1000',
-    effectiveFrom: '2026-12-01T09:00:00.000Z',
-    effectiveUntil: '2027-01-01T09:00:00.000Z',
+    effectiveFrom: tariffEffectiveFrom,
+    effectiveUntil: tariffEffectiveUntil,
   },
 ];
 const tariffOrganization = {
@@ -171,8 +174,8 @@ const api = createServer(async (req, res) => {
         ratePerSecondMinor: '10',
         fixedChargeMinor: '1000',
         estimated60SecondMinor: '1600',
-        effectiveFrom: '2026-12-01T09:00:00.000Z',
-        effectiveUntil: '2027-01-01T09:00:00.000Z',
+        effectiveFrom: tariffEffectiveFrom,
+        effectiveUntil: tariffEffectiveUntil,
       },
     },
     '/organizations': { organizations: [org], nextCursor: null },
