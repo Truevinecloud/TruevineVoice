@@ -199,7 +199,7 @@ export function CampaignBuilder({
           </p>
         </div>
         <button
-          className="inline-flex items-center rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-semibold text-white hover:bg-white/20 !relative !z-10 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20"
+          className="campaign-builder__cancel inline-flex items-center rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-semibold text-white hover:bg-white/20 !relative !z-10 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20"
           type="button"
           onClick={onCancel}
           disabled={busy}
