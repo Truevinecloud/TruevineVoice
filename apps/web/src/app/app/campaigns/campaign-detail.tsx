@@ -232,7 +232,6 @@ function CampaignCallHistory({
     if (!canReadReports) return;
     let active = true;
     const controller = new AbortController();
-    setLoading(true);
     void request<AnalyticsCampaignCallLogsResponse>(
       analyticsPath(organizationId, `campaigns/${encodeURIComponent(campaignId)}/calls`, analyticsPageQueryString({ page, pageSize: ANALYTICS_PAGE_SIZE })),
       { signal: controller.signal },
