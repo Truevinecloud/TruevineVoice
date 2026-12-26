@@ -11,7 +11,6 @@ import {
 } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
 import { formatDuration, SavedAudioPlayer } from '../audio/audio-player';
-import styles from './campaign-wizard.module.css';
 
 export interface CampaignGroup {
   readonly id: string;
@@ -177,7 +176,7 @@ export function CampaignBuilder({
 
   return (
     <section
-      className={`campaign-builder ${styles.wizard} !overflow-hidden !rounded-[1.35rem] !border-slate-200 !shadow-[0_18px_45px_rgba(31,49,73,0.08)]`}
+      className="w-full overflow-hidden rounded-[1.35rem] border border-slate-200 bg-white shadow-[0_18px_45px_rgba(31,49,73,0.08)]"
       aria-labelledby="campaign-builder-heading"
       ref={wizard}
     >
@@ -259,7 +258,7 @@ export function CampaignBuilder({
         </p>
       )}
 
-      <p ref={heading} tabIndex={-1} className={styles.step} aria-live="polite">
+      <p ref={heading} tabIndex={-1} className="text-sm font-semibold text-slate-600" aria-live="polite">
         Step {step + 1} of {steps.length} · {steps[step]}
       </p>
       <form className="campaign-builder__form" onSubmit={save} noValidate>
@@ -568,7 +567,7 @@ export function CampaignBuilder({
             launch.
           </p>
         </section>
-        <div className={styles.actions}>
+        <div className="flex flex-wrap gap-3">
           {step > 0 && (
             <button
               className="button-secondary"
