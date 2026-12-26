@@ -232,7 +232,29 @@ export function CampaignDetail({
   readonly onDeleted: (campaignId: string) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
+  const [walletBalance, setWalletBalance] = useState<string | null>(null);
+  const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
+
   const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void request<{ amountMinor?: string; currency?: string }>(`/organizations/${encodeURIComponent(organizationId)}/wallet`)
+      .then((wallet) => {
+        if (!active) return;
+        setWalletBalance(typeof wallet.amountMinor === 'string' ? wallet.amountMinor : null);
+        setWalletCurrency(typeof wallet.currency === 'string' ? wallet.currency : null);
+      })
+      .catch(() => {
+        if (active) {
+          setWalletBalance(null);
+          setWalletCurrency(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [organizationId]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | {
     kind: 'activate' | 'schedule';
@@ -708,6 +730,14 @@ export function CampaignDetail({
                     <dt className="text-slate-500">Estimated maximum cost</dt>
                     <dd className="m-0 font-semibold text-slate-900">
                       {formatMoneyMinor(preflight.pricing.totalMinor, preflight.pricing.currency)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Available balance</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {walletBalance && walletCurrency
+                        ? formatMoneyMinor(walletBalance, walletCurrency)
+                        : 'Unavailable'}
                     </dd>
                   </div>
                   <div className="flex justify-between gap-3">
