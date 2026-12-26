@@ -10,7 +10,7 @@ import {
 } from '../../../lib/analytics';
 import { CallLogsTable } from '../reports/call-logs';
 import { AnalyticsNotice, AnalyticsPager } from '../reports/analytics-parts';
-import { formatMoneyMinor } from '../../../lib/billing';
+import { messageFor, request } from '../../../lib/api';
 import { campaignStatusLabel, campaignStatusTone, isDraft } from '../../../lib/campaigns';
 import {
   formatDateTime,
