@@ -36,11 +36,6 @@ name: RBAC-001 rehearsal
 
 on:
   pull_request:
-    paths:
-      - 'packages/database/prisma/**'
-      - 'infrastructure/scripts/rbac-001-*'
-      - 'infrastructure/scripts/run-rbac-001-rehearsal.mjs'
-      - '.github/workflows/rbac-001-rehearsal.yml'
   workflow_dispatch:
 
 permissions:

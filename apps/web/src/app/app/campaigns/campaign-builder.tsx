@@ -11,7 +11,6 @@ import {
 } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
 import { formatDuration, SavedAudioPlayer } from '../audio/audio-player';
-import styles from './campaign-wizard.module.css';
 
 export interface CampaignGroup {
   readonly id: string;
@@ -177,7 +176,7 @@ export function CampaignBuilder({
 
   return (
     <section
-      className={`campaign-builder ${styles.wizard} !overflow-hidden !rounded-[1.35rem] !border-slate-200 !shadow-[0_18px_45px_rgba(31,49,73,0.08)]`}
+      className="campaign-builder w-full overflow-hidden rounded-[1.35rem] border border-slate-200 bg-white shadow-[0_18px_45px_rgba(31,49,73,0.08)]"
       aria-labelledby="campaign-builder-heading"
       ref={wizard}
     >
@@ -259,13 +258,13 @@ export function CampaignBuilder({
         </p>
       )}
 
-      <p ref={heading} tabIndex={-1} className={styles.step} aria-live="polite">
+      <p ref={heading} tabIndex={-1} className="text-sm font-semibold text-slate-600" aria-live="polite">
         Step {step + 1} of {steps.length} · {steps[step]}
       </p>
       <form className="campaign-builder__form" onSubmit={save} noValidate>
         <section
           hidden={step !== 0}
-          className="campaign-builder__section"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-details-heading"
         >
           <div className="campaign-builder__section-heading">
@@ -275,8 +274,8 @@ export function CampaignBuilder({
               <p>Give this draft a clear name so your team can find it later.</p>
             </div>
           </div>
-          <div className="campaign-builder__grid">
-            <div className="campaign-builder__field campaign-builder__field--wide">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <label htmlFor="campaign-name">Campaign name</label>
               <input
                 id="campaign-name"
@@ -299,7 +298,7 @@ export function CampaignBuilder({
 
         <section
           hidden={step !== 1}
-          className="campaign-builder__section"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-audio-heading"
         >
           <div className="campaign-builder__section-heading">
@@ -309,8 +308,8 @@ export function CampaignBuilder({
               <p>Choose the message your recipients will hear.</p>
             </div>
           </div>
-          <div className="campaign-builder__grid">
-            <div className="campaign-builder__field campaign-builder__field--wide">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
               <label htmlFor="campaign-audio">Voice message</label>
               <select
                 id="campaign-audio"
@@ -359,7 +358,7 @@ export function CampaignBuilder({
 
         <section
           hidden={step !== 2}
-          className="campaign-builder__section"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-audience-heading"
         >
           <div className="campaign-builder__section-heading">
@@ -432,7 +431,7 @@ export function CampaignBuilder({
 
         <section
           hidden={step !== 3}
-          className="campaign-builder__section"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-schedule-heading"
         >
           <div className="campaign-builder__section-heading">
@@ -442,8 +441,8 @@ export function CampaignBuilder({
               <p>Leave this blank to start now, or choose a future time.</p>
             </div>
           </div>
-          <div className="campaign-builder__grid">
-            <div className="campaign-builder__field">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="">
               <label htmlFor="campaign-scheduled-at">
                 Schedule <span className="field-optional">(optional)</span>
               </label>
@@ -464,7 +463,7 @@ export function CampaignBuilder({
                 at least 5 minutes ahead.
               </span>
             </div>
-            <div className="campaign-builder__field">
+            <div className="">
               <label htmlFor="campaign-retry-attempts">Maximum attempts</label>
               <input
                 id="campaign-retry-attempts"
@@ -482,7 +481,7 @@ export function CampaignBuilder({
                 Includes the first attempt. Allowed range: 1 to 5.
               </span>
             </div>
-            <div className="campaign-builder__field">
+            <div className="">
               <label htmlFor="campaign-retry-delay">Retry delay</label>
               <div className="campaign-builder__input-unit">
                 <input
@@ -508,7 +507,7 @@ export function CampaignBuilder({
 
         <section
           hidden={step !== 4}
-          className="campaign-builder__section"
+          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-review-heading"
         >
           <div className="campaign-builder__section-heading">
@@ -568,7 +567,7 @@ export function CampaignBuilder({
             launch.
           </p>
         </section>
-        <div className={styles.actions}>
+        <div className="flex flex-wrap gap-3">
           {step > 0 && (
             <button
               className="button-secondary"

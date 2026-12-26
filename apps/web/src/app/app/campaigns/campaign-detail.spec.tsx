@@ -80,6 +80,12 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => { root.unmount(); }); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('CampaignDetail activation/scheduling', () => {
+  it('keeps launch disabled until readiness is verified', async () => {
+    await mount(true);
+    expect(button('Start now').disabled).toBe(true);
+    expect(button('Schedule campaign').disabled).toBe(true);
+  });
+
   it('hides launch controls for unauthorized users', async () => {
     await mount(false);
     expect(host.textContent).toContain('You don’t have permission to launch or schedule campaigns.');
@@ -144,6 +150,8 @@ describe('CampaignDetail activation/scheduling', () => {
 
   it('cancels confirmation without sending request', async () => {
     await mount(true);
+    await click('Check readiness');
+    await settle();
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     expect(document.body.textContent).toContain('Confirm schedule');
@@ -154,6 +162,8 @@ describe('CampaignDetail activation/scheduling', () => {
   it('sends schedule request with idempotency key and UTC payload, then refreshes state', async () => {
     const onUpdated = vi.fn();
     await mount(true, onUpdated);
+    await click('Check readiness');
+    await settle();
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     await click('Confirm schedule');
@@ -178,6 +188,8 @@ describe('CampaignDetail activation/scheduling', () => {
       return undefined;
     };
     await mount(true);
+    await click('Check readiness');
+    await settle();
     await click('Start now');
     await click('Confirm launch');
     await settle();
@@ -197,6 +209,8 @@ describe('CampaignDetail activation/scheduling', () => {
       ? json({ error: { code: 'campaign_not_ready', message: 'Campaign is not ready.' } }, 409)
       : undefined;
     await mount(true);
+    await click('Check readiness');
+    await settle();
     setSchedule(VALID_SCHEDULE_LOCAL);
     await click('Schedule campaign');
     await click('Confirm schedule');

@@ -2,6 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import {
+  ANALYTICS_PAGE_SIZE,
+  analyticsPageQueryString,
+  analyticsPath,
+  type AnalyticsCampaignCallLogsResponse,
+} from '../../../lib/analytics';
+import { CallLogsTable } from '../reports/call-logs';
+import { AnalyticsNotice, AnalyticsPager } from '../reports/analytics-parts';
 import { messageFor, request } from '../../../lib/api';
 import { formatMoneyMinor } from '../../../lib/billing';
 import { campaignStatusLabel, campaignStatusTone, isDraft } from '../../../lib/campaigns';
@@ -205,6 +213,86 @@ function newIdempotencyKey(): string {
   return `act-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+function CampaignCallHistory({
+  organizationId,
+  campaignId,
+  canReadReports,
+}: {
+  readonly organizationId: string;
+  readonly campaignId: string;
+  readonly canReadReports: boolean;
+}): React.JSX.Element {
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AnalyticsCampaignCallLogsResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (!canReadReports) return;
+    let active = true;
+    const controller = new AbortController();
+    void request<AnalyticsCampaignCallLogsResponse>(
+      analyticsPath(organizationId, `campaigns/${encodeURIComponent(campaignId)}/calls`, analyticsPageQueryString({ page, pageSize: ANALYTICS_PAGE_SIZE })),
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        setError(null);
+      })
+      .catch((cause: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setData(null);
+        setError(cause);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [organizationId, campaignId, page, canReadReports]);
+
+  if (!canReadReports) {
+    return <p className="notice notice-info">Reporting access is required to view call history.</p>;
+  }
+  if (loading) {
+    return <p className="notice notice-info" role="status" aria-busy="true">Loading call history…</p>;
+  }
+  if (error !== null) {
+    return <AnalyticsNotice error={error} />;
+  }
+  if (!data) return <p className="notice notice-info">No call history available.</p>;
+
+  const filtered = data.items.filter((item) =>
+    query.trim() === '' ? true : item.attemptId.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  return (
+    <section className="space-y-4" aria-labelledby="campaign-call-history-heading">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <h3 id="campaign-call-history-heading" className="text-lg font-semibold text-slate-900">
+          Call History
+        </h3>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search call attempts…"
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:max-w-xs"
+        />
+      </header>
+      <CallLogsTable items={filtered} campaignNames={{ [campaignId]: 'This campaign' }} emptyTitle="No calls yet" />
+      {data.totalPages > 1 && (
+        <AnalyticsPager page={data.page} pageSize={data.pageSize} total={data.total} totalPages={data.totalPages} onPage={setPage} />
+      )}
+      {data.total === 0 && <p className="text-sm text-slate-500">No calls have been recorded for this campaign.</p>}
+    </section>
+  );
+}
+
 export function CampaignDetail({
   organizationId,
   campaign,
@@ -232,7 +320,31 @@ export function CampaignDetail({
   readonly onDeleted: (campaignId: string) => void;
   readonly onClose: () => void;
 }): React.JSX.Element {
+  const [walletBalance, setWalletBalance] = useState<string | null>(null);
+  const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'overview' | 'readiness' | 'analytics' | 'calls'>('readiness');
   const [checked, setChecked] = useState<{ revision: string; result: Preflight } | null>(null);
+
+  useEffect(() => {
+    if (!canLaunch) return;
+    let active = true;
+    void request<{ amountMinor?: string; currency?: string }>(`/organizations/${encodeURIComponent(organizationId)}/wallet`)
+      .then((wallet) => {
+        if (!active) return;
+        setWalletBalance(typeof wallet.amountMinor === 'string' ? wallet.amountMinor : null);
+        setWalletCurrency(typeof wallet.currency === 'string' ? wallet.currency : null);
+      })
+      .catch(() => {
+        if (active) {
+          setWalletBalance(null);
+          setWalletCurrency(null);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [organizationId]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | {
     kind: 'activate' | 'schedule';
@@ -254,7 +366,9 @@ export function CampaignDetail({
   // next to "starting is unavailable" would contradict that verdict. When no
   // preflight has been run yet, the controls stay available and the server
   // remains the authority it already is.
-  let launchBlockedByPreflight = false;
+  // Fail closed until authoritative readiness has been verified for this
+  // revision. Missing, loading, failed or stale readiness cannot activate.
+  let launchBlockedByPreflight = preflight === null;
   if (preflight !== null) {
     launchBlockedByPreflight = !preflight.valid || preflight.activation?.status === 'unavailable';
     const pricing = preflight.pricing;
@@ -460,6 +574,28 @@ export function CampaignDetail({
         </div>
       </header>
 
+      <nav className="flex flex-wrap gap-2" aria-label="Campaign sections">
+        {[
+          ['overview', 'Overview'],
+          ['readiness', 'Readiness'],
+          ['analytics', 'Analytics'],
+          ['calls', 'Call History'],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              activeTab === value
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+            onClick={() => setActiveTab(value as 'overview' | 'readiness' | 'analytics' | 'calls')}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
+
       {error && (
         <p className="notice notice-error campaign-detail__notice" role="alert">
           {error}
@@ -477,7 +613,8 @@ export function CampaignDetail({
         </p>
       )}
 
-      <dl className="campaign-detail__facts !gap-3 !bg-slate-50/70 sm:!gap-4">
+      {activeTab === 'overview' && (
+        <dl className="campaign-detail__facts !gap-3 !bg-slate-50/70 sm:!gap-4">
         <div className="!rounded-xl !border !border-slate-200 !bg-white !p-4">
           <dt>Voice message</dt>
           <dd>
@@ -517,8 +654,9 @@ export function CampaignDetail({
           <dd>{formatDateTime(campaign.updatedAt)}</dd>
         </div>
       </dl>
+      )}
 
-      {draft ? (
+      {activeTab === 'readiness' && (draft ? (
         <div className="campaign-detail__draft !rounded-2xl !border-slate-200 !bg-slate-50/70">
           <div>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -559,10 +697,10 @@ export function CampaignDetail({
               <p>{preflight.eligibleContactCount} eligible recipients</p>
               {preflight.activation?.status === 'unavailable' && (
                 <p>
-                  Launch isn’t available right now. You can keep preparing this draft or contact
-                  your organization owner.
-                </p>
-              )}
+Launch isn’t available right now. You can keep preparing this draft or contact
+your organization owner.
+        </p>
+      )}
               <PricingEstimate pricing={preflight.pricing} />
               {(preflight.issues ?? []).filter((issue) => issue.code !== 'pricing_unavailable')
                 .length > 0 && (
@@ -613,7 +751,7 @@ export function CampaignDetail({
                       setScheduleAt(event.target.value);
                       setConfirmAction(null);
                     }}
-                    disabled={busy !== null}
+                disabled={busy !== null || launchBlockedByPreflight}
                   />
                 </label>
                 <div className="campaign-detail__confirm-actions">
@@ -649,7 +787,7 @@ export function CampaignDetail({
           Only drafts can be edited or checked for readiness. This campaign shows its current state
           and cannot be changed here.
         </p>
-      )}
+      ))}
 
       {confirmAction && (
         <div className="campaign-detail__confirm-backdrop">
@@ -669,6 +807,68 @@ export function CampaignDetail({
                 ? `This will schedule the campaign for ${formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)}.`
                 : 'This will launch the campaign now.'}
             </p>
+            <dl className="mt-3 grid gap-2 text-sm">
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Campaign</dt>
+                <dd className="m-0 font-semibold text-slate-900">{campaign.name}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Eligible recipients</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {preflight?.eligibleContactCount ?? 0}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Audio duration</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {audio?.durationMs ? `${Math.round(audio.durationMs / 1000)}s` : 'Unavailable'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Launch time</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {confirmAction.kind === 'schedule'
+                    ? formatDateTime(isoFromLocalDateTime(confirmAction.scheduledAt) ?? undefined)
+                    : 'Now'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Retry policy</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {campaign.retryMaxAttempts ?? 1} attempts, {campaign.retryDelayMinutes ?? 60}m delay
+                </dd>
+              </div>
+              {preflight?.pricing?.status === 'estimated' && (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Estimated maximum cost</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {formatMoneyMinor(preflight.pricing.totalMinor, preflight.pricing.currency)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Available balance</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {walletBalance && walletCurrency
+                        ? formatMoneyMinor(walletBalance, walletCurrency)
+                        : 'Unavailable'}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-slate-500">Spending limit</dt>
+                    <dd className="m-0 font-semibold text-slate-900">
+                      {formatMoneyMinor(preflight.pricing.spendingCapMinor, preflight.pricing.currency)}
+                    </dd>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-slate-500">Readiness</dt>
+                <dd className="m-0 font-semibold text-slate-900">
+                  {preflight?.valid ? 'Ready to launch' : 'Not ready'}
+                </dd>
+              </div>
+            </dl>
             <p className="field-hint">
               We’ll check recipients, consent, balance, and spending limit before launch.
             </p>
@@ -743,8 +943,13 @@ export function CampaignDetail({
         Launches check your permissions, consent, balance, spending limit, and emergency stop.
       </p>
 
-      {canReadReports && (
-        <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
+      <section hidden={activeTab !== 'analytics'} aria-hidden={activeTab !== 'analytics'}>
+        {canReadReports && (
+          <CampaignAnalytics organizationId={organizationId} campaignId={campaign.id} />
+        )}
+      </section>
+      {activeTab === 'calls' && (
+        <CampaignCallHistory organizationId={organizationId} campaignId={campaign.id} canReadReports={canReadReports} />
       )}
     </section>
   );

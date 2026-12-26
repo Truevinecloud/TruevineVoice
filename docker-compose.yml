@@ -35,7 +35,7 @@
 
 services:
   postgres:
-    image: public.ecr.aws/docker/library/postgres:18-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: truevine
@@ -61,7 +61,7 @@ services:
       start_period: 10s
 
   redis:
-    image: public.ecr.aws/docker/library/redis:8-alpine
+    image: redis:8-alpine
     restart: unless-stopped
     command:
       - redis-server
