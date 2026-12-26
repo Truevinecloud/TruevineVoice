@@ -392,8 +392,15 @@ export class VoiceTariffService {
         });
       }
 
-       // Approval is a one-way gate from DRAFT; revocation retires an approved
-       // tariff without deleting it. Historical pricing references stay valid.
+      // Duplicate submissions are idempotent: an already-approved or already-
+      // revoked tariff returns success without re-auditing or surfacing a
+      // contradictory error to the caller.
+      if (tariff.status === status) {
+        return;
+      }
+
+      // Approval is a one-way gate from DRAFT; revocation retires an approved
+      // tariff without deleting it. Historical pricing references stay valid.
       const allowed =
         (status === 'APPROVED' && tariff.status === 'DRAFT') ||
         (status === 'REVOKED' && tariff.status === 'APPROVED');
@@ -401,9 +408,7 @@ export class VoiceTariffService {
         throw new ConflictException({
           error: {
             code: 'invalid_tariff_transition',
-            message: `A ${tariff.status.toLowerCase()} tariff cannot be ${
-              status === 'APPROVED' ? 'approved' : 'revoked'
-            }.`,
+            message: `Cannot ${status.toLowerCase()} a ${tariff.status.toLowerCase()} tariff.`,
           },
         });
       }
@@ -421,10 +426,18 @@ export class VoiceTariffService {
         );
       }
 
-      await tx.voiceTariff.update({
-        where: { organizationId_id: { organizationId, id: tariffId } },
+      const updateResult = await tx.voiceTariff.updateMany({
+        where: { organizationId, id: tariffId, status: tariff.status },
         data: { status },
       });
+      if (updateResult.count === 0) {
+        throw new ConflictException({
+          error: {
+            code: 'tariff_concurrent_modification',
+            message: 'Tariff was modified concurrently. Refresh and retry.',
+          },
+        });
+      }
 
       await writeMutationAudit(tx, {
         organizationId,

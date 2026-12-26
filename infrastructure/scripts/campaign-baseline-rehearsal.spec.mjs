@@ -19,3 +19,4 @@ test('pendingMigrations returns only forward migrations not in baseline', () => 
     ['20260102000000_second'],
   );
 });
+
