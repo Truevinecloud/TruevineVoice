@@ -176,7 +176,7 @@ export function CampaignBuilder({
 
   return (
     <section
-      className="w-full overflow-hidden rounded-[1.35rem] border border-slate-200 bg-white shadow-[0_18px_45px_rgba(31,49,73,0.08)]"
+      className="campaign-builder w-full overflow-hidden rounded-[1.35rem] border border-slate-200 bg-white shadow-[0_18px_45px_rgba(31,49,73,0.08)]"
       aria-labelledby="campaign-builder-heading"
       ref={wizard}
     >
