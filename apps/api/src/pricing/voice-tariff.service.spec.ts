@@ -55,6 +55,7 @@ function prisma(overrides: {
   voiceTariffCreate?: ReturnType<typeof vi.fn>;
   voiceTariffFindUnique?: ReturnType<typeof vi.fn>;
   voiceTariffUpdate?: ReturnType<typeof vi.fn>;
+  voiceTariffUpdateMany?: ReturnType<typeof vi.fn>;
 } = {}): TariffDb {
   const findFirst = overrides.voiceTariffFindFirst ?? (async () => undefined);
   const findMany = overrides.voiceTariffFindMany ?? (async () => []);
