@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:18-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: rehearsal
           POSTGRES_PASSWORD: disposable_ci_only

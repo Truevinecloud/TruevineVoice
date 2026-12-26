@@ -51,7 +51,7 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-PG_IMAGE="public.ecr.aws/docker/library/postgres:18-alpine"
+PG_IMAGE="postgres:18-alpine"
 LABEL_KEY="truevine.rbac.rehearsal.run"
 PG_USER="truevine"
 DB_NAME="truevine_voice"
