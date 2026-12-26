@@ -254,7 +254,9 @@ export function CampaignDetail({
   // next to "starting is unavailable" would contradict that verdict. When no
   // preflight has been run yet, the controls stay available and the server
   // remains the authority it already is.
-  let launchBlockedByPreflight = false;
+  // Fail closed until authoritative readiness has been verified for this
+  // revision. Missing, loading, failed or stale readiness cannot activate.
+  let launchBlockedByPreflight = preflight === null;
   if (preflight !== null) {
     launchBlockedByPreflight = !preflight.valid || preflight.activation?.status === 'unavailable';
     const pricing = preflight.pricing;
