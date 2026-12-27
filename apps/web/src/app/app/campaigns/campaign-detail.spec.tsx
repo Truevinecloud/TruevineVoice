@@ -216,6 +216,7 @@ describe('CampaignDetail activation/scheduling', () => {
     await click('Confirm schedule');
     await settle();
     expect(document.body.textContent).toContain('Campaign is not ready.');
+    expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('Campaign is not ready.');
     expect(document.body.textContent).not.toContain('Campaign scheduled');
   });
 });

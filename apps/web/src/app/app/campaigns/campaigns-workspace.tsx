@@ -449,7 +449,7 @@ export function CampaignsWorkspace({
             ) : (
               <>
                 <div className="table-scroll !rounded-xl !border-slate-200">
-                  <table className="table campaign-table !min-w-0 table-fixed">
+                  <table className="table campaign-table table-fixed">
                     <caption className="visually-hidden">
                       Campaign records, showing {view.from} to {view.to} of {view.total}
                     </caption>

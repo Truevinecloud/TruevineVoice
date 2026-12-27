@@ -275,7 +275,7 @@ export function CampaignBuilder({
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div className="campaign-builder__field sm:col-span-2">
               <label htmlFor="campaign-name">Campaign name</label>
               <input
                 id="campaign-name"
@@ -309,7 +309,7 @@ export function CampaignBuilder({
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2">
+            <div className="campaign-builder__field sm:col-span-2">
               <label htmlFor="campaign-audio">Voice message</label>
               <select
                 id="campaign-audio"
@@ -442,7 +442,7 @@ export function CampaignBuilder({
             </div>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="">
+            <div className="campaign-builder__field">
               <label htmlFor="campaign-scheduled-at">
                 Schedule <span className="field-optional">(optional)</span>
               </label>
@@ -463,7 +463,7 @@ export function CampaignBuilder({
                 at least 5 minutes ahead.
               </span>
             </div>
-            <div className="">
+            <div className="campaign-builder__field">
               <label htmlFor="campaign-retry-attempts">Maximum attempts</label>
               <input
                 id="campaign-retry-attempts"
@@ -481,7 +481,7 @@ export function CampaignBuilder({
                 Includes the first attempt. Allowed range: 1 to 5.
               </span>
             </div>
-            <div className="">
+            <div className="campaign-builder__field">
               <label htmlFor="campaign-retry-delay">Retry delay</label>
               <div className="flex items-center gap-2">
                 <input
@@ -496,7 +496,7 @@ export function CampaignBuilder({
                   aria-describedby="campaign-retry-delay-hint"
                   disabled={busy}
                 />
-                <span>minutes</span>
+                <span className="shrink-0">minutes</span>
               </div>
               <span className="mt-1 text-xs leading-5 text-slate-500" id="campaign-retry-delay-hint">
                 Allowed range: 5 to 1,440 minutes.

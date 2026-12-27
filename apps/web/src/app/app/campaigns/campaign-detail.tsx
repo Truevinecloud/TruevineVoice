@@ -281,6 +281,7 @@ function CampaignCallHistory({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search call attempts…"
+          aria-label="Search call attempts"
           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm sm:max-w-xs"
         />
       </header>
@@ -344,7 +345,7 @@ export function CampaignDetail({
     return () => {
       active = false;
     };
-  }, [organizationId]);
+  }, [canLaunch, organizationId]);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [confirmAction, setConfirmAction] = useState<null | {
     kind: 'activate' | 'schedule';
@@ -873,6 +874,7 @@ your organization owner.
               We’ll check recipients, consent, balance, and spending limit before launch.
             </p>
             <div className="campaign-detail__confirm-actions">
+              {error && <p className="notice notice-error" role="alert">{error}</p>}
               <button
                 className="button-primary"
                 type="button"
