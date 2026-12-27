@@ -1,0 +1,159 @@
+﻿name: Production migration ledger diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Full 40-character candidate SHA whose migration manifest will be compared
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: truevinevoice-migration-ledger-diagnostics
+  cancel-in-progress: true
+
+jobs:
+  diagnostics:
+    name: Read-only production migration ledger
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    env:
+      SSH_HOST: ${{ secrets.VPS_SSH_HOST }}
+      SSH_USER: ${{ secrets.VPS_SSH_USER }}
+      SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+      SSH_PORT: ${{ vars.VPS_SSH_PORT || '22' }}
+      CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+    steps:
+      - name: Checkout candidate manifest
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          persist-credentials: false
+
+      - name: Validate input and prepare verified SSH
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = '77.216.129.196'
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] && test "$SSH_USER" != root
+          [[ "$SSH_PORT" =~ ^[0-9]{1,5}$ ]]
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$SSH_KEY" && test -n "$SSH_KNOWN_HOSTS"
+          umask 077
+          mkdir -p "$RUNNER_TEMP/ledger-ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ledger-ssh/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$RUNNER_TEMP/ledger-ssh/known_hosts"
+
+      - name: Read sanitized production migration ledger
+        run: |
+          set -euo pipefail
+          opts=(-i "$RUNNER_TEMP/ledger-ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/ledger-ssh/known_hosts" -o ConnectTimeout=20)
+          destination="$SSH_USER@$SSH_HOST"
+          ssh "${opts[@]}" -p "$SSH_PORT" "$destination" 'bash -s' > "$RUNNER_TEMP/ledger.json" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          tmp="$(mktemp /tmp/truevine-ledger.XXXXXX.mjs)"
+          cleanup() { rm -f "$tmp"; }
+          trap cleanup EXIT
+          cat > "$tmp" <<'NODE'
+          import fs from "node:fs";
+          import {parseEnv} from "node:util";
+          import {createRequire} from "node:module";
+          const require = createRequire('/var/www/TruevineVoice/current/package.json');
+          const pg = require('pg');
+          const env = parseEnv(fs.readFileSync("/var/www/TruevineVoice/.env", "utf8"));
+          const url = env.DATABASE_URL;
+          if (!url) throw new Error("DATABASE_URL missing");
+          const client = new pg.Client({connectionString: url, connectionTimeoutMillis: 10000, statement_timeout: 10000, lock_timeout: 5000});
+          await client.connect();
+          try {
+            await client.query("BEGIN READ ONLY");
+            await client.query("SET LOCAL statement_timeout = '10s'");
+            await client.query("SET LOCAL lock_timeout = '5s'");
+            const db = await client.query("select current_database() as name");
+            const name = db.rows[0]?.name;
+            if (typeof name !== "string" || name.length === 0) throw new Error("database identity unavailable");
+            const migrations = await client.query("select migration_name, checksum, finished_at, rolled_back_at, applied_steps_count, started_at, logs from _prisma_migrations order by started_at asc, migration_name asc");
+            await client.query("ROLLBACK");
+            const rows = migrations.rows.map((r) => ({
+              migration_name: r.migration_name,
+              checksum: r.checksum,
+              finished_at: r.finished_at,
+              rolled_back_at: r.rolled_back_at,
+              applied_steps_count: r.applied_steps_count,
+              started_at: r.started_at,
+              has_logs: Boolean(r.logs),
+            }));
+            process.stdout.write(JSON.stringify({database_name_present: true, rows}));
+          } finally {
+            await client.end().catch(() => {});
+          }
+          NODE
+          export PATH='/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin'
+          cd /var/www/TruevineVoice/current
+          node "$tmp"
+          REMOTE
+
+      - name: Compare ledger to candidate manifest
+        run: |
+          set -euo pipefail
+          node --input-type=module -e '
+          import fs from "node:fs";
+          import crypto from "node:crypto";
+          const candidateSha = process.env.CANDIDATE_SHA;
+          const manifest = JSON.parse(fs.readFileSync("infrastructure/migrations-reviewed.json", "utf8"));
+          const reviewed = manifest.migrations;
+          if (!Array.isArray(reviewed) || reviewed.some((m) => typeof m !== "string")) throw new Error("invalid manifest");
+          const disk = fs.readdirSync("packages/database/prisma/migrations", {withFileTypes:true})
+            .filter((d) => d.isDirectory() && /^\d{14}_[a-z0-9_]+$/.test(d.name))
+            .map((d) => d.name)
+            .sort();
+          const payload = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/ledger.json", "utf8"));
+          if (!payload || payload.database_name_present !== true || !Array.isArray(payload.rows)) throw new Error("ledger payload invalid");
+          const ledger = payload.rows;
+          const applied = ledger.filter((r) => r.finished_at && !r.rolled_back_at);
+          const unresolvedFailed = ledger.filter((r) => !r.finished_at || r.rolled_back_at);
+          const appliedNames = applied.map((r) => r.migration_name).sort();
+          const reviewedSorted = [...reviewed].sort();
+          const diskSorted = [...disk].sort();
+          const missingFromLedger = reviewedSorted.filter((m) => !appliedNames.includes(m));
+          const unexpectedInLedger = appliedNames.filter((m) => !reviewedSorted.includes(m));
+          const checksumMismatches = [];
+          for (const row of applied) {
+            const p = `packages/database/prisma/migrations/${row.migration_name}/migration.sql`;
+            if (!fs.existsSync(p)) {
+              checksumMismatches.push({migration_name: row.migration_name, ledger_checksum: row.checksum, local_checksum: null, reason: "missing_local_migration_file"});
+              continue;
+            }
+            const content = fs.readFileSync(p);
+            const sum = crypto.createHash("sha256").update(content).digest("hex");
+            if (sum !== row.checksum) checksumMismatches.push({migration_name: row.migration_name, ledger_checksum: row.checksum, local_checksum: sum, reason: "checksum_mismatch"});
+          }
+          const manifestMatchesDisk = JSON.stringify(reviewedSorted) === JSON.stringify(diskSorted);
+          const pendingCount = missingFromLedger.length;
+          const report = {
+            candidate_sha: candidateSha,
+            manifest_matches_disk: manifestMatchesDisk,
+            reviewed_count: reviewed.length,
+            disk_count: disk.length,
+            applied_count: applied.length,
+            unresolved_failed_count: unresolvedFailed.length,
+            pending_count: pendingCount,
+            unexpected_applied_count: unexpectedInLedger.length,
+            checksum_mismatch_count: checksumMismatches.length,
+            missing_from_ledger: missingFromLedger,
+            unexpected_in_ledger: unexpectedInLedger,
+            checksum_mismatches: checksumMismatches,
+            unresolved_failed: unresolvedFailed.map(({migration_name, finished_at, rolled_back_at, started_at, applied_steps_count, has_logs}) => ({migration_name, finished_at, rolled_back_at, started_at, applied_steps_count, has_logs})),
+            applied_migrations: applied.map(({migration_name, checksum, finished_at, applied_steps_count}) => ({migration_name, checksum, finished_at, applied_steps_count})),
+            prisma_migrate_deploy_would_apply: missingFromLedger,
+          };
+          console.log("=== PRODUCTION_MIGRATION_LEDGER_REPORT ===");
+          console.log(JSON.stringify(report, null, 2));
+          if (!manifestMatchesDisk || unresolvedFailed.length > 0 || unexpectedInLedger.length > 0 || checksumMismatches.length > 0) process.exit(2);
+          '
+
