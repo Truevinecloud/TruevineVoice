@@ -180,7 +180,7 @@ export function CampaignBuilder({
       aria-labelledby="campaign-builder-heading"
       ref={wizard}
     >
-      <header className="campaign-builder__header !relative !overflow-hidden !border-0 !bg-brand-950 !px-5 !py-6 !text-white sm:!px-8 sm:!py-8">
+      <header className="relative overflow-hidden rounded-t-[1.35rem] bg-brand-950 px-5 py-6 text-white sm:px-8 sm:py-8 !relative !overflow-hidden !border-0 !bg-brand-950 !px-5 !py-6 !text-white sm:!px-8 sm:!py-8">
         <div className="relative z-10">
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-brand-300/30 bg-brand-800/60 px-2.5 py-1 text-[0.68rem] font-semibold text-brand-100">
@@ -199,7 +199,7 @@ export function CampaignBuilder({
           </p>
         </div>
         <button
-          className="campaign-builder__cancel !relative !z-10 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20"
+          className="campaign-builder__cancel inline-flex items-center rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-sm font-semibold text-white hover:bg-white/20 !relative !z-10 !border-white/20 !bg-white/10 !text-white hover:!bg-white/20"
           type="button"
           onClick={onCancel}
           disabled={busy}
@@ -253,7 +253,7 @@ export function CampaignBuilder({
       </nav>
 
       {error && (
-        <p className="campaign-builder__alert campaign-builder__alert--error" role="alert">
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
           {error}
         </p>
       )}
@@ -261,14 +261,14 @@ export function CampaignBuilder({
       <p ref={heading} tabIndex={-1} className="text-sm font-semibold text-slate-600" aria-live="polite">
         Step {step + 1} of {steps.length} · {steps[step]}
       </p>
-      <form className="campaign-builder__form" onSubmit={save} noValidate>
+      <form className="mt-4 space-y-6" onSubmit={save} noValidate>
         <section
           hidden={step !== 0}
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-details-heading"
         >
-          <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">01</span>
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">01</span>
             <div>
               <h3 id="campaign-details-heading">Campaign details</h3>
               <p>Give this draft a clear name so your team can find it later.</p>
@@ -289,7 +289,7 @@ export function CampaignBuilder({
                 aria-describedby="campaign-name-hint"
                 disabled={busy}
               />
-              <span className="campaign-builder__hint" id="campaign-name-hint">
+              <span className="mt-1 text-xs leading-5 text-slate-500" id="campaign-name-hint">
                 Up to 200 characters.
               </span>
             </div>
@@ -301,8 +301,8 @@ export function CampaignBuilder({
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-audio-heading"
         >
-          <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">02</span>
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">02</span>
             <div>
               <h3 id="campaign-audio-heading">Voice message</h3>
               <p>Choose the message your recipients will hear.</p>
@@ -327,7 +327,7 @@ export function CampaignBuilder({
                   </option>
                 ))}
               </select>
-              <p className="campaign-builder__hint" id="campaign-audio-hint">
+              <p className="mt-1 text-xs leading-5 text-slate-500" id="campaign-audio-hint">
                 Need a new message?{' '}
                 <a href={audioLibraryHref} target="_blank" rel="noopener noreferrer">
                   Open Audio Library
@@ -345,7 +345,7 @@ export function CampaignBuilder({
                 />
               )}
               {assets.length === 0 && (
-                <p className="campaign-builder__empty" role="status">
+                <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600" role="status">
                   <strong>No voice messages yet</strong>
                   <span>
                     Add or record a voice message in Audio Library before selecting it here.
@@ -361,15 +361,15 @@ export function CampaignBuilder({
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-audience-heading"
         >
-          <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">03</span>
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">03</span>
             <div>
               <h3 id="campaign-audience-heading">Select recipients</h3>
               <p>
                 Choose one or more contact groups. Consent and suppression are checked before
                 launch.
               </p>
-              <p className="campaign-builder__hint">
+              <p className="mt-1 text-xs leading-5 text-slate-500">
                 Manage your contacts or groups in{' '}
                 <a href={contactGroupsHref} target="_blank" rel="noopener noreferrer">
                   Contact Groups
@@ -382,7 +382,7 @@ export function CampaignBuilder({
               </p>
             </div>
           </div>
-          <fieldset className="campaign-builder__choice-group">
+          <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
             <legend className="flex items-center justify-between gap-3">
               <span>Contact groups</span>
               <span className="text-xs font-medium normal-case tracking-normal text-slate-500">
@@ -390,17 +390,17 @@ export function CampaignBuilder({
               </span>
             </legend>
             {groups.length === 0 ? (
-              <p className="campaign-builder__empty" role="status">
+              <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600" role="status">
                 <strong>No contact groups available</strong>
                 <span>Create a contact group before choosing recipients.</span>
               </p>
             ) : (
-              <div className="campaign-builder__group-list">
+              <div className="grid gap-3">
                 {groups.map((group) => {
                   const selected = audienceGroupIds.includes(group.id);
                   return (
                     <label
-                      className={`campaign-builder__group-option transition-colors ${
+                      className={`flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 transition hover:border-brand-300 ${
                         selected ? '!border-brand-300 !bg-brand-50 !text-brand-900' : ''
                       }`}
                       key={group.id}
@@ -434,8 +434,8 @@ export function CampaignBuilder({
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-schedule-heading"
         >
-          <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">04</span>
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">04</span>
             <div>
               <h3 id="campaign-schedule-heading">Schedule</h3>
               <p>Leave this blank to start now, or choose a future time.</p>
@@ -458,7 +458,7 @@ export function CampaignBuilder({
                 aria-describedby="campaign-scheduled-hint"
                 disabled={busy}
               />
-              <span className="campaign-builder__hint" id="campaign-scheduled-hint">
+              <span className="mt-1 text-xs leading-5 text-slate-500" id="campaign-scheduled-hint">
                 Your time zone is {Intl.DateTimeFormat().resolvedOptions().timeZone}. Choose a time
                 at least 5 minutes ahead.
               </span>
@@ -477,13 +477,13 @@ export function CampaignBuilder({
                 aria-describedby="campaign-retry-attempts-hint"
                 disabled={busy}
               />
-              <span className="campaign-builder__hint" id="campaign-retry-attempts-hint">
+              <span className="mt-1 text-xs leading-5 text-slate-500" id="campaign-retry-attempts-hint">
                 Includes the first attempt. Allowed range: 1 to 5.
               </span>
             </div>
             <div className="">
               <label htmlFor="campaign-retry-delay">Retry delay</label>
-              <div className="campaign-builder__input-unit">
+              <div className="flex items-center gap-2">
                 <input
                   id="campaign-retry-delay"
                   type="number"
@@ -498,7 +498,7 @@ export function CampaignBuilder({
                 />
                 <span>minutes</span>
               </div>
-              <span className="campaign-builder__hint" id="campaign-retry-delay-hint">
+              <span className="mt-1 text-xs leading-5 text-slate-500" id="campaign-retry-delay-hint">
                 Allowed range: 5 to 1,440 minutes.
               </span>
             </div>
@@ -510,14 +510,14 @@ export function CampaignBuilder({
           className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
           aria-labelledby="campaign-review-heading"
         >
-          <div className="campaign-builder__section-heading">
-            <span className="campaign-builder__step">05</span>
+          <div className="mb-4 flex items-start gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-700">05</span>
             <div>
               <h3 id="campaign-review-heading">Review campaign</h3>
               <p>Confirm the selections below before saving your campaign.</p>
             </div>
           </div>
-          <dl className="campaign-builder__review">
+          <dl className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <div>
               <dt>Campaign</dt>
               <dd>{name.trim() || 'Name not set'}</dd>
@@ -562,7 +562,7 @@ export function CampaignBuilder({
             </div>
           </dl>
 
-          <p className="campaign-builder__safety-note">
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             Saved as a draft. We’ll check consent, suppression, balance, and spending limit before
             launch.
           </p>
@@ -618,3 +618,4 @@ export function CampaignBuilder({
     </section>
   );
 }
+
