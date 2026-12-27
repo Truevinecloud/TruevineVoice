@@ -440,18 +440,50 @@ try {
     await page.getByRole('button', { name: 'Create campaign' }).click();
     await page.getByRole('heading', { name: 'Create campaign' }).waitFor();
     await captureWidths(page, 'campaign-builder');
+    // Review each step at every supported viewport.
+    await page.setViewportSize({ width: 1440, height: 1024 });
+    await page.getByLabel('Campaign name').fill(draft.name);
+    for (let step = 0; step < 5; step++) {
+      await page.getByText(`Step ${step + 1} of 5`, { exact: false }).waitFor();
+      await captureWidths(page, `campaign-builder-step-${step}`);
+      if (step === 0) {
+        const field = await page.getByLabel('Campaign name').evaluate((input) => {
+          const rect = input.getBoundingClientRect();
+          const label = input.labels[0].getBoundingClientRect();
+          return { height: rect.height, top: rect.top, labelBottom: label.bottom };
+        });
+        assert.ok(field.height >= 44, 'Campaign name has a usable input target');
+        assert.ok(field.top >= field.labelBottom, 'Campaign label and input do not overlap');
+      }
+      if (step < 4) {
+        await page.getByRole('button', { name: 'Continue' }).click();
+        await page.waitForTimeout(200);
+      }
+    }
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Review campaign ${draft.name}' }).click();
+    await page.setViewportSize({ width: 1440, height: 1024 });
+    await page.getByRole('button', { name: `Review campaign ${draft.name}` }).click();
     await page.getByRole('heading', { name: draft.name }).waitFor();
+
     await page.getByRole('button', { name: 'Analytics' }).click();
     await page.getByText('Loading campaign analytics…', { exact: true }).waitFor();
     await page.screenshot({
       path: `${artifactDirectory}/campaign-detail-loading-1440.png`,
       fullPage: true,
     });
+    await page.getByRole('heading', { name: 'Performance and spend' }).waitFor();
+    await assertLayout(page, 1440, 'campaign-detail-analytics');
+    await page.screenshot({
+      path: `${artifactDirectory}/campaign-detail-analytics-1440.png`,
+      fullPage: true,
+    });
     await page.getByRole('heading', { name: 'Call history', level: 4 }).waitFor();
     await page.getByText('No calls yet', { exact: false }).count();
     await captureWidths(page, 'campaign-detail');
+    await page.setViewportSize({ width: 1440, height: 1024 });
+    await page.getByRole('button', { name: 'Call History' }).click();
+    await page.getByRole('heading', { name: 'Call History', level: 3 }).waitFor();
+    await captureWidths(page, 'campaign-detail-call-history');
 
     await page.setViewportSize({ width: 1440, height: 1024 });
     await page.getByRole('button', { name: 'Readiness' }).click();
@@ -479,13 +511,13 @@ try {
     assert.equal(focusedBefore, 'Confirm launch', 'Launch dialog focuses its primary action');
     await page.screenshot({
       path: `${artifactDirectory}/campaign-launch-modal-1440.png`,
-      fullPage: true,
+      fullPage: false,
     });
     await page.getByRole('button', { name: 'Confirm launch' }).click();
-    await page.getByText('Campaign is not ready.', { exact: true }).waitFor();
+    await dialog.getByRole('alert').getByText('Campaign is not ready.', { exact: true }).waitFor();
     await page.screenshot({
       path: `${artifactDirectory}/campaign-launch-rejected-1440.png`,
-      fullPage: true,
+      fullPage: false,
     });
     assert.equal(activationRequests, 1);
     assert.equal(callPlacementRequests, 0);
@@ -509,7 +541,14 @@ try {
         'campaign-dashboard-{width}.png',
         'campaign-builder-{width}.png',
         'campaign-detail-{width}.png',
+        'campaign-builder-step-0-{width}.png',
+        'campaign-builder-step-1-{width}.png',
+        'campaign-builder-step-2-{width}.png',
+        'campaign-builder-step-3-{width}.png',
+        'campaign-builder-step-4-{width}.png',
         'campaign-detail-loading-1440.png',
+        'campaign-detail-analytics-1440.png',
+        'campaign-detail-call-history-{width}.png',
         'campaign-readiness-rejected-1440.png',
         'campaign-readiness-ready-1440.png',
         'campaign-launch-modal-1440.png',

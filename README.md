@@ -10,11 +10,13 @@ The hosted **Audio Library browser regression** workflow runs
 `npm run test:audio:browser` against a disposable customer portal with synthetic
 sessions and audio. It publishes desktop and mobile screenshot artifacts.
 
-The hosted **Campaigns browser regression** workflow runs
+The hosted **Campaign Browser Acceptance** workflow runs
 `npm run test:campaigns:browser` against a disposable customer portal with
 synthetic campaign, readiness, analytics, and launch-rejection fixtures. It
 never places a call or creates a charge and publishes screenshots for the
-320/390/768/1024/1440/1920px review widths.
+320/390/768/1024/1440/1920px review widths, including all five builder steps
+and the Analytics and Call History views. Screenshot review is required in
+addition to passing browser assertions.
 
 The hosted **Admin Organizations browser regression** workflow runs
 `npm run test:admin-organizations:browser` against a disposable Admin/API

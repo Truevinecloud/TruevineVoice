@@ -3621,7 +3621,7 @@ button:disabled {
 
   .campaign-table td {
     display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
     gap: 0.65rem;
     align-items: start;
     padding: 0.3rem 0 !important;
@@ -4796,6 +4796,24 @@ select:focus {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   border-bottom: 1px solid #e3e8ef;
   padding: 0.75rem 1.5rem;
+}
+
+@media (min-width: 761px) {
+  .app-topbar .topbar-context {
+    max-width: calc(100% - 16.5rem);
+    min-width: 0;
+  }
+
+  .app-topbar .organization-switcher {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .app-topbar .organization-switcher__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* Enhanced page header */
