@@ -441,7 +441,7 @@ try {
     await page.getByRole('heading', { name: 'Create campaign' }).waitFor();
     await captureWidths(page, 'campaign-builder');
     await page.getByRole('button', { name: 'Cancel' }).click();
-    await page.getByRole('button', { name: 'Review campaign ${draft.name}' }).click();
+    await page.getByRole('button', { name: `Review campaign ${draft.name}` }).click();
     await page.getByRole('heading', { name: draft.name }).waitFor();
     await page.getByRole('button', { name: 'Analytics' }).click();
     await page.getByText('Loading campaign analytics…', { exact: true }).waitFor();

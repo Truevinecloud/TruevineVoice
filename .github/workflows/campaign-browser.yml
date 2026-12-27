@@ -44,9 +44,6 @@ jobs:
       - name: Generate Prisma client
         run: npm run prisma:generate
 
-      - name: Generate Prisma client
-        run: npm run prisma:generate
-
       - name: Build shared packages
         run: npm run build:packages
 
