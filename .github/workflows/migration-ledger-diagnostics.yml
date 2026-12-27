@@ -55,19 +55,31 @@ jobs:
           destination="$SSH_USER@$SSH_HOST"
           ssh "${opts[@]}" -p "$SSH_PORT" "$destination" 'bash -s' > "$RUNNER_TEMP/ledger.json" <<'REMOTE'
           set -euo pipefail
-          cd /var/www/TruevineVoice/current
-          node --input-type=module -e '
+          umask 077
+          tmp="$(mktemp /tmp/truevine-ledger.XXXXXX.mjs)"
+          cleanup() { rm -f "$tmp"; }
+          trap cleanup EXIT
+          cat > "$tmp" <<'NODE'
           import fs from "node:fs";
           import {parseEnv} from "node:util";
-          import pg from "pg";
+          import {createRequire} from "node:module";
+          const require = createRequire('/var/www/TruevineVoice/current/package.json');
+          const pg = require('pg');
           const env = parseEnv(fs.readFileSync("/var/www/TruevineVoice/.env", "utf8"));
-          const client = new pg.Client({connectionString: env.DATABASE_URL, connectionTimeoutMillis: 10000});
+          const url = env.DATABASE_URL;
+          if (!url) throw new Error("DATABASE_URL missing");
+          const client = new pg.Client({connectionString: url, connectionTimeoutMillis: 10000, statement_timeout: 10000, lock_timeout: 5000});
           await client.connect();
           try {
             await client.query("BEGIN READ ONLY");
-            const res = await client.query("select migration_name, checksum, finished_at, rolled_back_at, applied_steps_count, started_at, logs from _prisma_migrations order by started_at asc, migration_name asc");
+            await client.query("SET LOCAL statement_timeout = '10s'");
+            await client.query("SET LOCAL lock_timeout = '5s'");
+            const db = await client.query("select current_database() as name");
+            const name = db.rows[0]?.name;
+            if (typeof name !== "string" || name.length === 0) throw new Error("database identity unavailable");
+            const migrations = await client.query("select migration_name, checksum, finished_at, rolled_back_at, applied_steps_count, started_at, logs from _prisma_migrations order by started_at asc, migration_name asc");
             await client.query("ROLLBACK");
-            const rows = res.rows.map((r) => ({
+            const rows = migrations.rows.map((r) => ({
               migration_name: r.migration_name,
               checksum: r.checksum,
               finished_at: r.finished_at,
@@ -76,11 +88,14 @@ jobs:
               started_at: r.started_at,
               has_logs: Boolean(r.logs),
             }));
-            process.stdout.write(JSON.stringify(rows));
+            process.stdout.write(JSON.stringify({database_name_present: true, rows}));
           } finally {
             await client.end().catch(() => {});
           }
-          '
+          NODE
+          export PATH='/opt/truevine-runtime/bin:/usr/local/bin:/usr/bin:/bin'
+          cd /var/www/TruevineVoice/current
+          node "$tmp"
           REMOTE
 
       - name: Compare ledger to candidate manifest
@@ -88,6 +103,7 @@ jobs:
           set -euo pipefail
           node --input-type=module -e '
           import fs from "node:fs";
+          import crypto from "node:crypto";
           const candidateSha = process.env.CANDIDATE_SHA;
           const manifest = JSON.parse(fs.readFileSync("infrastructure/migrations-reviewed.json", "utf8"));
           const reviewed = manifest.migrations;
@@ -96,7 +112,9 @@ jobs:
             .filter((d) => d.isDirectory() && /^\d{14}_[a-z0-9_]+$/.test(d.name))
             .map((d) => d.name)
             .sort();
-          const ledger = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/ledger.json", "utf8"));
+          const payload = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/ledger.json", "utf8"));
+          if (!payload || payload.database_name_present !== true || !Array.isArray(payload.rows)) throw new Error("ledger payload invalid");
+          const ledger = payload.rows;
           const applied = ledger.filter((r) => r.finished_at && !r.rolled_back_at);
           const unresolvedFailed = ledger.filter((r) => !r.finished_at || r.rolled_back_at);
           const appliedNames = applied.map((r) => r.migration_name).sort();
@@ -104,19 +122,16 @@ jobs:
           const diskSorted = [...disk].sort();
           const missingFromLedger = reviewedSorted.filter((m) => !appliedNames.includes(m));
           const unexpectedInLedger = appliedNames.filter((m) => !reviewedSorted.includes(m));
-          const checksumMismatches = applied
-            .filter((r) => {
-              const diskChecksumPath = `packages/database/prisma/migrations/${r.migration_name}/migration.sql`;
-              return false;
-            });
-          // compare applied checksums against local migration.sql sha256? Prisma uses sha256 of migration file content.
-          import crypto from "node:crypto";
+          const checksumMismatches = [];
           for (const row of applied) {
             const p = `packages/database/prisma/migrations/${row.migration_name}/migration.sql`;
-            if (!fs.existsSync(p)) continue;
+            if (!fs.existsSync(p)) {
+              checksumMismatches.push({migration_name: row.migration_name, ledger_checksum: row.checksum, local_checksum: null, reason: "missing_local_migration_file"});
+              continue;
+            }
             const content = fs.readFileSync(p);
             const sum = crypto.createHash("sha256").update(content).digest("hex");
-            if (sum !== row.checksum) checksumMismatches.push({migration_name: row.migration_name, ledger_checksum: row.checksum, local_checksum: sum});
+            if (sum !== row.checksum) checksumMismatches.push({migration_name: row.migration_name, ledger_checksum: row.checksum, local_checksum: sum, reason: "checksum_mismatch"});
           }
           const manifestMatchesDisk = JSON.stringify(reviewedSorted) === JSON.stringify(diskSorted);
           const pendingCount = missingFromLedger.length;
@@ -135,9 +150,10 @@ jobs:
             checksum_mismatches: checksumMismatches,
             unresolved_failed: unresolvedFailed.map(({migration_name, finished_at, rolled_back_at, started_at, applied_steps_count, has_logs}) => ({migration_name, finished_at, rolled_back_at, started_at, applied_steps_count, has_logs})),
             applied_migrations: applied.map(({migration_name, checksum, finished_at, applied_steps_count}) => ({migration_name, checksum, finished_at, applied_steps_count})),
-            prisma_migrate_deploy_would_apply: pendingCount > 0 && unexpectedInLedger.length === 0 && checksumMismatches.length === 0 && unresolvedFailed.length === 0 ? missingFromLedger : (pendingCount > 0 ? missingFromLedger : []),
+            prisma_migrate_deploy_would_apply: missingFromLedger,
           };
           console.log("=== PRODUCTION_MIGRATION_LEDGER_REPORT ===");
           console.log(JSON.stringify(report, null, 2));
-          if (unresolvedFailed.length > 0 || unexpectedInLedger.length > 0 || checksumMismatches.length > 0) process.exit(2);
+          if (!manifestMatchesDisk || unresolvedFailed.length > 0 || unexpectedInLedger.length > 0 || checksumMismatches.length > 0) process.exit(2);
           '
+
