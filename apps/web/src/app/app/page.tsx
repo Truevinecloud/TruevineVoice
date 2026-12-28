@@ -307,8 +307,9 @@ export default async function DashboardPage({
         description="Availability based on the current implementation."
       >
         <p>
-          Campaign execution, call history and campaign outcomes are not available yet. No activity
-          metrics are fabricated.
+          Campaign drafts, readiness and pricing review, analytics and call history are available.
+          Live calling and payment activation remain gated on approved tariffs and provider
+          authorization. No activity is fabricated.
         </p>
       </SectionCard>
     </>

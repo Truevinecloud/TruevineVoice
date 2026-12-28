@@ -374,6 +374,32 @@ describe('CampaignsWorkspace', () => {
     expect(host.textContent).toContain('List unavailable.');
   });
 
+  it('retries loading recipients and voice messages after a transient failure', async () => {
+    let failAudio = true;
+    respond = (url, method) =>
+      method === 'GET' && url.endsWith('/audio-assets') && failAudio
+        ? json({ error: { code: 'unexpected_error', message: 'Storage unavailable.' } }, 500)
+        : undefined;
+    await mount([campaign('c1', 'October members', 'DRAFT')]);
+
+    expect(host.textContent).toContain('Recipients and voice messages could not be loaded.');
+    failAudio = false;
+    await click('Retry loading options');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(host.textContent).not.toContain('Recipients and voice messages could not be loaded.');
+    await click('Open');
+    await click('Edit draft');
+    expect(host.querySelector('#campaign-audio')?.textContent).toContain('Welcome message');
+    expect(
+      [...host.querySelectorAll('fieldset label')].some((label) =>
+        label.textContent?.includes('Members'),
+      ),
+    ).toBe(true);
+  });
+
   it('renders a read-only inventory with no forms or action controls', async () => {
     await mount(
       [campaign('1', 'October members', 'DRAFT'), campaign('2', 'Spring reminder', 'COMPLETED')],

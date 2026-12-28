@@ -114,6 +114,8 @@ describe('RBAC-003 Campaign Manager page guards - allowed', () => {
     expect(html).toContain('Alpha');
     expect(html).toContain('Your workspace');
     expect(html).toContain('No campaign records yet');
+    expect(html).toContain('readiness and pricing review, analytics and call history');
+    expect(html).not.toContain('are not available yet');
     // A role without member:read, invitation:read or billing:read is not shown
     // those areas at all, not even as an empty "no permission" card.
     expect(html).not.toContain('Team');
