@@ -253,6 +253,17 @@ try {
     const durationText = await recent.getByTestId('audio-duration').textContent();
     assert.equal(durationText?.trim(), '0:00 / 0:09', 'Duration display should show 0:00 / 0:09');
     assert.equal(mediaRequests, 0, 'Saved audio stays unloaded until requested');
+    assert.equal(
+      await recent.locator('audio:not([aria-hidden="true"])').count(),
+      0,
+      'Saved audio has no visible duplicate native player',
+    );
+    assert.equal(await recent.locator('details').count(), 0, 'Saved audio exposes one playback surface');
+    assert.equal(
+      await recent.getByRole('button', { name: `Play ${longName}` }).count(),
+      1,
+      'Saved audio keeps one accessible custom play control',
+    );
     await page.getByRole('heading', { name: 'Generate speech' }).waitFor();
     await page
       .getByText('Text-to-speech is currently unavailable', { exact: false })
@@ -335,18 +346,25 @@ try {
         );
       });
       assert.ok(fits, `Recording timer or controls overflow at ${width}px`);
-      if ([390, 768, 1440].includes(width)) {
-        await page.screenshot({ path: `audio-browser-artifacts/recorder-${width}.png` });
-      }
+       if ([320, 390, 768, 1024, 1440, 1920].includes(width)) {
+         await page.screenshot({ path: `audio-browser-artifacts/recorder-${width}.png` });
+       }
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.getByRole('button', { name: 'Stop recording' }).click();
-    await page.getByLabel('Recording preview', { exact: true }).waitFor();
+    const recordingPreview = page.getByRole('button', { name: 'Play Recording', exact: true });
+    await recordingPreview.waitFor();
+    assert.equal(
+      await page.locator('audio:not([aria-hidden="true"])').count(),
+      0,
+      'Recording has no visible duplicate native player',
+    );
+    assert.equal(await page.locator('[data-recording-state="captured"]').count(), 1);
     assert.equal(uploadRequests, 0);
     await page.getByRole('button', { name: 'Discard recording' }).click();
     await page.getByText('You have an unsaved recording. Discard it?', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Discard', exact: true }).click();
-    assert.equal(await page.getByLabel('Recording preview', { exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Play Recording', exact: true }).count(), 0);
     assert.equal(uploadRequests, 0);
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
@@ -488,7 +506,7 @@ try {
     await sample.getByRole('button', { name: `Pause ${longName}` }).waitFor();
     await page.waitForFunction(
       () =>
-        globalThis.document.querySelector('audio[aria-label^="Playback for Welcome"]')
+        globalThis.document.querySelector('audio[aria-label^="Playback engine for Welcome"]')
           ?.currentTime > 0,
     );
     process.stdout.write('Mobile WebKit playback verified\n');

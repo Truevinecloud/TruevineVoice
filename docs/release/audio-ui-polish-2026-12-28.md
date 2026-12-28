@@ -1,5 +1,9 @@
 # Audio UI polish — separate follow-up task (2026-12-28)
 
+Status: **Implementation complete; hosted and authenticated live acceptance
+pending.** This task remains separate from the already complete FE-007 / W3-02
+functional acceptance.
+
 This record tracks **visual/interaction polish only**, separately from the
 functional and security acceptance of FE-006 / W3-01 (Audio library + storage)
 and FE-007 / W3-02 (Recording + basic TTS). None of these defects blocks the
@@ -38,6 +42,40 @@ made in the FE-006/FE-007 acceptance pass; the deployed release is
   modal horizontal overflow, consistent duration format, success status styling
   and responsive modal footer placement.
 - Pass the required CI checks before any separately authorized deployment.
+
+## Implementation record
+
+The focused FE-007 polish branch keeps the existing recording engine, API
+contract, quota enforcement, tenant isolation, permissions, idempotency and
+failure recovery unchanged.
+
+- Saved assets and local recording previews now use one accessible custom
+  transport. The underlying `<audio>` element remains the playback engine but
+  no longer exposes a second native controls surface.
+- Recording, pause and captured states use distinct semantic red, amber and
+  emerald treatments. Saving and error phases have explicit status styling,
+  while the existing save-failure path continues to preserve the captured blob
+  and reuse its idempotency key.
+- Captured duration starts from the timer fallback and is replaced by rounded
+  audio metadata when the preview reports a finite duration. The captured
+  summary, preview transport and saved-library metadata use the same `m:ss`
+  format.
+- Modal width, max height, overflow containment, field sizing, action wrapping
+  and mobile footer layout were tightened for 320px through 1920px viewports.
+- Unit coverage now asserts the single playback surface, metadata-driven
+  captured duration, semantic paused/error/success states and preserved
+  preview behavior. The hosted audio regression captures recorder screenshots
+  at 320, 390, 768, 1024, 1440 and 1920px and checks for duplicate native
+  players and modal overflow.
+
+## Tracker reconciliation
+
+`FE-007 / W3-02 Recording + basic TTS` remains **Complete** in
+`Truevine_Voice_MVP_Workplan_v4.csv`; the functional task is not being
+reopened. The five visual defects are tracked here as the separate P1 polish
+task. This record should move to **Complete** only after the hosted checks and
+the authenticated live screenshot review pass; no production deployment or
+owner review is claimed by this implementation record.
 
 ## Ownership and priority
 

@@ -341,7 +341,6 @@ export function CampaignBuilder({
                   assetId={selectedAudio.id}
                   name={selectedAudio.name}
                   durationMs={selectedAudio.durationMs}
-                  showNativeControls={false}
                 />
               )}
               {assets.length === 0 && (

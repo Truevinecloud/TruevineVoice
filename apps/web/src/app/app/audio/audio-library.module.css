@@ -146,17 +146,70 @@
   border: 1px solid var(--app-line, #dce5df);
   border-radius: 0.75rem;
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .recording {
   grid-template-columns: minmax(0, 1fr) max-content;
   align-items: center;
+  background: #f7faf8;
+  color: var(--app-text, #1e2d2b);
+}
+
+.recordingActive {
   background: #fff6f4;
-  color: #853830;
+  border-color: #f4c7c0;
+  color: #9f2318;
+}
+
+.recordingPaused {
+  background: #fff8e8;
+  border-color: #f3d59a;
+  color: #8a4b08;
+}
+
+.recordingCaptured {
+  background: #effaf3;
+  border-color: #a8ddbd;
+  color: #176746;
+}
+
+.recordingStatus {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.recordingStatus::before {
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.45rem;
+  border-radius: 999px;
+  background: currentColor;
+  content: '';
+  flex: 0 0 auto;
+}
+
+.recordingActive .recordingStatus::before {
+  box-shadow: 0 0 0 0.2rem rgba(194, 40, 28, 0.14);
+}
+
+.recordingPaused .recordingStatus::before {
+  box-shadow: 0 0 0 0.2rem rgba(180, 83, 9, 0.14);
+}
+
+.recordingCaptured .recordingStatus::before {
+  box-shadow: 0 0 0 0.2rem rgba(23, 103, 70, 0.14);
 }
 
 .recording time {
   white-space: nowrap;
+  font-size: clamp(1.1rem, 4vw, 1.45rem);
+  font-weight: 700;
+  letter-spacing: 0.02em;
 }
 
 .actions {
@@ -164,6 +217,8 @@
   grid-column: 1 / -1;
   flex-wrap: wrap;
   gap: 0.5rem;
+  min-width: 0;
+  width: 100%;
 }
 
 .recording meter {
@@ -176,6 +231,12 @@
   min-width: 0;
 }
 
+.player {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
 .hiddenMedia {
   position: absolute;
   width: 1px;
@@ -183,6 +244,11 @@
   overflow: hidden;
   opacity: 0;
   pointer-events: none;
+}
+
+.library .hiddenMedia {
+  width: 1px;
+  max-width: 1px;
 }
 
 .assets {
@@ -711,23 +777,28 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  box-sizing: border-box;
+  padding: clamp(0.5rem, 2vw, 1rem);
   background: rgba(16, 24, 40, 0.45);
   backdrop-filter: blur(2px);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   touch-action: none;
 }
 
 .modal {
-  width: 100%;
-  max-width: 480px;
+  box-sizing: border-box;
+  width: min(100%, 36rem);
+  max-width: 100%;
+  min-width: 0;
   background: #fff;
   border-radius: 1rem;
   box-shadow: 0 24px 48px rgba(16, 24, 40, 0.2);
   animation: modalIn 150ms ease-out;
   display: flex;
   flex-direction: column;
-  max-height: 90vh;
+  max-height: min(90dvh, 48rem);
+  overflow: hidden;
 }
 
 @keyframes modalIn {
@@ -745,27 +816,43 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
+  gap: 0.75rem;
   padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--app-line, #dce5df);
   flex-shrink: 0;
+  min-width: 0;
 }
 
 .modalTitle {
   margin: 0;
+  min-width: 0;
   font-size: 1rem;
   font-weight: 600;
   color: var(--app-text, #1e2d2b);
+  overflow-wrap: anywhere;
 }
 
 .modalBody {
+  box-sizing: border-box;
   padding: 1rem 1.25rem;
   overflow-y: auto;
+  overflow-x: hidden;
   flex: 1;
   min-height: 0;
+  min-width: 0;
+}
+
+.modalBody input,
+.modalBody select,
+.modalBody textarea,
+.modalBody audio {
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
 .modalFooter {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.75rem;
   padding: 1rem 1.25rem;
@@ -779,8 +866,10 @@
 }
 
 .modalFooter button {
+  box-sizing: border-box;
   min-height: 44px;
   min-width: 88px;
+  max-width: 100%;
 }
 
 .button-primary.is-danger {
@@ -808,8 +897,15 @@
 
 .modalActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.75rem;
+  min-width: 0;
+}
+
+.modalActions button {
+  box-sizing: border-box;
+  max-width: 100%;
 }
 
 .modalText {
@@ -876,6 +972,34 @@
   font-size: 0.875rem;
 }
 
+.saveStatus,
+.saveSuccess,
+.saveError {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.6rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.saveStatus {
+  background: #eef7ff;
+  border: 1px solid #b7d8f5;
+  color: #245a83;
+}
+
+.saveSuccess {
+  background: #effaf3;
+  border: 1px solid #a8ddbd;
+  color: #176746;
+}
+
+.saveError {
+  background: #fff6f4;
+  border: 1px solid #f4c7c0;
+  color: #9f2318;
+}
+
 .detailsGrid {
   display: grid;
   gap: 0.5rem;
@@ -909,6 +1033,44 @@
   margin-top: 1rem;
   padding-top: 1rem;
   border-top: 1px solid var(--app-line, #dce5df);
+}
+
+@media (max-width: 480px) {
+  .modal {
+    border-radius: 0.75rem;
+    max-height: calc(100dvh - 1rem);
+  }
+
+  .modalHeader,
+  .modalBody,
+  .modalFooter {
+    padding-inline: 0.875rem;
+  }
+
+  .modalFooter button,
+  .modalActions button {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .modalActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .recording {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recording .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recording .actions button {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
