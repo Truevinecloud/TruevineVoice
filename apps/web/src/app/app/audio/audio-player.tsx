@@ -15,14 +15,11 @@ export function SavedAudioPlayer({
   assetId,
   name,
   durationMs,
-  showNativeControls = true,
 }: {
   organizationId: string;
   assetId: string;
   name: string;
   durationMs?: number | null;
-  /** Use the custom transport as the only visible player when false. */
-  showNativeControls?: boolean;
 }): React.JSX.Element {
   const media = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -165,74 +162,39 @@ export function SavedAudioPlayer({
           </button>
         </div>
       </div>
-      {showNativeControls ? (
-        <details className={styles.native}>
-          <summary>Browser controls and volume</summary>
-          <audio
-            key={attempt}
-            ref={media}
-            controls
-            preload="none"
-            src={src}
-            aria-label={`Playback for ${name}`}
-            aria-busy={waiting}
-            onPlay={() => setPlaying(true)}
-            onPlaying={() => {
-              setPlaying(true);
-              setWaiting(false);
-            }}
-            onWaiting={() => setWaiting(true)}
-            onCanPlay={() => setWaiting(false)}
-            onPause={() => {
-              setPlaying(false);
-              setWaiting(false);
-            }}
-            onEnded={() => {
-              setPlaying(false);
-              setWaiting(false);
-            }}
-            onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
-            onDurationChange={(event) => {
-              const value = event.currentTarget.duration;
-              setDuration(Number.isFinite(value) && value > 0 ? value : null);
-            }}
-            onVolumeChange={handleNativeVolumeChange}
-            onError={fail}
-          />
-        </details>
-      ) : (
-        <audio
-          key={attempt}
-          className={styles.hiddenMedia}
-          ref={media}
-          preload="none"
-          src={src}
-          aria-hidden="true"
-          tabIndex={-1}
-          onPlay={() => setPlaying(true)}
-          onPlaying={() => {
-            setPlaying(true);
-            setWaiting(false);
-          }}
-          onWaiting={() => setWaiting(true)}
-          onCanPlay={() => setWaiting(false)}
-          onPause={() => {
-            setPlaying(false);
-            setWaiting(false);
-          }}
-          onEnded={() => {
-            setPlaying(false);
-            setWaiting(false);
-          }}
-          onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
-          onDurationChange={(event) => {
-            const value = event.currentTarget.duration;
-            setDuration(Number.isFinite(value) && value > 0 ? value : null);
-          }}
-          onVolumeChange={handleNativeVolumeChange}
-          onError={fail}
-        />
-      )}
+      <audio
+        key={attempt}
+        className={styles.hiddenMedia}
+        ref={media}
+        controls
+        preload="none"
+        src={src}
+        aria-label={`Playback engine for ${name}`}
+        aria-hidden="true"
+        tabIndex={-1}
+        onPlay={() => setPlaying(true)}
+        onPlaying={() => {
+          setPlaying(true);
+          setWaiting(false);
+        }}
+        onWaiting={() => setWaiting(true)}
+        onCanPlay={() => setWaiting(false)}
+        onPause={() => {
+          setPlaying(false);
+          setWaiting(false);
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setWaiting(false);
+        }}
+        onTimeUpdate={(event) => setPosition(event.currentTarget.currentTime)}
+        onDurationChange={(event) => {
+          const value = event.currentTarget.duration;
+          setDuration(Number.isFinite(value) && value > 0 ? value : null);
+        }}
+        onVolumeChange={handleNativeVolumeChange}
+        onError={fail}
+      />
       {waiting && <p role="status">Loading audio…</p>}
       {failed && (
         <div className="notice notice-error" role="alert">

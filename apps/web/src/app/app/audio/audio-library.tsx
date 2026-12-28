@@ -190,9 +190,11 @@ function audioValidationError(blob: Blob): string {
 function LocalAudioPlayer({
   src,
   name,
+  onDurationChange,
 }: {
   src: string;
   name: string;
+  onDurationChange?: (durationMs: number) => void;
 }): React.JSX.Element {
   const media = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -321,9 +323,12 @@ function LocalAudioPlayer({
         key={attempt}
         ref={media}
         controls
+        className={styles.hiddenMedia}
         preload="metadata"
         src={src}
-        aria-label="Recording preview"
+        aria-label="Recording preview playback engine"
+        aria-hidden="true"
+        tabIndex={-1}
         aria-busy={waiting}
         onPlay={() => setPlaying(true)}
         onPlaying={() => {
@@ -333,7 +338,11 @@ function LocalAudioPlayer({
         onWaiting={() => setWaiting(true)}
         onCanPlay={() => {
           setWaiting(false);
-          setDuration(media.current?.duration ?? null);
+          const value = media.current?.duration ?? null;
+          setDuration(value);
+          if (value !== null && Number.isFinite(value) && value > 0) {
+            onDurationChange?.(Math.round(value * 1000));
+          }
         }}
         onPause={() => {
           setPlaying(false);
@@ -347,6 +356,9 @@ function LocalAudioPlayer({
         onDurationChange={(event) => {
           const value = event.currentTarget.duration;
           setDuration(Number.isFinite(value) && value > 0 ? value : null);
+          if (Number.isFinite(value) && value > 0) {
+            onDurationChange?.(Math.round(value * 1000));
+          }
         }}
         onVolumeChange={() => {
           const audio = media.current;
@@ -410,6 +422,7 @@ export function AudioLibrary({
   const [recording, setRecording] = useState(false);
   const [requestingMic, setRequestingMic] = useState(false);
   const [elapsedMs, setElapsedMs] = useState(0);
+  const [recordedDurationMs, setRecordedDurationMs] = useState(0);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedUrl, setRecordedUrlState] = useState<string | null>(null);
   const [ttsPreview, setTtsPreview] = useState<{ id: string; name: string } | null>(null);
@@ -518,6 +531,7 @@ export function AudioLibrary({
     setRecordedBlob(null);
     setRecording(false);
     setElapsedMs(0);
+    setRecordedDurationMs(0);
     recordingKey.current = null;
   }
 
@@ -776,6 +790,7 @@ export function AudioLibrary({
     recordingKey.current = crypto.randomUUID();
     setRecordedBlob(null);
     setRecordedUrl(null);
+    setRecordedDurationMs(0);
     setPaused(false);
 
     instance.ondataavailable = (event) => {
@@ -825,6 +840,7 @@ export function AudioLibrary({
       if (!mounted.current || pauseStartedAt.current !== null) return;
       const elapsed = Date.now() - startedAt.current;
       setElapsedMs(Math.min(elapsed, MAX_AUDIO_DURATION_MS));
+      setRecordedDurationMs(Math.min(elapsed, MAX_AUDIO_DURATION_MS));
       if (elapsed >= MAX_AUDIO_DURATION_MS) stopRecording();
     }, 250);
     setRecording(true);
@@ -862,6 +878,9 @@ export function AudioLibrary({
   function stopRecording(): void {
     const instance = recorder.current;
     if (!instance || instance.state === 'inactive') return;
+    const elapsed = Math.min(Date.now() - startedAt.current, MAX_AUDIO_DURATION_MS);
+    setElapsedMs(elapsed);
+    setRecordedDurationMs(elapsed);
     keepRecording.current = true;
     instance.stop();
   }
@@ -1607,8 +1626,14 @@ export function AudioLibrary({
                 </div>
               )}
               {recording && (
-                <div className={styles.recording}>
-                  <span role="status">{paused ? 'Paused' : 'Recording'}</span>
+                <div className={`${styles.recording} ${paused ? styles.recordingPaused : styles.recordingActive}`}>
+                  <span
+                    className={styles.recordingStatus}
+                    data-recording-state={paused ? 'paused' : 'recording'}
+                    role="status"
+                  >
+                    {paused ? 'Paused' : 'Recording'}
+                  </span>
                   <time aria-label="Elapsed recording time">{formatDuration(elapsedMs)}</time>
                   <MicrophoneLevel recorder={recorder} />
                   <div className={styles.actions}>
@@ -1678,8 +1703,14 @@ export function AudioLibrary({
                 </>
               ) : recordedBlob ? (
                 <>
-                  <div className={styles.recording}>
-                    <span role="status">Recording captured</span>
+                  <div className={`${styles.recording} ${styles.recordingCaptured}`}>
+                    <span
+                      className={styles.recordingStatus}
+                      data-recording-state="captured"
+                      role="status"
+                    >
+                      Recording captured · {formatDurationMs(recordedDurationMs)}
+                    </span>
                     <span className="field-hint">
                       {formatBytes(recordedBlob.size)} · {getMimeTypeLabel(recordedBlob.type)}
                     </span>
@@ -1687,7 +1718,11 @@ export function AudioLibrary({
                   <div className={styles.preview}>
                     <p className="field-hint">Preview before saving</p>
                     {recordedUrl && (
-                      <LocalAudioPlayer src={recordedUrl} name={name.trim() || 'Recording'} />
+                      <LocalAudioPlayer
+                        src={recordedUrl}
+                        name={name.trim() || 'Recording'}
+                        onDurationChange={setRecordedDurationMs}
+                      />
                     )}
                   </div>
                   <div className="field">
@@ -1791,12 +1826,21 @@ export function AudioLibrary({
                       Discard recording
                     </button>
                   </div>
+                  {savePhase === 'saving' && (
+                    <p className={styles.saveStatus} data-recording-state="saving" role="status">
+                      Saving recording… Keep this window open.
+                    </p>
+                  )}
                   {savePhase === 'failed' && (
-                    <p className="field-hint" role="alert">
+                    <p className={styles.saveError} data-recording-state="error" role="alert">
                       Save failed. The recording is preserved; retry Save or re-record.
                     </p>
                   )}
-                  {savePhase === 'ready' && <p role="status">Recording saved to this organization.</p>}
+                  {savePhase === 'ready' && (
+                    <p className={styles.saveSuccess} data-recording-state="success" role="status">
+                      Recording saved to this organization.
+                    </p>
+                  )}
                   <p className="field-hint">Maximum recording length is five minutes.</p>
                 </>
               ) : null}

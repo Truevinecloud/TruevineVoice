@@ -199,7 +199,11 @@ describe('audio library UI', () => {
       button('Stop recording').click();
     });
     expect(api.upload).not.toHaveBeenCalled();
-    expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
+    expect(
+      container.querySelector('audio[aria-label="Recording preview playback engine"]'),
+    ).not.toBeNull();
+    expect(container.querySelectorAll('audio:not([aria-hidden="true"])')).toHaveLength(0);
+    expect(container.querySelector('button[aria-label="Play Recording"]')).not.toBeNull();
 
     api.request.mockImplementationOnce(async () => [
       {
@@ -228,9 +232,10 @@ describe('audio library UI', () => {
     );
     expect(container.textContent).toContain('Recording saved to this organization.');
     const player = container.querySelector<HTMLAudioElement>(
-      'audio[aria-label="Playback for Saved recording"]',
+      'audio[aria-label="Playback engine for Saved recording"]',
     )!;
     expect(player.controls).toBe(true);
+    expect(player.getAttribute('aria-hidden')).toBe('true');
     expect(player.getAttribute('src')).toBe(
       '/api/organizations/tenant-a/audio-assets/asset-uploaded/content',
     );
@@ -241,7 +246,7 @@ describe('audio library UI', () => {
     expect(container.textContent).toContain('Could not play this audio');
     expect(container.textContent).not.toContain('Retry loading the library');
     await act(async () => button('Reset player').click());
-    expect(container.querySelector('audio[aria-label="Playback for Saved recording"]')).not.toBe(
+    expect(container.querySelector('audio[aria-label="Playback engine for Saved recording"]')).not.toBe(
       player,
     );
     expect(api.upload).toHaveBeenCalledTimes(1);
@@ -263,9 +268,10 @@ describe('audio library UI', () => {
     ]);
     await act(async () => root.render(<AudioLibrary organizationId="tenant-a" canCreate canDelete canUpdate />));
     const player = container.querySelector<HTMLAudioElement>(
-      'audio[aria-label="Playback for Uploaded WAV"]',
+      'audio[aria-label="Playback engine for Uploaded WAV"]',
     )!;
     expect(player.controls).toBe(true);
+    expect(player.getAttribute('aria-hidden')).toBe('true');
     expect(player.preload).toBe('none');
     expect(player.getAttribute('src')).toBe(
       '/api/organizations/tenant-a/audio-assets/asset-wav/content',
@@ -423,10 +429,15 @@ describe('audio library UI', () => {
   it('submits once on rapid save and displays the nearest second for a WebM total', async () => {
     await startRecordingFlow();
     await act(async () => button('Stop recording').click());
-    const preview = container.querySelector('audio[aria-label="Recording preview"]')!;
+    const preview = container.querySelector(
+      'audio[aria-label="Recording preview playback engine"]',
+    )!;
     Object.defineProperty(preview, 'duration', { value: 299.931 });
     await act(async () => { preview.dispatchEvent(new Event('durationchange')); });
     expect(container.textContent).toContain('5:00');
+    expect(container.querySelector('[data-recording-state="captured"]')?.textContent).toContain(
+      'Recording captured · 5:00',
+    );
     await act(async () => {
       const save = button('Save recording');
       save.click();
@@ -441,6 +452,7 @@ describe('audio library UI', () => {
       button('Pause').click();
     });
     expect(container.textContent).toContain('Paused');
+    expect(container.querySelector('[data-recording-state="paused"]')).not.toBeNull();
     expect(button('Resume')).toBeDefined();
     await act(async () => {
       button('Resume').click();
@@ -449,7 +461,9 @@ describe('audio library UI', () => {
     await act(async () => {
       button('Stop recording').click();
     });
-    expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
+    expect(
+      container.querySelector('audio[aria-label="Recording preview playback engine"]'),
+    ).not.toBeNull();
   });
 
   it('reports a recorder interruption without claiming permission was denied', async () => {
@@ -506,7 +520,10 @@ describe('audio library UI', () => {
     });
     expect(container.textContent).toContain('Save failed');
     expect(container.textContent).toContain('retry Save or re-record');
-    expect(container.querySelector('audio[aria-label="Recording preview"]')).not.toBeNull();
+    expect(
+      container.querySelector('audio[aria-label="Recording preview playback engine"]'),
+    ).not.toBeNull();
+    expect(container.querySelector('[data-recording-state="error"]')).not.toBeNull();
 
     const key = api.upload.mock.calls[0]?.[3];
     expect(key).toBeTruthy();
@@ -533,5 +550,6 @@ describe('audio library UI', () => {
     expect(api.upload).toHaveBeenCalledTimes(2);
     expect(api.upload.mock.calls[1]![3]).toBe(key);
     expect(container.textContent).toContain('Recording saved to this organization.');
+    expect(container.querySelector('.notice-success[role="status"]')).not.toBeNull();
   });
 });
