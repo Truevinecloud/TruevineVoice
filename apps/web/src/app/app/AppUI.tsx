@@ -87,6 +87,26 @@ export function EmptyState({
   );
 }
 
+export function ErrorState({
+  title = 'This screen is unavailable',
+  message = 'We could not load this screen. Your saved data is unchanged.',
+  reset,
+}: {
+  readonly title?: string;
+  readonly message?: string;
+  readonly reset: () => void;
+}): React.JSX.Element {
+  return (
+    <section className="card-section page-error" role="alert">
+      <h1>{title}</h1>
+      <p>{message}</p>
+      <button type="button" className="button-primary" onClick={reset}>
+        Try again
+      </button>
+    </section>
+  );
+}
+
 export function StatusBadge({
   children,
   tone = 'neutral',

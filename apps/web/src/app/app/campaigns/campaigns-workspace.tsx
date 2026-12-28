@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { messageFor, request } from '../../../lib/api';
 import {
@@ -68,6 +68,31 @@ export function CampaignsWorkspace({
   const mounted = useRef(true);
   const base = `/organizations/${encodeURIComponent(organizationId)}`;
 
+  const loadResources = useCallback(
+    async (isActive: () => boolean, showLoading = true): Promise<void> => {
+      // Initial load starts with `libraryLoading = canPrepare`, so it needs no
+      // synchronous state update in the effect body; retries reset the banner.
+      if (showLoading) {
+        setLibraryLoading(true);
+        setLibraryError('');
+      }
+      try {
+        const [groupRows, assetRows] = await Promise.all([
+          request<readonly CampaignGroup[]>(`${base}/contact-groups`),
+          request<readonly CampaignAudioAsset[]>(`${base}/audio-assets`),
+        ]);
+        if (!isActive()) return;
+        setGroups(groupRows);
+        setAssets(assetRows);
+      } catch (cause: unknown) {
+        if (isActive()) setLibraryError(messageFor(cause));
+      } finally {
+        if (isActive()) setLibraryLoading(false);
+      }
+    },
+    [base],
+  );
+
   useEffect(() => {
     mounted.current = true;
     if (!canPrepare) {
@@ -78,28 +103,14 @@ export function CampaignsWorkspace({
       };
     }
     let active = true;
-    void Promise.all([
-      request<readonly CampaignGroup[]>(`${base}/contact-groups`),
-      request<readonly CampaignAudioAsset[]>(`${base}/audio-assets`),
-    ])
-      .then(([groupRows, assetRows]) => {
-        if (!active) return;
-        setGroups(groupRows);
-        setAssets(assetRows);
-        setLibraryError('');
-      })
-      .catch((cause: unknown) => {
-        if (active) setLibraryError(messageFor(cause));
-      })
-      .finally(() => {
-        if (active) setLibraryLoading(false);
-      });
+    void Promise.resolve().then(() => {
+      if (active) return loadResources(() => active, false);
+    });
     return () => {
       active = false;
       mounted.current = false;
     };
-    // `base` is derived from organizationId, which is the only reason to refetch.
-  }, [base, canPrepare]);
+  }, [base, canPrepare, loadResources]);
 
   const filtered = filterCampaigns(campaigns, { query, status });
   const view = paginate(filtered, page, PAGE_SIZE);
@@ -182,16 +193,7 @@ export function CampaignsWorkspace({
         assets={assets}
         onSaved={saved}
         onCancel={closePanel}
-        onRefreshResources={async () => {
-          const [nextGroups, nextAssets] = await Promise.all([
-            request<readonly CampaignGroup[]>(`${base}/contact-groups`),
-            request<readonly CampaignAudioAsset[]>(`${base}/audio-assets`),
-          ]);
-          if (!mounted.current) return;
-          setGroups(nextGroups);
-          setAssets(nextAssets);
-          setLibraryError('');
-        }}
+        onRefreshResources={() => loadResources(() => mounted.current)}
       />
     ) : mode === 'detail' && selected ? (
       <CampaignDetail
@@ -363,9 +365,19 @@ export function CampaignsWorkspace({
       )}
       {libraryLoading && <p role="status">Loading recipients and voice messages…</p>}
       {libraryError && (
-        <p className="notice notice-error" role="alert">
-          Recipients and voice messages could not be loaded. {libraryError} Refresh to try again.
-        </p>
+        <div className="notice notice-error" role="alert">
+          <p className="!m-0">
+            Recipients and voice messages could not be loaded. {libraryError} Refresh to try again.
+          </p>
+          <button
+            className="button-secondary mt-2"
+            type="button"
+            disabled={libraryLoading}
+            onClick={() => void loadResources(() => mounted.current)}
+          >
+            {libraryLoading ? 'Retrying…' : 'Retry loading options'}
+          </button>
+        </div>
       )}
 
       {executivePanel}
