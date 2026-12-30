@@ -200,6 +200,7 @@ export class AlertEvaluationService {
   private collecting = false;
   private lastEvaluations: AlertEvaluation[] = [];
   private lastSamples: Record<string, MetricSamplePoint> = {};
+  private lastCollectionTimestamp: string | undefined;
   private started = false;
 
   constructor(
@@ -224,6 +225,7 @@ export class AlertEvaluationService {
       try {
         const persisted = await this.trackerStore.getAll();
         this.trackers = persisted;
+        this.lastEvaluations = this.restorePriorEvaluations(persisted);
       } catch {
         // If loading fails, start fresh
       }
@@ -261,13 +263,15 @@ export class AlertEvaluationService {
 
   /** Current alert state for dashboard consumers. */
   get state(): CollectionResult {
+    const timestamp = this.lastCollectionTimestamp ?? new Date().toISOString();
+    const evaluations = [...this.lastEvaluations];
     return {
-      timestamp: new Date().toISOString(),
+      timestamp,
       samples: { ...this.lastSamples },
-      evaluations: this.lastEvaluations,
-      firing: this.lastEvaluations.filter((e) => e.state === 'firing'),
-      recovering: this.lastEvaluations.filter((e) => e.state === 'recovering'),
-      overallSeverity: this.overallSeverity(this.lastEvaluations),
+      evaluations,
+      firing: evaluations.filter((e) => e.state === 'firing'),
+      recovering: evaluations.filter((e) => e.state === 'recovering'),
+      overallSeverity: this.overallSeverity(evaluations),
     };
   }
 
@@ -349,6 +353,7 @@ export class AlertEvaluationService {
       overallSeverity,
     };
 
+    this.lastCollectionTimestamp = result.timestamp;
     await this.notifyChanges(result);
     return result;
   }
@@ -363,10 +368,12 @@ export class AlertEvaluationService {
   }
 
   private async notifyChanges(result: CollectionResult): Promise<void> {
-    const previousByRule = new Map(this.lastEvaluations.map((e) => [e.ruleName, e]));
+    const previousByMetric = new Map(
+      this.lastEvaluations.map((e) => [this.evaluationKey(e), e]),
+    );
 
     for (const evaluation of result.evaluations) {
-      const previous = previousByRule.get(evaluation.ruleName);
+      const previous = previousByMetric.get(this.evaluationKey(evaluation));
 
       // Notify on transition into firing or into recovering
       const shouldNotify =
@@ -377,9 +384,21 @@ export class AlertEvaluationService {
 
       // Atomic claim: only one instance sends the notification
       const claimId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const claimAcquired = this.trackerStore
-        ? await this.trackerStore.tryClaim(evaluation.ruleName, claimId, 30_000)
-        : true;
+      const claimRuleName = this.evaluationKey(evaluation);
+      let claimAcquired = true;
+      if (this.trackerStore) {
+        try {
+          claimAcquired = await this.trackerStore.tryClaim(
+            claimRuleName,
+            claimId,
+            30_000,
+          );
+        } catch {
+          // Tracker stores are best-effort. Preserve alert evaluation if a
+          // custom store throws, matching Redis store fail-open semantics.
+          claimAcquired = true;
+        }
+      }
 
       if (!claimAcquired) {
         // Another instance already claimed this notification
@@ -387,16 +406,60 @@ export class AlertEvaluationService {
       }
 
       try {
-        await this.notifier.notify(evaluation).catch(() => undefined);
-      } finally {
-        // Release the claim after delivery attempt
+        await this.notifier.notify(evaluation);
+      } catch {
+        // A failed delivery should not interrupt metric collection. Release
+        // only on failure so another instance can retry; successful deliveries
+        // retain the 30-second claim window for distributed deduplication.
         if (this.trackerStore) {
-          await this.trackerStore.releaseClaim(evaluation.ruleName, claimId);
+          await this.trackerStore.releaseClaim(claimRuleName, claimId).catch(() => undefined);
         }
       }
     }
 
     this.lastEvaluations = [...result.evaluations];
+  }
+
+  private evaluationKey(evaluation: Pick<AlertEvaluation, 'ruleName' | 'metricKey'>): string {
+    return evaluation.metricKey
+      ? `${evaluation.ruleName}:${evaluation.metricKey}`
+      : evaluation.ruleName;
+  }
+
+  /**
+   * Rebuilds the prior transition snapshot from persisted tracker state so a
+   * restart does not re-notify an alert that is already firing.
+   */
+  private restorePriorEvaluations(
+    persisted: Map<string, AlertRuleTracker>,
+  ): AlertEvaluation[] {
+    const evaluations: AlertEvaluation[] = [];
+    for (const [trackerKey, tracker] of persisted) {
+      if (tracker.state === 'ok') continue;
+
+      const rule = this.config.rules.find(
+        (candidate) =>
+          trackerKey === candidate.name ||
+          trackerKey.startsWith(`${candidate.name}:`),
+      );
+      const metricKey =
+        rule && trackerKey.startsWith(`${rule.name}:`)
+          ? trackerKey.slice(rule.name.length + 1)
+          : rule?.metric;
+
+      evaluations.push({
+        ruleName: rule?.name ?? tracker.name,
+        metricKey,
+        severity: tracker.lastSeverity,
+        state: tracker.state,
+        value: tracker.lastValue,
+        threshold: undefined,
+        breached: tracker.state === 'firing',
+        consecutiveBreaches: tracker.consecutiveBreaches,
+        suppressed: false,
+      });
+    }
+    return evaluations;
   }
 }
 

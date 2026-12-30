@@ -11,6 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 /**
  * Fields that are safe to include in operational log output.
@@ -20,6 +21,7 @@ import { randomUUID } from 'node:crypto';
  */
 export const SAFE_LOG_FIELDS = {
   correlationId: true,
+  timestamp: true,
   service: true,
   event: true,
   outcome: true,
@@ -37,6 +39,14 @@ export const SAFE_LOG_FIELDS = {
   severity: true,
   previousSeverity: true,
   resolutionInfo: true,
+  ruleName: true,
+  state: true,
+  metric: true,
+  value: true,
+  threshold: true,
+  breached: true,
+  consecutiveBreaches: true,
+  suppressed: true,
 } as const;
 
 export type SafeLogField = keyof typeof SAFE_LOG_FIELDS;
@@ -126,7 +136,7 @@ export function buildLogEntry(
   return {
     timestamp: new Date().toISOString(),
     service,
-    correlationId,
+    correlationId: correlationId ?? CorrelationIdContext.instance.get(),
     level,
     message,
     fields: redactRecord(fields),
@@ -153,6 +163,7 @@ export class CorrelationIdContext {
   /** The process-wide singleton instance. */
   static readonly instance = new CorrelationIdContext();
 
+  private readonly storage = new AsyncLocalStorage<string>();
   private correlationId: string | undefined;
 
   set(value: string | undefined): void {
@@ -160,7 +171,16 @@ export class CorrelationIdContext {
   }
 
   get(): string | undefined {
-    return this.correlationId;
+    return this.storage.getStore() ?? this.correlationId;
+  }
+
+  /**
+   * Runs a callback in an async-local correlation scope. The fallback set/get
+   * methods remain available for non-request code and backwards compatibility,
+   * while request handlers use this method to avoid cross-request leakage.
+   */
+  run<T>(value: string, callback: () => T): T {
+    return this.storage.run(value, callback);
   }
 
   clear(): void {

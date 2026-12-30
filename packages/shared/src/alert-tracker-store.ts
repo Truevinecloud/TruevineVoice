@@ -7,11 +7,7 @@
  */
 
 import type { AlertRuleTracker } from './alert.js';
-import type { AlertSeverity } from './metrics.js';
 import {
-  buildLogEntry,
-  generateCorrelationId,
-  serializeLogEntry,
   type StructuredLogger,
   consoleStructuredLogger,
 } from './logging.js';
@@ -192,18 +188,11 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   }
 
   private logFailure(outcome: string, error: unknown): void {
-    const entry = buildLogEntry(
-      'truevine-voice-observability',
-      'warn',
-      'Alert tracker operation failed; continuing with local state',
-      generateCorrelationId(),
-      {
-        event: 'alert_tracker',
-        outcome,
-        reason: error instanceof Error ? error.name : 'unknown_error',
-      },
-    );
-    process.stdout.write(`${serializeLogEntry(entry)}\n`);
+    this.logger.warn('Alert tracker operation failed; continuing with local state', {
+      event: 'alert_tracker',
+      outcome,
+      reason: error instanceof Error ? error.name : 'unknown_error',
+    });
   }
 
   async get(ruleName: string): Promise<AlertRuleTracker | undefined> {
@@ -292,14 +281,22 @@ export class RedisAlertTrackerStore implements AlertTrackerStore {
   }
 
   private deserializeTracker(data: Record<string, string>): AlertRuleTracker {
+    const state = data.state;
+    const lastSeverity = data.lastSeverity;
     return {
       name: data.name ?? '',
       consecutiveBreaches: Number(data.consecutiveBreaches) || 0,
       breachStartTime: data.breachStartTime ? Number(data.breachStartTime) : undefined,
       lastNotificationTime: data.lastNotificationTime ? Number(data.lastNotificationTime) : undefined,
-      state: data.state as AlertRuleTracker['state'],
+      state:
+        state === 'firing' || state === 'recovering' || state === 'ok'
+          ? state
+          : 'ok',
       lastValue: data.lastValue ? Number(data.lastValue) : undefined,
-      lastSeverity: (data.lastSeverity as AlertSeverity) ?? 'ok',
+      lastSeverity:
+        lastSeverity === 'critical' || lastSeverity === 'warning' || lastSeverity === 'ok'
+          ? lastSeverity
+          : 'ok',
     };
   }
 }

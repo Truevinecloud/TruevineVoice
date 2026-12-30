@@ -99,16 +99,11 @@ export class NotificationService implements AlertNotifier {
     message: string,
     fields: Record<string, unknown>,
   ): void {
-    const entry = buildLogEntry(
-      'truevine-voice-observability',
-      level,
-      message,
-      generateCorrelationId(),
-      fields,
-    );
-    const line = `${serializeLogEntry(entry)}\n`;
-    if (level === 'error') process.stderr.write(line);
-    else process.stdout.write(line);
+    if (level === 'error') {
+      this.logger.error(message, fields);
+    } else {
+      this.logger.log(message, fields);
+    }
   }
 
   /** Get enabled destinations that match the severity. */
@@ -122,7 +117,13 @@ export class NotificationService implements AlertNotifier {
 
   /** Deliver an alert evaluation to all matching destinations. */
   async notify(evaluation: AlertEvaluation): Promise<void> {
-    const destinations = this.getMatchingDestinations(evaluation.severity);
+    // Recovery events have an `ok` current severity, but must still be sent to
+    // destinations that were eligible for the alert that recovered.
+    const routingSeverity =
+      evaluation.state === 'recovering'
+        ? evaluation.previousSeverity ?? evaluation.severity
+        : evaluation.severity;
+    const destinations = this.getMatchingDestinations(routingSeverity);
     if (destinations.length === 0) {
       return;
     }
@@ -181,7 +182,7 @@ export class NotificationService implements AlertNotifier {
       ruleName: evaluation.ruleName,
       severity: evaluation.severity,
       state: evaluation.state,
-      metric: evaluation.ruleName,
+      metric: evaluation.metricKey ?? evaluation.ruleName,
       value: evaluation.value,
       threshold: evaluation.threshold,
       breached: evaluation.breached,
@@ -309,11 +310,11 @@ export class NotificationService implements AlertNotifier {
  * Creates a notification service from environment variables.
  *
  * Expected env vars:
- * - ALERT_WEBHOOK_URL: Webhook URL for critical alerts
- * - ALERT_WEBHOOK_WARNING_URL: Webhook URL for warning alerts (optional)
- * - ALERT_WEBHOOK_HMAC_SECRET: HMAC secret for webhook signing (optional)
- * - ALERT_EMAIL_TO: Comma-separated email addresses (optional)
- * - ALERT_EMAIL_FROM: Sender email (optional)
+ * - ALERT_WEBHOOK_URL / OBSERVABILITY_WEBHOOK_URL: Webhook URL for critical alerts
+ * - ALERT_WEBHOOK_WARNING_URL / OBSERVABILITY_WEBHOOK_WARNING_URL: Webhook URL for warning alerts
+ * - ALERT_WEBHOOK_HMAC_SECRET / OBSERVABILITY_WEBHOOK_SECRET: HMAC secret
+ * - ALERT_EMAIL_TO / OBSERVABILITY_EMAIL_TO: Comma-separated email addresses
+ * - ALERT_EMAIL_FROM / OBSERVABILITY_EMAIL_FROM: Sender email
  */
 export function createNotificationServiceFromEnv(
   trackerStore?: AlertTrackerStore,
@@ -322,8 +323,10 @@ export function createNotificationServiceFromEnv(
   const destinations: NotificationDestination[] = [];
 
   // Critical webhook
-  const criticalWebhookUrl = process.env['ALERT_WEBHOOK_URL'];
-  const hmacSecret = process.env['ALERT_WEBHOOK_HMAC_SECRET'];
+  const criticalWebhookUrl =
+    process.env['ALERT_WEBHOOK_URL'] ?? process.env['OBSERVABILITY_WEBHOOK_URL'];
+  const hmacSecret =
+    process.env['ALERT_WEBHOOK_HMAC_SECRET'] ?? process.env['OBSERVABILITY_WEBHOOK_SECRET'];
   if (criticalWebhookUrl) {
     destinations.push({
       name: 'critical-webhook',
@@ -336,7 +339,9 @@ export function createNotificationServiceFromEnv(
   }
 
   // Warning webhook (separate or same URL - both get registered)
-  const warningWebhookUrl = process.env['ALERT_WEBHOOK_WARNING_URL'];
+  const warningWebhookUrl =
+    process.env['ALERT_WEBHOOK_WARNING_URL'] ??
+    process.env['OBSERVABILITY_WEBHOOK_WARNING_URL'];
   if (warningWebhookUrl) {
     destinations.push({
       name: 'warning-webhook',
@@ -360,13 +365,13 @@ export function createNotificationServiceFromEnv(
   }
 
   // Email (placeholder - requires integration)
-  const emailTo = process.env['ALERT_EMAIL_TO'];
+  const emailTo = process.env['ALERT_EMAIL_TO'] ?? process.env['OBSERVABILITY_EMAIL_TO'];
   if (emailTo) {
     destinations.push({
       name: 'email-alerts',
       channel: 'email',
       to: emailTo.split(',').map((e) => e.trim()),
-      from: process.env['ALERT_EMAIL_FROM'],
+      from: process.env['ALERT_EMAIL_FROM'] ?? process.env['OBSERVABILITY_EMAIL_FROM'],
       minSeverity: 'warning',
       enabled: false, // Disabled until email service integrated
     });
@@ -432,7 +437,7 @@ export class StructuredLogNotifierWithDelivery implements AlertNotifier {
         ruleName: evaluation.ruleName,
         state: evaluation.state,
         severity: evaluation.severity,
-        metric: evaluation.ruleName,
+        metric: evaluation.metricKey ?? evaluation.ruleName,
         value: evaluation.value,
         threshold: evaluation.threshold,
         breached: evaluation.breached,
