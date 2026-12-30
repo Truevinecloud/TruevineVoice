@@ -2,7 +2,7 @@
 
 **Task:** W6-02 — Logs, metrics and alerts
 **Branch:** `fix/w6-02-observability`
-**Acceptance state:** Engineering verification complete; live delivery and production deployment remain owner-gated.
+**Acceptance state:** Engineering verification, protected deployment and read-only production verification complete; live alert delivery remains deferred pending approved routing and a controlled synthetic delivery window.
 
 ## Scope
 
@@ -110,11 +110,38 @@ visibly confirmed the metrics cards, alert table, and narrow-layout labels.
 No production account, provider, notification destination or mutation was
 used.
 
+## Hosted and production verification
+
+- PR [#376](https://github.com/Truevinecloud/TruevineVoice/pull/376) merged
+  with release SHA
+  `0bec9ba461281a0a2722518187fea71536e6a517`. Its hosted checks and the
+  post-merge main CI run
+  [52748835559](https://github.com/Truevinecloud/TruevineVoice/actions/runs/52748835559)
+  passed.
+- Read-only migration parity run
+  [52750322034](https://github.com/Truevinecloud/TruevineVoice/actions/runs/52750322034)
+  passed for that exact SHA: the 54-entry reviewed manifest matched disk, all
+  54 migrations were applied, pending count was zero, and unresolved failures,
+  unexpected migrations and checksum mismatches were all zero.
+- Protected production deployment
+  [52750519464](https://github.com/Truevinecloud/TruevineVoice/actions/runs/52750519464)
+  succeeded on retry attempt 2. The deployment verifier recorded the exact
+  release SHA and checked the managed web, Admin, API and worker processes.
+  The first attempt stopped before activation when a cold PM2 daemon prefixed
+  its JSON response with a startup banner; the immutable retry succeeded and
+  no active release was changed by the failed attempt.
+- Independent read-only HTTPS probes at `2026-12-30T12:44:04Z` returned 200
+  for `/health`, the customer `/` route and the dedicated Admin `/admin`
+  entry point. `/health` returned the exact release SHA, `environment:
+  production`, PostgreSQL `up` and Redis `up`.
+- No production logs were inspected, and no provider calls, SMS, payments,
+  wallet mutations or alert notifications were triggered.
+
 ## Deferred acceptance
 
 - Live webhook/email delivery is not activated. It requires external routing
   configuration, secret custody, owner approval and a controlled synthetic
   delivery window.
-- Production deployment and live log inspection require the release approval
-  and protected deployment workflow.
+- Live log inspection remains deliberately deferred; the protected deployment
+  and read-only health evidence above are the available release evidence.
 - Real provider, payment, call, SMS and wallet behavior remains out of scope.
