@@ -22,9 +22,9 @@ export const CORRELATION_ID_HEADER = 'x-correlation-id';
 /**
  * Creates an Express middleware that assigns a correlation ID to each request.
  *
- * The context is a module-level singleton shared by the logging module; any
- * code that calls `buildLogEntry` during request handling will automatically
- * include the current correlation ID.
+ * The context uses an async-local scope so concurrent requests keep their
+ * correlation IDs separate. Code that calls `buildLogEntry` during request
+ * handling automatically includes the current ID.
  */
 export function correlationIdMiddleware(): RequestHandler {
   return (req, res, next) => {
@@ -34,7 +34,6 @@ export function correlationIdMiddleware(): RequestHandler {
         ? incoming
         : generateCorrelationId();
 
-    CorrelationIdContext.instance.set(correlationId);
     res.setHeader(CORRELATION_ID_HEADER, correlationId);
 
     // Clear the context after the response finishes so the ID does not leak
@@ -43,6 +42,6 @@ export function correlationIdMiddleware(): RequestHandler {
       CorrelationIdContext.instance.clear();
     });
 
-    next();
+    CorrelationIdContext.instance.run(correlationId, next);
   };
 }

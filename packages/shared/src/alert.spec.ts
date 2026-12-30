@@ -75,4 +75,52 @@ describe('alert evaluation', () => {
     expect(evaluation?.severity).toBe('critical');
     expect(evaluation?.breached).toBe(true);
   });
+
+  it('keeps wildcard provider trackers independent', () => {
+    const rule = ruleNamed('provider_unhealthy');
+    const trackers = new Map<string, AlertRuleTracker>();
+
+    const result = evaluateAll(
+      [rule],
+      trackers,
+      {
+        'provider.alpha.health_status': { value: 3, status: 'ok' },
+        'provider.bravo.health_status': { value: 3, status: 'ok' },
+      },
+      1_000,
+    );
+
+    expect(result.evaluations).toHaveLength(2);
+    expect(result.evaluations.map((evaluation) => evaluation.metricKey)).toEqual([
+      'provider.alpha.health_status',
+      'provider.bravo.health_status',
+    ]);
+    expect([...trackers.keys()]).toEqual([
+      'provider_unhealthy:provider.alpha.health_status',
+      'provider_unhealthy:provider.bravo.health_status',
+    ]);
+  });
+
+  it('does not treat an unavailable firing metric as recovered', () => {
+    const rule = ruleNamed('provider_failures');
+    const fired = evaluateRule(rule, makeTracker(), 1, 'ok', 1_000);
+
+    const unavailable = evaluateRule(rule, fired.tracker, undefined, 'unknown', 2_000);
+
+    expect(unavailable.evaluation.state).toBe('firing');
+    expect(unavailable.evaluation.breached).toBe(false);
+    expect(unavailable.evaluation.previousSeverity).toBeUndefined();
+  });
+
+  it('settles a recovery event back to ok on the next healthy sample', () => {
+    const rule = ruleNamed('provider_failures');
+    const fired = evaluateRule(rule, makeTracker(), 1, 'ok', 1_000);
+    const recovering = evaluateRule(rule, fired.tracker, 0, 'ok', 2_000);
+    const healthy = evaluateRule(rule, recovering.tracker, 0, 'ok', 3_000);
+
+    expect(recovering.evaluation.state).toBe('recovering');
+    expect(recovering.evaluation.previousSeverity).toBe('warning');
+    expect(healthy.evaluation.state).toBe('ok');
+    expect(healthy.tracker.lastSeverity).toBe('ok');
+  });
 });

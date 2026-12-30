@@ -13,8 +13,10 @@ function parseThresholds(value: string | undefined): { warning?: number; critica
   const result: { warning?: number; critical?: number } = {};
   for (const part of value.split(',')) {
     const [key, val] = part.split('=').map((s) => s.trim());
-    if (key === 'warning') result.warning = Number(val);
-    if (key === 'critical') result.critical = Number(val);
+    const parsed = val === undefined ? Number.NaN : Number(val);
+    if (!Number.isFinite(parsed)) continue;
+    if (key === 'warning') result.warning = parsed;
+    if (key === 'critical') result.critical = parsed;
   }
   return result;
 }

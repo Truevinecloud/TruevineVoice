@@ -99,6 +99,8 @@ export interface AlertRule {
 /** The result of evaluating a single alert rule against a metric sample. */
 export interface AlertEvaluation {
   readonly ruleName: string;
+  /** Concrete sample key used for wildcard rules, when applicable. */
+  readonly metricKey?: string;
   readonly severity: AlertSeverity;
   readonly state: AlertState;
   readonly value: number | undefined;

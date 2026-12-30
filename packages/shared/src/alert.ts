@@ -114,7 +114,13 @@ export function evaluateRule(
     consecutiveBreaches >= (rule.consecutiveBreaches ?? 1);
 
   const shouldFire = breached && sustainedMet && consecutiveMet;
-  const shouldRecover = !breached && tracker.state === 'firing';
+  // An unavailable/degraded sample is not evidence that a firing alert has
+  // recovered. Keep the alert active until a healthy sample confirms recovery.
+  const shouldRecover =
+    !breached &&
+    status === 'ok' &&
+    value !== undefined &&
+    tracker.state === 'firing';
 
   let state: AlertState;
   let shouldNotify = false;
@@ -126,6 +132,10 @@ export function evaluateRule(
     shouldNotify = true;
   } else if (shouldRecover) {
     state = 'recovering';
+  } else if (!breached && tracker.state === 'recovering') {
+    // `recovering` is an event state, not a terminal state. It is exposed for
+    // the recovery cycle and then settles back to `ok`.
+    state = 'ok';
   } else {
     state = tracker.state;
   }
@@ -150,7 +160,14 @@ export function evaluateRule(
     breachStartTime,
     state,
     lastValue: value,
-    lastSeverity: severity,
+    // Preserve the severity that was actually breached while the metric is
+    // unavailable, and clear it after the recovery event has been emitted.
+    lastSeverity:
+      shouldRecover || (tracker.state === 'recovering' && !breached)
+        ? 'ok'
+        : breached
+          ? severity
+          : tracker.lastSeverity,
   };
 
   const evaluation: AlertEvaluation = {
@@ -203,8 +220,23 @@ export function evaluateAll(
 
     for (const sampleKey of sampleKeys) {
       const trackerKey =
-        matchingSampleKeys.length > 1 ? `${rule.name}:${sampleKey}` : rule.name;
-      const existing = trackers.get(trackerKey);
+        rule.metric.includes('*') && matchingSampleKeys.length > 0
+          ? `${rule.name}:${sampleKey}`
+          : rule.name;
+      // Read the pre-existing single-wildcard format while migrating it to the
+      // concrete key format. This keeps persisted alert state compatible.
+      const legacyTracker =
+        rule.metric.includes('*') && matchingSampleKeys.length === 1
+          ? trackers.get(rule.name)
+          : undefined;
+      const existing = trackers.get(trackerKey) ?? legacyTracker;
+      if (
+        rule.metric.includes('*') &&
+        matchingSampleKeys.length > 0 &&
+        (legacyTracker !== undefined || matchingSampleKeys.length > 1)
+      ) {
+        trackers.delete(rule.name);
+      }
       const tracker = existing ?? createTracker(rule);
       const sample = samples[sampleKey];
       const value = sample?.value;
@@ -217,7 +249,10 @@ export function evaluateAll(
         status,
         now,
       );
-      evaluations.push(evaluation);
+      evaluations.push({
+        ...evaluation,
+        metricKey: sampleKey,
+      });
       trackers.set(trackerKey, updated);
     }
   }

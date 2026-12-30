@@ -40,6 +40,7 @@ type MetricSample = {
 
 type AlertEvaluation = {
   ruleName: string;
+  metricKey?: string;
   severity: 'ok' | 'warning' | 'critical';
   state: 'ok' | 'firing' | 'recovering';
   value: number | undefined;
@@ -140,6 +141,16 @@ function formatMs(value: number | undefined): string {
   if (value < 1000) return `${value}ms`;
   if (value < 60000) return `${(value / 1000).toFixed(1)}s`;
   return `${(value / 60000).toFixed(1)}m`;
+}
+
+function metricStatusHint(
+  sample: MetricSample | undefined,
+  label: string,
+): string | undefined {
+  if (!sample) return 'Not collected yet';
+  if (sample.status === 'ok') return undefined;
+  if (sample.value === undefined) return `Unavailable — ${label} could not be read`;
+  return 'Degraded — some readings could not be collected';
 }
 
 export default function OperationsDashboard() {
@@ -468,15 +479,20 @@ export default function OperationsDashboard() {
           <section className="card">
             <div className="section-heading">
               <h2>System Metrics</h2>
-              <span>Updated {observability ? new Date(observability.timestamp).toLocaleString() : 'not yet loaded'}</span>
+              <span>
+                Updated{' '}
+                {observability && Object.keys(observability.samples).length > 0
+                  ? new Date(observability.timestamp).toLocaleString()
+                  : 'not yet collected'}
+              </span>
             </div>
             <div className="health-grid">
-              <MetricCard label="CPU" value={observability?.samples['host.cpuPercent']?.value} formatter={formatPercentage} />
-              <MetricCard label="Memory" value={observability?.samples['host.memoryUsedPercent']?.value} formatter={formatPercentage} />
-              <MetricCard label="Disk Free" value={observability?.samples['host.diskFreePercent']?.value} formatter={formatPercentage} />
-              <MetricCard label="Queue Waiting" value={observability?.samples['queue.waiting']?.value} formatter={formatMetricValue} unavailableHint={queueUnavailableHint(observability?.samples['queue.waiting'])} />
-              <MetricCard label="Queue Failed" value={observability?.samples['queue.failed']?.value} formatter={formatMetricValue} unavailableHint={queueUnavailableHint(observability?.samples['queue.failed'])} />
-              <MetricCard label="Oldest Waiting" value={observability?.samples['queue.oldestWaitingAgeMs']?.value} formatter={formatMs} unavailableHint={queueUnavailableHint(observability?.samples['queue.oldestWaitingAgeMs'])} />
+              <MetricCard label="CPU" sample={observability?.samples['host.cpuPercent']} formatter={formatPercentage} />
+              <MetricCard label="Memory" sample={observability?.samples['host.memoryUsedPercent']} formatter={formatPercentage} />
+              <MetricCard label="Disk Free" sample={observability?.samples['host.diskFreePercent']} formatter={formatPercentage} />
+              <MetricCard label="Queue Waiting" sample={observability?.samples['queue.waiting']} formatter={formatMetricValue} />
+              <MetricCard label="Queue Failed" sample={observability?.samples['queue.failed']} formatter={formatMetricValue} />
+              <MetricCard label="Oldest Waiting" sample={observability?.samples['queue.oldestWaitingAgeMs']} formatter={formatMs} />
             </div>
             {observability && observability.overallSeverity !== 'ok' && (
               <p className="notice form-error" role="alert">
@@ -497,6 +513,7 @@ export default function OperationsDashboard() {
                   <thead>
                     <tr>
                       <th>Rule</th>
+                      <th>Metric</th>
                       <th>Severity</th>
                       <th>State</th>
                       <th>Value</th>
@@ -506,8 +523,9 @@ export default function OperationsDashboard() {
                   </thead>
                   <tbody>
                     {[...observability.firing, ...observability.recovering].map((alert) => (
-                      <tr key={alert.ruleName}>
+                      <tr key={`${alert.ruleName}:${alert.metricKey ?? ''}`}>
                         <td>{alert.ruleName}</td>
+                        <td>{alert.metricKey ?? '—'}</td>
                         <td><span className={`status ${severityClass(alert.severity)}`}>{alert.severity.toUpperCase()}</span></td>
                         <td><span className={`status ${alert.state === 'firing' ? 'status-suspended' : 'status-paused'}`}>{alert.state}</span></td>
                         <td>{formatMetricValue(alert.value)}</td>
@@ -911,12 +929,21 @@ export function queueUnavailableHint(sample: MetricSample | undefined): string |
   return sample.status === 'ok' ? undefined : 'Unavailable — queue could not be read';
 }
 
-function MetricCard({ label, value, formatter, unavailableHint }: { label: string; value: number | undefined; formatter: (v: number | undefined) => string; unavailableHint?: string }) {
+function MetricCard({
+  label,
+  sample,
+  formatter,
+}: {
+  label: string;
+  sample?: MetricSample;
+  formatter: (v: number | undefined) => string;
+}) {
+  const hint = metricStatusHint(sample, label.toLowerCase());
   return (
     <div className="health-card">
       <span>{label}</span>
-      <strong>{unavailableHint ?? formatter(value)}</strong>
-      {unavailableHint && <small>Check Redis/worker connectivity; this is not a zero backlog.</small>}
+      <strong>{formatter(sample?.value)}</strong>
+      {hint && <small>{hint}</small>}
     </div>
   );
 }
