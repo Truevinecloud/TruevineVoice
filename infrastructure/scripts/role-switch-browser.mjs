@@ -5,6 +5,11 @@ import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import {
+  ORGANIZATION_ROLE_PERMISSIONS,
+  PLATFORM_ROLE_PERMISSIONS,
+} from '@truevine/auth';
+import { customerFixtures, verifyCustomerUi } from './role-switch-ui.mjs';
 
 assert.equal(
   process.env.GITHUB_ACTIONS,
@@ -16,21 +21,9 @@ assert.equal(
   const portal = 'http://127.0.0.1:3000';
   
   // Permission matrix
-  const orgPermissions = {
-    OWNER: ['campaign:read', 'campaign:create', 'campaign:update', 'campaign:delete', 'report:read', 'analytics:read', 'analytics:export', 'wallet:read', 'billing:read', 'billing:write'],
-    ADMIN: ['campaign:read', 'campaign:create', 'campaign:update', 'report:read', 'analytics:read'],
-    CAMPAIGN_MANAGER: ['campaign:read', 'campaign:create', 'campaign:update', 'report:read'],
-    BILLING: ['report:read', 'wallet:read', 'billing:read', 'billing:write'],
-    VIEWER: ['report:read'],
-  };
+   const orgPermissions = ORGANIZATION_ROLE_PERMISSIONS;
   
-  const platformPermissions = {
-    PLATFORM_OWNER: ['platform:operations:read', 'platform:operations:write', 'platform:audit:read', 'platform:technical:read', 'platform:support:read'],
-    OPERATIONS_ADMIN: ['platform:operations:read', 'platform:operations:write'],
-    BILLING_ADMIN: ['platform:billing:read'],
-    TECHNICAL_ADMIN: ['platform:technical:read'],
-    SUPPORT_ADMIN: ['platform:support:read'],
-  };
+   const platformPermissions = PLATFORM_ROLE_PERMISSIONS;
   
   function hasOrgPermission(role, permission) {
     return orgPermissions[role]?.includes(permission) ?? false;
@@ -40,7 +33,8 @@ assert.equal(
     return platformPermissions[role]?.includes(permission) ?? false;
   }
   
-  const api = createServer((request, response) => {
+   const api = createServer((request, response) => {
+     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
     const json = (status, value) => {
       response.writeHead(status, { 'content-type': 'application/json' });
       response.end(JSON.stringify(value));
@@ -63,17 +57,41 @@ assert.equal(
       'qa-support-admin': { userId: 'qa-support-admin', email: 'qa-support-admin@example.invalid', platformRole: { role: 'SUPPORT_ADMIN', revokedAt: null }, termsVersion: 'test', termsAccepted: true, memberships: [] },
     };
     const sessionId = session ? session.split('.')[0] : null;
-    const user = sessionId ? users[sessionId] : null;
+     const user = sessionId ? users[sessionId] : null;
+     if (user) {
+       for (const membership of user.memberships) {
+         membership.organizationName = 'Synthetic RBAC Workspace';
+         membership.organizationSlug = 'rbac-test';
+         membership.permissions = [...orgPermissions[membership.role]];
+       }
+     }
+     if (pathname === '/auth/registration-availability') return json(200, { enabled: false });
     
     if (request.url === '/me') {
       if (!user) return json(401, { error: { code: 'unauthenticated' } });
       return json(200, user);
     }
     
-    if (!user) return json(401, { error: { code: 'unauthenticated' } });
-    
-    const orgRole = user.memberships[0]?.role;
-    const platformRole = user.platformRole?.role;
+     if (!user) return json(401, { error: { code: 'unauthenticated' } });
+
+     // All fixture writes are refused. Browser acceptance opens controls only;
+     // authorization and mutation rejection are proved by real Nest HTTP tests.
+     if (request.method !== 'GET') return json(403, { error: { code: 'permission_denied' } });
+     if (pathname.startsWith('/organizations/org-b')) {
+       return json(403, { error: { code: 'permission_denied' } });
+     }
+     if (pathname.startsWith('/organizations/org-a') && user.memberships.length === 0) {
+       return json(403, { error: { code: 'permission_denied' } });
+     }
+     const orgRole = user.memberships[0]?.role;
+     const fixture = customerFixtures[pathname.replace('/organizations/org-a', '')];
+     if (pathname.startsWith('/organizations/org-a') && fixture) {
+       return hasOrgPermission(orgRole, fixture.permission)
+         ? json(200, fixture.value)
+         : json(403, { error: { code: 'permission_denied' } });
+     }
+
+     const platformRole = user.platformRole?.role;
     
     // Check organization-scoped routes
     if (request.url === '/organizations/org-a/campaigns' && request.method === 'GET') {
@@ -81,15 +99,15 @@ assert.equal(
       return json(403, { error: { code: 'permission_denied' } });
     }
     if (request.url === '/organizations/org-a/reports/campaign-status' && request.method === 'GET') {
-      if (hasOrgPermission(orgRole, 'report:read')) return json(200, { total: 1, draft: 1, active: 0, completed: 0 });
+       if (hasOrgPermission(orgRole, 'reporting:read')) return json(200, { total: 1, draft: 1, active: 0, completed: 0 });
       return json(403, { error: { code: 'permission_denied' } });
     }
     if (request.url === '/organizations/org-a/analytics/summary' && request.method === 'GET') {
-      if (hasOrgPermission(orgRole, 'analytics:read')) return json(200, { calls: 0, minutes: 0, cost: 0 });
+       if (hasOrgPermission(orgRole, 'reporting:read')) return json(200, { calls: 0, minutes: 0, cost: 0 });
       return json(403, { error: { code: 'permission_denied' } });
     }
     if (request.url === '/organizations/org-a/analytics/calls.csv' && request.method === 'GET') {
-      if (hasOrgPermission(orgRole, 'analytics:export')) {
+       if (hasOrgPermission(orgRole, 'reporting:read')) {
         response.writeHead(200, { 'content-type': 'text/csv' });
         return response.end('date,calls,minutes\n2026-01-01,0,0\n');
       }
@@ -117,12 +135,13 @@ assert.equal(
       if (hasPlatformPermission(platformRole, 'platform:operations:read')) return json(200, { cpu: 10, memory: 50 });
       return json(403, { error: { code: 'permission_denied' } });
     }
-    if (request.url === '/platform/audit/organizations' && request.method === 'GET') {
+     if (request.url === '/platform/audit/organizations' && request.method === 'GET') {
+       if (platformRole === 'TECHNICAL_ADMIN') return json(403, { error: { code: 'permission_denied' } });
       if (hasPlatformPermission(platformRole, 'platform:audit:read')) return json(200, []);
       return json(403, { error: { code: 'permission_denied' } });
     }
     if (request.url === '/platform/technical/audit' && request.method === 'GET') {
-      if (hasPlatformPermission(platformRole, 'platform:technical:read')) return json(200, []);
+       if (hasPlatformPermission(platformRole, 'platform:audit:read')) return json(200, []);
       return json(403, { error: { code: 'permission_denied' } });
     }
     if (request.url === '/platform/support/organizations' && request.method === 'GET') {
@@ -140,7 +159,7 @@ assert.equal(
     
     // Cross-org access
     if (request.url.startsWith('/organizations/org-b/') && user.memberships[0]?.organizationId !== 'org-b') {
-      return json(404, { error: { code: 'not_found' } });
+       return json(403, { error: { code: 'permission_denied' } });
     }
     
     return json(403, { error: { code: 'permission_denied' } });
@@ -179,8 +198,7 @@ async function verifyRoleAccess(browser, role, sessionId, expectedAllowed, expec
     // Test denied routes
     for (const route of expectedDenied) {
       const response = await context.request.get(`http://127.0.0.1:${api.address().port}${route}`);
-      const deniedStatus = [401, 403, 404].includes(response.status());
-      assert.ok(deniedStatus, `Role ${role} should be denied access to ${route} (got ${response.status()})`);
+       assert.equal(response.status(), 403, `Role ${role} should receive 403 for ${route}`);
     }
   } finally {
     await context.close();
@@ -198,26 +216,26 @@ const roleMatrix = [
   {
     role: 'qa-admin',
     sessionId: 'qa-admin',
-    allowed: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status', '/organizations/org-a/analytics/summary'],
-    denied: ['/organizations/org-a/analytics/calls.csv', '/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
+     allowed: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv'],
+     denied: ['/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
   },
   {
     role: 'qa-campaign-manager',
     sessionId: 'qa-campaign-manager',
-    allowed: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status'],
-    denied: ['/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv', '/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
+     allowed: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv'],
+     denied: ['/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
   },
   {
     role: 'qa-billing',
     sessionId: 'qa-billing',
-    allowed: ['/organizations/org-a/reports/campaign-status', '/organizations/org-a/wallet', '/organizations/org-a/billing'],
-    denied: ['/organizations/org-a/campaigns', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
+     allowed: ['/organizations/org-a/wallet', '/organizations/org-a/billing'],
+     denied: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
   },
   {
     role: 'qa-viewer',
     sessionId: 'qa-viewer',
-    allowed: ['/organizations/org-a/reports/campaign-status'],
-    denied: ['/organizations/org-a/campaigns', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv', '/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
+     allowed: ['/organizations/org-a/campaigns', '/organizations/org-a/reports/campaign-status', '/organizations/org-a/analytics/summary', '/organizations/org-a/analytics/calls.csv'],
+     denied: ['/organizations/org-a/wallet', '/organizations/org-a/billing', '/platform/operations/organizations', '/platform/operations/campaigns', '/platform/operations/metrics', '/platform/audit/organizations', '/platform/technical/audit'],
   },
   // Platform roles
   {
@@ -258,7 +276,10 @@ async function run() {
 
     const desktop = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
     try {
-      // Test each role's access matrix
+       // Test each role's access matrix
+       for (const role of Object.keys(orgPermissions)) {
+         await verifyCustomerUi(desktop, portal, role, { width: 1440, height: 1000 }, 'chromium-1440');
+       }
       for (const { role, sessionId, allowed, denied } of roleMatrix) {
         await verifyRoleAccess(desktop, role, sessionId, allowed, denied);
         process.stdout.write(`Role ${role}: ${allowed.length} allowed, ${denied.length} denied - PASS\n`);
@@ -292,8 +313,7 @@ async function run() {
         const { context } = await openPage(desktop, {}, 'campaigns', sessionId);
         try {
           const response = await context.request.get(`http://127.0.0.1:${api.address().port}/organizations/org-b/campaigns`);
-          const deniedStatus = [401, 403, 404].includes(response.status());
-          assert.ok(deniedStatus, `Role ${role} should be denied cross-org access`);
+           assert.equal(response.status(), 403, `Role ${role} should receive cross-org 403`);
         } finally {
           await context.close();
         }
@@ -328,8 +348,11 @@ async function run() {
       await desktop.close();
     }
 
-    const mobile = await webkit.launch();
-    try {
+     const mobile = await webkit.launch();
+     try {
+       for (const role of Object.keys(orgPermissions)) {
+         await verifyCustomerUi(mobile, portal, role, { width: 390, height: 844 }, 'webkit-390');
+       }
       // Test mobile viewport for one role
       const { context } = await openPage(mobile, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, 'campaigns', 'qa-owner');
       try {
