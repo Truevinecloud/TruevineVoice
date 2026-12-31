@@ -40,4 +40,4 @@ jobs:
         with:
           name: role-switch-browser-artifacts
           path: role-switch-artifacts/*.png
-          if-no-files-found: warn
+          if-no-files-found: error

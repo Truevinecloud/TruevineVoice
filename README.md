@@ -1,5 +1,12 @@
 # Truevine Voice
 
+The hosted **Role-Switch Browser Regression** runs `npm run test:role-switch:browser`
+on disposable GitHub runners against the real built customer portal and a
+synthetic, registry-aligned API. All five customer roles are checked on desktop
+Chromium and mobile WebKit for navigation, direct routes, restricted actions,
+read-only views and foreign-workspace denial. Screenshots are required artifacts;
+these UI fixtures do not replace real API guard or PostgreSQL authorization tests.
+
 After building both Next apps, `npm run test:billing:browser` runs the billing
 screens against loopback-only fixtures. Set `PLAYWRIGHT_MODULE` to the installed
 Playwright 1.58.2 `index.mjs` path and install Chromium as in CI. Screenshots
