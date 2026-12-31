@@ -16,6 +16,8 @@ import {
   assertReviewedMigrations,
   assertManagedProcessesAuditable,
   ECOSYSTEM,
+  parsePm2Jlist,
+  readPm2Jlist,
   releaseEnv,
   switchRelease,
 } from './deploy.mjs';
@@ -1040,7 +1042,10 @@ describe('release switching', () => {
     const pm2 = (...args: string[]): string => {
       calls.push(args);
       const [subcommand, ...rest] = args;
-      if (subcommand === 'jlist') return JSON.stringify([...state.values()]);
+      if (subcommand === 'jlist') {
+        if (!rest.includes('--silent')) return '[PM2] Spawn banner\n' + JSON.stringify([...state.values()]);
+        return JSON.stringify([...state.values()]);
+      }
       if (subcommand === 'delete') {
         for (const name of rest) state.delete(name);
         return '';
@@ -1075,7 +1080,7 @@ describe('release switching', () => {
       }
       return '';
     };
-    return { pm2, state, calls, jlist: () => JSON.parse(pm2('jlist')) as Fake[] };
+    return { pm2, state, calls, jlist: () => readPm2Jlist(pm2) as Fake[] };
   }
 
   /** The four processes as they sit on `directory` before a switch. */
@@ -1183,6 +1188,42 @@ describe('release switching', () => {
     });
   });
 
+  describe('PM2 jlist parsing', () => {
+    it('parses warm silent JSON output', () => {
+      expect(parsePm2Jlist('[]')).toEqual([]);
+      expect(parsePm2Jlist('[{"name":"truevine-api"}]')).toEqual([{ name: 'truevine-api' }]);
+      expect(readPm2Jlist((...args) => {
+        expect(args).toEqual(['jlist', '--silent']);
+        return '[{"name":"truevine-api"}]';
+      })).toEqual([{ name: 'truevine-api' }]);
+    });
+
+    it('refuses cold-start banner output and malformed or non-array JSON', () => {
+      expect(() => parsePm2Jlist('[PM2] Spawn PM2 daemon\n[]')).toThrow(
+        'PM2 process list was not valid JSON; deployment refused',
+      );
+      expect(() => parsePm2Jlist('not-json')).toThrow(
+        'PM2 process list was not valid JSON; deployment refused',
+      );
+      expect(() => parsePm2Jlist('{"name":"truevine-api"}')).toThrow(
+        'PM2 process list was not a JSON array; deployment refused',
+      );
+    });
+
+    it('propagates a nonzero PM2 exit without reading process state', async () => {
+      const next = release(NEW_SHA);
+      const calls = [];
+      const failing = (...args) => {
+        calls.push(args);
+        if (args[0] === 'jlist') throw new Error('Command failed: pm2 (exit 1)');
+        return '[]';
+      };
+
+      await expect(switchRelease(next, failing)).rejects.toThrow('Command failed: pm2 (exit 1)');
+      expect(calls).toEqual([['jlist', '--silent']]);
+    });
+  });
+
   describe('command sequence', () => {
     it('deletes the managed processes by name before starting the new release', async () => {
       const previous = release(OLD_SHA);
@@ -1192,7 +1233,7 @@ describe('release switching', () => {
       await switchRelease(next, fake.pm2);
 
       expect(fake.calls).toEqual([
-        ['jlist'],
+        ['jlist', '--silent'],
         ['delete', ...PROCESS_NAMES],
         ['start', join(next, ECOSYSTEM), '--only', PROCESS_NAMES.join(','), '--update-env'],
       ]);
@@ -1206,12 +1247,13 @@ describe('release switching', () => {
 
       expect(result.deleted).toEqual([]);
       expect(fake.calls.map(([subcommand]) => subcommand)).toEqual(['jlist', 'start']);
+      expect(fake.calls[0]).toEqual(['jlist', '--silent']);
     });
 
     it('surfaces a PM2 failure rather than activating an unchecked release', async () => {
       const next = release(NEW_SHA);
       const failing = (...args: string[]): string => {
-        if (args[0] === 'jlist') return '[]';
+        if (args[0] === 'jlist' && args[1] === '--silent') return '[]';
         throw new Error('Command failed: pm2 (exit 1)');
       };
 
