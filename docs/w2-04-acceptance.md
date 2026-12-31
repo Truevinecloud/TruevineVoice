@@ -76,7 +76,7 @@ support access has its own approved-session boundary, not a blanket bypass.
 | Denial audit privacy | New matrix requires org/actor/scope/outcome, permission and `insufficient_permission` reason; rejects body canary, raw session and CSRF values in denial | In-memory sink evidence; existing audit/store suites own durable redaction/immutability |
 | Frontend navigation, pages, actions | `AppNavigation`, page permission gates, `OrganizationWorkspace`; navigation, Campaign Manager, contacts/groups, campaign read-only, billing and workspace component suites | Implemented/presentational only; API remains the security boundary |
 | Platform/customer separation | Permission namespace tests, platform guards and Campaign Manager HTTP denial suite | Existing automated evidence reused; no claim of a newly run six-platform-role live matrix |
-| Responsive five-role browser acceptance | Repaired `role-switch-browser.mjs` plus `role-switch-ui.mjs` | Hosted verification pending: real rendered UI, registry-aligned synthetic API, five roles × desktop Chromium/mobile WebKit; required screenshot artifacts |
+| Responsive five-role browser acceptance | Repaired `role-switch-browser.mjs` plus `role-switch-ui.mjs` | Hosted functional verification passed on `62402a9`: real rendered UI, registry-aligned synthetic API, five roles × desktop Chromium/mobile WebKit; 130 screenshots; final stabilized capture verification tracked on PR #379 |
 
 The new HTTP suite represents 26 distinct permissions with concrete endpoint
 decorators, plus repeated analytics, spending-cap and role-management consumers.
@@ -272,6 +272,23 @@ Final-integration commands (invocation order; independent calls ran concurrently
     prefetch access-control errors during rapid document transitions. Added
     network-idle navigation/settling as used by existing browser harnesses.
     The uncaught-page-error assertion remains intact; no errors are filtered.
+14. All 11 checks passed on `62402a9fa1ba699cb2b8653bf19f39dfe9fd4f82`:
+    [CI 52991080321](https://github.com/Truevinecloud/TruevineVoice/actions/runs/52991080321)
+    and [role browser 52991078987](https://github.com/Truevinecloud/TruevineVoice/actions/runs/52991078987).
+    Logs explicitly confirm the new HTTP file's **150 passed**, unchanged Redis
+    suite's **6 passed**, tenant-isolation E2E **67 passed**, authorization E2E
+    **23 passed**, organization-admin E2E **20 passed**, plus both browser
+    engines for every customer role. The old local full-suite failure remains
+    reported; no further Redis investigation was warranted.
+15. `gh run download 52991078987 --name role-switch-browser-artifacts --dir role-switch-artifacts/verified-62402a9`:
+    downloaded all 130 PNGs (artifact `18340593803`, 11,075,928 bytes).
+    Inspected desktop navigation/settings for all five roles, mobile navigation
+    for all five, Viewer campaign read-only, Admin billing denial and Billing's
+    permitted billing view. Desktop permissions and sampled page states matched.
+    Mobile navigation screenshots were mid-slide and clipped labels: capture now
+    waits for network idle and disables screenshot animations to record the
+    completed UI transition, without changing application CSS or assertions.
+    The final exact-head check/artifact and review are recorded on PR #379.
 
 Hosted results and screenshot review are recorded on PR #379 against its exact
 head SHA. Every required check must be green before normal PR merge. The

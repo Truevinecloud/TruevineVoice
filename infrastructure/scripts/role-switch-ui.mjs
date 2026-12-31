@@ -111,10 +111,13 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
         .toHaveCount(surface.roles.includes(role) ? 1 : 0);
     }
     await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
-    await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-navigation.png`, fullPage: true });
     // Let menu-triggered RSC prefetches finish before replacing the document.
     // WebKit reports aborted prefetches as page errors on rapid hard navigation.
     await page.waitForLoadState('networkidle');
+    await page.screenshot({
+      path: `role-switch-artifacts/${engine}-${role}-navigation.png`,
+      fullPage: true, animations: 'disabled',
+    });
     if (mobile) await page.keyboard.press('Escape');
 
     // Navigate directly even when sidebar hides the route. A rendered denial
@@ -170,7 +173,7 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
         if (surface.route === 'roles') await control(page, 'link', 'Create custom role', true);
         if (surface.route === 'billing') await control(page, 'button', 'Request top-up', true);
       }
-      await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-${surface.route}.png`, fullPage: true });
+      await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-${surface.route}.png`, fullPage: true, animations: 'disabled' });
     }
 
     await page.goto(`${portal}/app/campaigns?organization=org-b`, { waitUntil: 'networkidle' });
@@ -178,11 +181,11 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
     await expect(page.getByText('Synthetic RBAC draft', { exact: true })).toHaveCount(0);
     const foreign = await context.request.get(`${portal}/api/organizations/org-b/campaigns`);
     assert.equal(foreign.status(), 403);
-    await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-foreign.png`, fullPage: true });
+    await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-foreign.png`, fullPage: true, animations: 'disabled' });
     assert.deepEqual(errors, [], `${role} ${engine}: no uncaught browser errors`);
     process.stdout.write(`Rendered customer UI ${engine} ${role}: navigation, 11 direct routes, actions/read-only, foreign denial PASS\n`);
   } catch (error) {
-    await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-FAILURE.png`, fullPage: true });
+    await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-FAILURE.png`, fullPage: true, animations: 'disabled' });
     throw error;
   } finally {
     await context.close();
