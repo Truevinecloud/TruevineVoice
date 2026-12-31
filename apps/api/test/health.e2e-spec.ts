@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module.js';
 import { APP_CONFIG } from '../src/config/app-config.module.js';
+import { CORRELATION_ID_HEADER } from '../src/middleware/correlation-id.middleware.js';
 import type { ApiConfig } from '../src/config/api.config.js';
 import { DATABASE_CLIENT, REDIS_CLIENT } from '../src/tokens.js';
 import { CAMPAIGN_EXECUTION_QUEUE_CLIENT } from '../src/campaigns/tokens.js';
@@ -92,6 +93,35 @@ describe('GET /health', () => {
     expect(response.body.timestamp).toBeTypeOf('string');
     expect(response.body.dependencies.postgres.status).toBe('up');
     expect(response.body.dependencies.redis.status).toBe('up');
+  });
+
+  it('registers correlation-ID handling on the real application stack', async () => {
+    const generated = await request(app.getHttpServer()).get('/health').expect(200);
+
+    expect(generated.headers[CORRELATION_ID_HEADER]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
+    expect(generated.headers['x-request-id']).toBeDefined();
+    expect(generated.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringContaining('tv_csrf=')]),
+    );
+
+    const forwarded = await request(app.getHttpServer())
+      .get('/health')
+      .set(CORRELATION_ID_HEADER, 'trace-12345678-abcd')
+      .expect(200);
+
+    expect(forwarded.headers[CORRELATION_ID_HEADER]).toBe('trace-12345678-abcd');
+    expect(forwarded.headers['x-request-id']).not.toBe(generated.headers['x-request-id']);
+
+    const injected = await request(app.getHttpServer())
+      .get('/health')
+      .set(CORRELATION_ID_HEADER, 'unsafe "quoted" id')
+      .expect(200);
+
+    expect(injected.headers[CORRELATION_ID_HEADER]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
   });
 
   it('releases both infrastructure clients when the application shuts down', async () => {

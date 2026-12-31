@@ -1,3 +1,4 @@
+import { correlationIdMiddleware } from '../middleware/correlation-id.middleware.js';
 import { AuditContextMiddleware } from './audit-context.js';
 import { SECURITY_TRANSACTION } from './security-transaction.js';
 /**
@@ -167,7 +168,7 @@ function webPublicUrl(): string {
 export class AuthModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
     consumer
-      .apply(AuditContextMiddleware, CsrfTokenMiddleware)
+      .apply(correlationIdMiddleware(), AuditContextMiddleware, CsrfTokenMiddleware)
       .forRoutes({ path: '*path', method: RequestMethod.ALL });
   }
 }

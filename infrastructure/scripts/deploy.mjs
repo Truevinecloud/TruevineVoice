@@ -77,6 +77,34 @@ export function pm2Runner(cwd = ROOT) {
 }
 
 /**
+ * Parses `pm2 jlist --silent` output without ever trusting raw PM2 text.
+ *
+ * A cold PM2 daemon can prepend a `[PM2] Spawn ...` banner to stdout even on
+ * a successful invocation; a failed command can emit non-JSON diagnostics.
+ * `--silent` prevents the banner in normal operation, and parsing only strict
+ * JSON keeps any unexpected text fail-closed rather than activating a release
+ * based on an unchecked process list. Raw PM2 output may contain secrets, so
+ * error messages intentionally exclude it.
+ */
+export function parsePm2Jlist(output) {
+  let parsed;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    throw new Error('PM2 process list was not valid JSON; deployment refused');
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error('PM2 process list was not a JSON array; deployment refused');
+  }
+  return parsed;
+}
+
+/** Reads the managed process list through PM2's silent JSON mode. */
+export function readPm2Jlist(pm2) {
+  return parsePm2Jlist(pm2('jlist', '--silent'));
+}
+
+/**
  * Pre-flight audit of the processes this deployment is about to take over.
  *
  * Deployment may only replace processes that already run from a release
@@ -143,7 +171,7 @@ export function assertManagedProcessesAuditable(processes, releases = RELEASES) 
  *   `startOrReload` defect this replaces.
  */
 export async function switchRelease(release, pm2) {
-  const processes = JSON.parse(pm2('jlist'));
+  const processes = readPm2Jlist(pm2);
   const managed = managedProcesses(processes);
   const alreadyStale = staleManagedProcesses(processes, release).map((entry) => entry.name);
   if (managed.length > 0) {
@@ -236,7 +264,7 @@ async function verify(release, config) {
   for (let attempt = 0; attempt < 12; attempt += 1) {
     try {
       await verifyHttp(config, sha);
-      validateProcesses(JSON.parse(run('pm2', ['jlist'], release, true)), release, sha);
+      validateProcesses(readPm2Jlist(pm2Runner(release)), release, sha);
       return;
     } catch (error) {
       lastError = error;
@@ -363,7 +391,7 @@ async function main() {
     if (!existsSync(join(previous, 'READY')))
       throw new Error('The rollback baseline is not verified (READY missing)');
   }
-  const processes = JSON.parse(run('pm2', ['jlist'], ROOT, true));
+  const processes = readPm2Jlist(pm2Runner());
   const managed = managedProcesses(processes);
   if (!previous && managed.length) {
     throw new Error(
@@ -461,7 +489,7 @@ async function main() {
     stopNew: () => {
       // Named deletes only. `pm2 delete all` would also remove unrelated
       // processes on the shared deployment-account daemon.
-      const started = managedProcesses(JSON.parse(run('pm2', ['jlist'], ROOT, true)));
+      const started = managedProcesses(readPm2Jlist(pm2Runner()));
       if (started.length) run('pm2', ['delete', ...started.map((entry) => entry.name)], ROOT);
       if (existsSync(CURRENT)) unlinkSync(CURRENT);
       run('pm2', ['save'], ROOT);

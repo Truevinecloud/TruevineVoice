@@ -20,7 +20,7 @@ delivery tests use an in-process `fetch` fake.
 | Restart behavior | Persisted firing/recovering trackers reconstruct the prior transition snapshot, preventing restart re-notification. | `packages/shared/src/observability.ts`, `packages/shared/src/observability.spec.ts` |
 | Redis claims | Successful claims remain for the approved 30-second window; claim release is ownership-checked and failure-safe. | `packages/shared/src/alert-tracker-store.ts`, `packages/shared/src/observability.spec.ts`, `docs/w6-02-redis-coordination.md` |
 | Collection freshness | The dashboard state timestamp remains tied to the latest completed collection, not each read. | `packages/shared/src/observability.ts`, `packages/shared/src/observability.spec.ts` |
-| Structured logs | Alert fields are allowlisted, correlation IDs flow through `AsyncLocalStorage`, and unknown/secret fields remain redacted. | `packages/shared/src/logging.ts`, `packages/shared/src/logging.spec.ts`, `apps/api/src/middleware/correlation-id.middleware.ts` |
+| Structured logs | Alert fields are allowlisted, correlation IDs flow through `AsyncLocalStorage`, and unknown/secret fields remain redacted. Correlation-ID middleware is registered globally in `AuthModule` with validated incoming IDs, generated UUIDs, log-injection protection and response headers. | `packages/shared/src/logging.ts`, `packages/shared/src/logging.spec.ts`, `apps/api/src/middleware/correlation-id.middleware.ts`, `apps/api/src/auth/auth.module.ts`, `apps/api/test/health.e2e-spec.ts` |
 | Notification payloads | Safe alert identity, concrete metric, values and thresholds are retained; recovery routing uses the severity that recovered. | `packages/shared/src/alert-notification.ts`, `packages/shared/src/alert-notification.spec.ts` |
 | Configuration | Documented `OBSERVABILITY_*` destination names are accepted; invalid numeric threshold overrides do not produce `NaN`. | `packages/shared/src/observability-config.ts`, `packages/shared/src/observability-config.spec.ts` |
 | Admin monitoring | Metric cards distinguish not-collected, unavailable and degraded readings; wildcard alert rows show the concrete metric. | `apps/admin/src/app/operations-dashboard.tsx` |
@@ -112,6 +112,11 @@ used.
 
 ## Hosted and production verification
 
+- Targeted corrections for correlation-ID registration and fail-closed PM2
+  `jlist --silent` parsing are prepared on `fix/w6-02-correlation-pm2` for the
+  next authorized release: focused unit tests, the real-stack `/health`
+  registration test and full local `lint`/`typecheck`/`test`/`build` passed.
+  Production was not redeployed solely to repeat previous verification.
 - PR [#376](https://github.com/Truevinecloud/TruevineVoice/pull/376) merged
   with release SHA
   `0bec9ba461281a0a2722518187fea71536e6a517`. Its hosted checks and the
@@ -134,14 +139,43 @@ used.
   for `/health`, the customer `/` route and the dedicated Admin `/admin`
   entry point. `/health` returned the exact release SHA, `environment:
   production`, PostgreSQL `up` and Redis `up`.
-- No production logs were inspected, and no provider calls, SMS, payments,
-  wallet mutations or alert notifications were triggered.
+
+## Read-only production inspection
+
+An authorized, bounded SSH inspection was performed on `2026-12-30` without
+returning raw log lines, environment values or credentials:
+
+- The existing PM2 files for the API and worker were inspected server-side over
+  their last 300 lines. None were parseable structured JSON, none contained a
+  `correlationId` field or `[REDACTED]` marker, and the sensitive-key keyword
+  matches had no possible assigned sensitive values. This is an observation
+  about the sampled runtime output, not evidence that the structured logger is
+  wired on every production path.
+- The production `.env` was mode `640`. All webhook and email alert destination
+  variables were absent and `EMAIL_TRANSPORT=none`; no free alert route exists
+  and no test notification was sent.
+- A synthetic correlation-ID health probe on the deployed release returned
+  HTTP 200 but no `X-Correlation-Id` response header, confirming the
+  registration gap subsequently corrected in this branch.
+- PM2 is version `7.1.2`; both `pm2 jlist --silent` and the normal `pm2 jlist`
+  were valid after the daemon was warm and reported four managed processes.
+
+The first deployment attempt's cold-daemon error (`Unexpected token 'P',
+"[PM2] Spawn"... is not valid JSON`) was consistent with the earlier direct
+`JSON.parse(pm2('jlist'))` calls in `infrastructure/scripts/deploy.mjs` and the
+absence of `--silent`. It was therefore a cold-start robustness gap, not a
+release-health failure. The immutable retry succeeded after the daemon was
+warmed. This branch switches all PM2 process-list reads to `jlist --silent` and
+strict array parsing, with fail-closed behavior for banners, malformed output
+and nonzero exits. No redeployment was performed solely to repeat previous
+verification; these corrections are prepared for the next authorized release.
 
 ## Deferred acceptance
 
 - Live webhook/email delivery is not activated. It requires external routing
   configuration, secret custody, owner approval and a controlled synthetic
   delivery window.
-- Live log inspection remains deliberately deferred; the protected deployment
-  and read-only health evidence above are the available release evidence.
+- The sampled production PM2 output did not contain structured log records or
+  correlation IDs. The registration fix is prepared but not yet deployed; the
+  next authorized release should verify the header and structured output live.
 - Real provider, payment, call, SMS and wallet behavior remains out of scope.
