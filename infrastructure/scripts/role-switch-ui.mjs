@@ -41,7 +41,7 @@ export const customerFixtures = {
   '/reports/campaign-status': { permission: 'reporting:read', value: { total: 1, draft: 1, active: 0, completed: 0 } },
   '/analytics/summary': { permission: 'reporting:read', value: analytics },
   '/analytics/campaigns': { permission: 'reporting:read', value: { ...analytics, campaigns: [] } },
-  '/analytics/call-logs': { permission: 'reporting:read', value: {
+  '/analytics/calls': { permission: 'reporting:read', value: {
     ...analytics, page: 1, pageSize: 20, total: 0, totalPages: 0, items: [],
   } },
   '/wallet': { permission: 'wallet:read', value: {
@@ -77,8 +77,10 @@ const surfaces = [
 
 async function control(page, kind, name, allowed) {
   const locator = page.getByRole(kind, { name, exact: true });
-  if (allowed) await expect(locator).toBeVisible();
-  else await expect(locator).toHaveCount(0);
+  if (allowed) {
+    await expect(locator).toBeVisible();
+    await expect(locator).toBeEnabled();
+  } else await expect(locator).toHaveCount(0);
 }
 
 export async function verifyCustomerUi(browser, portal, role, viewport, engine) {
@@ -136,6 +138,13 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
         if (surface.route === 'contacts') {
           await control(page, 'button', 'Add Contact', managers.includes(role));
           await control(page, 'button', 'Import contacts', managers.includes(role));
+        }
+        if (surface.route === 'contact-groups') {
+          await control(page, 'button', 'Create group', managers.includes(role));
+        }
+        if (surface.route === 'reports') {
+          await expect(page.getByRole('heading', { name: 'No calls yet', exact: true })).toBeVisible();
+          await expect(page.getByText('You do not have reporting access', { exact: false })).toHaveCount(0);
         }
         if (surface.route === 'audio') {
           await expect(page.getByRole('heading', { name: 'Audio assets', exact: true })).toBeVisible();
