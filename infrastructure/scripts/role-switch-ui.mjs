@@ -78,8 +78,13 @@ const surfaces = [
 async function control(page, kind, name, allowed) {
   const locator = page.getByRole(kind, { name, exact: true });
   if (allowed) {
-    await expect(locator).toBeVisible();
-    await expect(locator).toBeEnabled();
+    // Empty-state and header affordances may expose the same action twice.
+    // Require every rendered affordance to work, rather than assuming one.
+    await expect(locator.first()).toBeVisible();
+    for (const affordance of await locator.all()) {
+      await expect(affordance).toBeVisible();
+      await expect(affordance).toBeEnabled();
+    }
   } else await expect(locator).toHaveCount(0);
 }
 

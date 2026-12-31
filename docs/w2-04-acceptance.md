@@ -92,7 +92,7 @@ five-role × every-endpoint PostgreSQL E2E matrix.
    `analytics:read`, `analytics:export`, `billing:write`) and `/me` fixtures
    without effective `permissions`. Its permission checks mostly call that mock
    API directly rather than asserting rendered navigation or real API guards.
-   Its five platform-role fixtures omit Support Admin and Auditor.
+   Its legacy platform matrix did not exercise Support Admin or Auditor.
    A green legacy run is not W2-04 live acceptance. Final integration replaces
    those fixture permissions with the canonical registry, supplies effective
    `/me` permissions, corrects obsolete expectations, requires exact 403s and
@@ -240,6 +240,35 @@ Final-integration commands (invocation order; independent calls ran concurrently
    HTTP 404 (no legacy branch protection); `gh api repos/Truevinecloud/TruevineVoice/rulesets`:
    active `AuthorisedCI/CD` ruleset exists. This is not permission to bypass it.
 5. `npm run typecheck`: all workspaces passed.
+6. Inspected the active ruleset: six mandatory CI checks, strict up-to-date
+   baseline, PR required, no bypass actors. Subsequent lint passed.
+   `git add` staged only the scoped W2-04 paths; `git diff --cached --check`
+   initially found one new trailing-space line, which was removed; recheck passed.
+7. Dedicated W2-04 PR:
+   [#379](https://github.com/Truevinecloud/TruevineVoice/pull/379).
+   Commits were made/pushed normally (no history rewrite): initial HTTP/UI
+   integration, DTO/heading corrections, then loaded positive-state assertions.
+   The original full local suite failure above is retained; no Redis timeout
+   or test expectation was suppressed.
+8. Read-only browser inspection used GET only. The in-app session was signed
+   out; the separate paired real browser reported offline/reconnecting, with
+   no usable lent production session. No login attempt or production account
+   provisioning was performed.
+9. `gh pr checks 379` and event-based `gh event listen` track hosted checks
+   without polling. One listener invocation was mistakenly bounded to one
+   second and terminated; it was replaced with a correctly bounded listener.
+10. `git show 411bbdf -- ...` reconfirmed the committed W6-02 implementation;
+    `git diff origin/main...HEAD --name-only` confirmed independent W2-04 scope;
+    `git status --short --branch` confirmed a clean pushed branch.
+11. `gh run view 52989175523 --log-failed`: the first completed browser run
+    failed because empty Contact Groups renders two valid Create group buttons.
+    The harness now checks every matching action is visible/enabled instead of
+    assuming uniqueness; negative assertions still require zero controls.
+
+Hosted results and screenshot review are recorded on PR #379 against its exact
+head SHA. Every required check must be green before normal PR merge. The
+browser workflow must produce its screenshot artifact; a legacy green mock-API
+run without rendered assertions/screenshots is not sufficient evidence.
 
 Files changed/created in final integration additionally:
 
@@ -248,6 +277,7 @@ Files changed/created in final integration additionally:
 - `.github/workflows/role-switch-browser.yml`
 - `README.md`
 - `Truevine_Voice_MVP_Workplan_v4.csv`
+- `.gitignore` (generated role-switch screenshots)
 
 ## Dependencies and deferred work
 
