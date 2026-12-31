@@ -100,7 +100,7 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
   page.on('pageerror', (error) => errors.push(error.message));
   page.setDefaultTimeout(10000);
   try {
-    await page.goto(`${portal}/app/settings?organization=org-a`);
+    await page.goto(`${portal}/app/settings?organization=org-a`, { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: 'Organization settings', exact: true })).toBeVisible();
     const mobile = viewport.width < 768;
     if (mobile) await page.getByRole('button', { name: 'Open navigation menu', exact: true }).click();
@@ -112,12 +112,15 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
     }
     await expect(nav.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
     await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-navigation.png`, fullPage: true });
+    // Let menu-triggered RSC prefetches finish before replacing the document.
+    // WebKit reports aborted prefetches as page errors on rapid hard navigation.
+    await page.waitForLoadState('networkidle');
     if (mobile) await page.keyboard.press('Escape');
 
     // Navigate directly even when sidebar hides the route. A rendered denial
     // is required, not merely an HTTP 200 from Next's page shell.
     for (const surface of surfaces) {
-      await page.goto(`${portal}/app/${surface.route}?organization=org-a`);
+      await page.goto(`${portal}/app/${surface.route}?organization=org-a`, { waitUntil: 'networkidle' });
       await expect(page.getByRole('heading', {
         name: surface.heading ?? surface.label, exact: true, level: 1,
       })).toBeVisible();
@@ -170,7 +173,7 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
       await page.screenshot({ path: `role-switch-artifacts/${engine}-${role}-${surface.route}.png`, fullPage: true });
     }
 
-    await page.goto(`${portal}/app/campaigns?organization=org-b`);
+    await page.goto(`${portal}/app/campaigns?organization=org-b`, { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: 'Choose an authorized workspace', exact: true })).toBeVisible();
     await expect(page.getByText('Synthetic RBAC draft', { exact: true })).toHaveCount(0);
     const foreign = await context.request.get(`${portal}/api/organizations/org-b/campaigns`);

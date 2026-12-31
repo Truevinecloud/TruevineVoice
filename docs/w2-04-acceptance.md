@@ -267,6 +267,11 @@ Final-integration commands (invocation order; independent calls ran concurrently
 12. `gh run view 52989757312 --log-failed`: reports correctly rendered two
     No calls yet headings (organization totals and call history). Corrected
     the new locator to require both empty states, retaining loaded-data checks.
+13. `gh run view 52990384410 --log-failed`: all five desktop role UI matrices
+    passed; mobile Owner completed its assertions but WebKit reported RSC
+    prefetch access-control errors during rapid document transitions. Added
+    network-idle navigation/settling as used by existing browser harnesses.
+    The uncaught-page-error assertion remains intact; no errors are filtered.
 
 Hosted results and screenshot review are recorded on PR #379 against its exact
 head SHA. Every required check must be green before normal PR merge. The
