@@ -148,7 +148,10 @@ export async function verifyCustomerUi(browser, portal, role, viewport, engine) 
           await control(page, 'button', 'Create group', managers.includes(role));
         }
         if (surface.route === 'reports') {
-          await expect(page.getByRole('heading', { name: 'No calls yet', exact: true })).toBeVisible();
+          const emptyReports = page.getByRole('heading', { name: 'No calls yet', exact: true });
+          // Organization totals and Call history each have an empty state.
+          await expect(emptyReports).toHaveCount(2);
+          for (const emptyReport of await emptyReports.all()) await expect(emptyReport).toBeVisible();
           await expect(page.getByText('You do not have reporting access', { exact: false })).toHaveCount(0);
         }
         if (surface.route === 'audio') {

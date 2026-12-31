@@ -264,6 +264,9 @@ Final-integration commands (invocation order; independent calls ran concurrently
     failed because empty Contact Groups renders two valid Create group buttons.
     The harness now checks every matching action is visible/enabled instead of
     assuming uniqueness; negative assertions still require zero controls.
+12. `gh run view 52989757312 --log-failed`: reports correctly rendered two
+    No calls yet headings (organization totals and call history). Corrected
+    the new locator to require both empty states, retaining loaded-data checks.
 
 Hosted results and screenshot review are recorded on PR #379 against its exact
 head SHA. Every required check must be green before normal PR merge. The
