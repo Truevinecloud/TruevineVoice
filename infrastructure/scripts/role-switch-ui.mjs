@@ -7,8 +7,8 @@ const createdAt = '2026-12-01T00:00:00.000Z';
 const totals = {
   attempts: 0, answered: 0,
   statusCounts: Object.fromEntries(
-    ['QUEUED', 'INITIATED', 'RINGING', 'ANSWERED', 'COMPLETED', 'FAILED', 'BUSY',
-      'NO_ANSWER', 'CANCELED', 'TIMEOUT'].map((state) => [state, 0]),
+    ['QUEUED', 'DIALING', 'RINGING', 'ANSWERED', 'COMPLETED', 'FAILED', 'BUSY',
+      'NO_ANSWER', 'CANCELLED', 'TIMEOUT'].map((state) => [state, 0]),
   ),
   spend: { amountMinor: '0', currency: 'UGX' },
 };
@@ -53,7 +53,7 @@ export const customerFixtures = {
     topUps: [], collectionAvailable: false, collectionMessage: 'Synthetic acceptance only; no payment collection.',
   } },
   '/voice-usage': { permission: 'billing:read', value: { events: [], nextCursor: null } },
-  '/voice-pricing': { permission: 'billing:read', value: { status: 'NOT_AVAILABLE', tariff: null } },
+  '/voice-pricing': { permission: 'billing:read', value: { status: 'UNAVAILABLE' } },
 };
 
 // Independent approved UI expectations, not calculated by the fixture API.
@@ -63,7 +63,7 @@ const readers = [...managers, 'VIEWER'];
 const all = [...readers, 'BILLING'];
 const surfaces = [
   { route: 'contacts', label: 'Contacts', roles: managers, denial: 'You do not have access to contacts' },
-  { route: 'contact-groups', label: 'Contact Groups', roles: managers, denial: 'You do not have access to contact groups' },
+  { route: 'contact-groups', label: 'Contact Groups', heading: 'Contact groups', roles: managers, denial: 'You do not have access to contact groups' },
   { route: 'campaigns', label: 'Campaigns', roles: readers, denial: 'You do not have campaign access' },
   { route: 'audio', label: 'Audio Library', roles: readers, denial: 'You do not have audio access' },
   { route: 'reports', label: 'Reports', roles: readers, denial: 'You do not have reporting access' },
