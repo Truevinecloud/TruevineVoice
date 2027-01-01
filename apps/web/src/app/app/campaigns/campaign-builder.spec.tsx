@@ -177,7 +177,13 @@ describe('CampaignBuilder', () => {
     // coincide, so comparing against a hard-coded UTC string would be wrong.
     expect(schedule.value).toBe(localDateTimeValue(baseCampaign.scheduledAt));
 
-    const futureSchedule = `${new Date().getFullYear() + 1}-06-15T09:15`;
+    // Use a date 7 days from now — within the API's 5-minute to 365-day window.
+    // Compute it deterministically so the test passes across timezones and
+    // CI runner dates.
+    const baseDate = new Date();
+    const sevenDays = 7 * 24 * 60 * 60_000;
+    const futureDate = new Date(baseDate.getTime() + sevenDays);
+    const futureSchedule = `${futureDate.getFullYear()}-${String(futureDate.getMonth() + 1).padStart(2, '0')}-${String(futureDate.getDate()).padStart(2, '0')}T${String(futureDate.getHours()).padStart(2, '0')}:${String(futureDate.getMinutes()).padStart(2, '0')}`;
 
     await act(async () => {
       setInputValue(schedule, futureSchedule);
