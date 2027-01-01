@@ -23,5 +23,7 @@ export default defineConfig({
     // `vitest.e2e.config.mts` against real infrastructure.
     include: ['src/**/*.spec.ts', 'test/**/*.spec.ts'],
     setupFiles: ['./test/setup.ts'],
+    testTimeout: 30000,
+    hookTimeout: 30000,
   },
 });

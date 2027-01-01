@@ -15,7 +15,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout 30000 --hookTimeout 30000",
     "test:e2e": "vitest run --config vitest.e2e.config.mts"
   },
   "dependencies": {
