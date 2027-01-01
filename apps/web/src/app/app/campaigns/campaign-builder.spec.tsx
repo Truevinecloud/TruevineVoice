@@ -177,7 +177,7 @@ describe('CampaignBuilder', () => {
     // coincide, so comparing against a hard-coded UTC string would be wrong.
     expect(schedule.value).toBe(localDateTimeValue(baseCampaign.scheduledAt));
 
-    const futureSchedule = `${new Date().getFullYear() + 1}-06-15T09:15`;
+    const futureSchedule = localDateTimeValue(new Date(Date.now() + 7 * 24 * 60 * 60_000).toISOString());
 
     await act(async () => {
       setInputValue(schedule, futureSchedule);
