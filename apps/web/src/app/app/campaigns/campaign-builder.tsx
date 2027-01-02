@@ -206,6 +206,7 @@ export function CampaignBuilder({
 
   // Fetch authoritative campaign preflight when Review step is active
   useEffect(() => {
+    if (step !== 4) return;
     async function fetchPreflight(): Promise<void> {
       setPreflightLoading(true);
       setPreflightError(null);
@@ -641,7 +642,9 @@ export function CampaignBuilder({
                       preflight.pricing.currency,
                     )}
                   </span>
-                  <span className="text-xs opacity-70">/ attempt</span>
+                  <span className="text-xs opacity-70">
+                    Estimated campaign cost
+                  </span>
                 </dd>
               ) : (
                 <dd>Save draft to estimate pricing</dd>

@@ -136,10 +136,9 @@ describe('CampaignBuilder', () => {
 
     expect(host.textContent).toContain('No voice messages yet');
     expect(host.textContent).toContain('No contact groups available');
-    // The workspace owns these lists; preflight is fetched when Review step is active
-    expect(fetchMock).toHaveBeenCalled();
-    const lastCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
-    expect(lastCall[0]).toContain('/preflight');
+    // Preflight is only fetched when Review step is active (step 4).
+    // On other steps, the UI shows "Save draft to estimate pricing".
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('advances one visible step at a time and previews saved audio through the private route', async () => {
@@ -307,10 +306,9 @@ describe('CampaignBuilder', () => {
     });
     const alert = host!.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('at most 20 contact groups');
-    // Preflight is now fetched when Review step is active
-    expect(fetchMock).toHaveBeenCalled();
-    const lastCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
-    expect(lastCall[0]).toContain('/preflight');
+    // Preflight is only fetched when Review step is active (step 4).
+    // On other steps, the UI shows "Save draft to estimate pricing".
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
   });
 
