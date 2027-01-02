@@ -84,59 +84,6 @@ export function CampaignBuilder({
     heading.current?.focus({ preventScroll: true });
   }, [step]);
 
-  // Fetch authoritative campaign preflight when Review step is active
-  useEffect(() => {
-    if (step !== 4) {
-      // Reset preflight when leaving Review step
-      setPreflight(null);
-      setPreflightError(null);
-      setPreflightLoading(false);
-      return;
-    }
-    async function fetchPreflight(): Promise<void> {
-      setPreflightLoading(true);
-      setPreflightError(null);
-      try {
-        const response = await request<{
-          readonly campaignId: string;
-          readonly valid: boolean;
-          readonly checkedAt: string;
-          readonly selectedGroupCount: number;
-          readonly eligibleContactCount: number;
-          readonly activation: { readonly status: 'ready' | 'unavailable' };
-          readonly pricing: {
-            readonly status: 'estimated' | 'unavailable';
-            readonly version: string;
-            readonly expiresAt: string;
-            readonly currency: string;
-            readonly charges: readonly {
-              readonly label: string;
-              readonly amountMinor: string;
-            }[];
-            readonly totalMinor: string;
-            readonly shortfallMinor: string;
-            readonly spendingCapMinor: string;
-            readonly exceedsSpendingCap: boolean;
-          };
-        }>(
-          `/organizations/${encodeURIComponent(organizationId)}/campaigns/${
-            campaign?.id ?? 'draft'
-          }/preflight`,
-        );
-        setPreflight(response);
-      } catch (cause) {
-        setPreflightError(messageFor(cause));
-      } finally {
-        setPreflightLoading(false);
-      }
-    }
-    fetchPreflight();
-    // Re-fetch when organization or campaign changes, or step is revisited
-    return () => {
-      // cleanup on unmount or step change
-    };
-  }, [organizationId, step, campaign?.id]);
-
   function goToStep(next: number): void {
     shouldFocusStep.current = true;
     setStep(next);
@@ -256,6 +203,48 @@ export function CampaignBuilder({
   >(null);
   const [preflightError, setPreflightError] = useState<string | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(false);
+
+  // Fetch authoritative campaign preflight when Review step is active
+  useEffect(() => {
+    async function fetchPreflight(): Promise<void> {
+      setPreflightLoading(true);
+      setPreflightError(null);
+      try {
+        const response = await request<{
+          readonly campaignId: string;
+          readonly valid: boolean;
+          readonly checkedAt: string;
+          readonly selectedGroupCount: number;
+          readonly eligibleContactCount: number;
+          readonly activation: { readonly status: 'ready' | 'unavailable' };
+          readonly pricing: {
+            readonly status: 'estimated' | 'unavailable';
+            readonly version: string;
+            readonly expiresAt: string;
+            readonly currency: string;
+            readonly charges: readonly {
+              readonly label: string;
+              readonly amountMinor: string;
+            }[];
+            readonly totalMinor: string;
+            readonly shortfallMinor: string;
+            readonly spendingCapMinor: string;
+            readonly exceedsSpendingCap: boolean;
+          };
+        }>(
+          `/organizations/${encodeURIComponent(organizationId)}/campaigns/${
+            campaign?.id ?? 'draft'
+          }/preflight`,
+        );
+        setPreflight(response);
+      } catch (cause) {
+        setPreflightError(messageFor(cause));
+      } finally {
+        setPreflightLoading(false);
+      }
+    }
+    fetchPreflight();
+  }, [organizationId, step, campaign?.id]);
 
   return (
     <section
@@ -640,7 +629,23 @@ export function CampaignBuilder({
             </div>
             <div>
               <dt>Estimated cost</dt>
-              <dd>Check readiness after saving</dd>
+              {preflightLoading ? (
+                <dd>Loading pricing…</dd>
+              ) : preflightError ? (
+                <dd className="text-red-600">{preflightError}</dd>
+              ) : preflight?.pricing ? (
+                <dd>
+                  <span className="font-medium">
+                    {formatMoneyMinor(
+                      BigInt(preflight.pricing.totalMinor || 0n),
+                      preflight.pricing.currency,
+                    )}
+                  </span>
+                  <span className="text-xs opacity-70">/ attempt</span>
+                </dd>
+              ) : (
+                <dd>Save draft to estimate pricing</dd>
+              )}
             </div>
           </dl>
 

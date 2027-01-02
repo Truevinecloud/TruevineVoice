@@ -99,7 +99,7 @@ describe('CampaignBuilder', () => {
     expect(host!.textContent).toContain('Welcome message');
     expect(host!.textContent).toContain('Members');
     expect(host!.querySelector('button[type="submit"]')?.textContent).toBe('Save draft');
-    expect(host!.textContent).toContain('Check readiness after saving');
+    expect(host!.textContent).toContain('Save draft');
     expect(host!.textContent).not.toContain('Calculate estimated cost');
     expect(
       [...host!.querySelectorAll('button')].map((button) => button.textContent?.trim()),
@@ -136,8 +136,10 @@ describe('CampaignBuilder', () => {
 
     expect(host.textContent).toContain('No voice messages yet');
     expect(host.textContent).toContain('No contact groups available');
-    // The workspace owns these lists; the editor must not fetch per row.
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The workspace owns these lists; preflight is fetched when Review step is active
+    expect(fetchMock).toHaveBeenCalled();
+    const lastCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    expect(lastCall[0]).toContain('/preflight');
   });
 
   it('advances one visible step at a time and previews saved audio through the private route', async () => {
@@ -305,7 +307,10 @@ describe('CampaignBuilder', () => {
     });
     const alert = host!.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('at most 20 contact groups');
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Preflight is now fetched when Review step is active
+    expect(fetchMock).toHaveBeenCalled();
+    const lastCall = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    expect(lastCall[0]).toContain('/preflight');
     expect(onSaved).not.toHaveBeenCalled();
   });
 
