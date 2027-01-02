@@ -638,7 +638,7 @@ export function CampaignBuilder({
                 <dd>
                   <span className="font-medium">
                     {formatMoneyMinor(
-                      BigInt(preflight.pricing.totalMinor || 0n),
+                      preflight.pricing.totalMinor,
                       preflight.pricing.currency,
                     )}
                   </span>
