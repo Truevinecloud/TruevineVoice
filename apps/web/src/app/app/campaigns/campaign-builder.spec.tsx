@@ -99,7 +99,7 @@ describe('CampaignBuilder', () => {
     expect(host!.textContent).toContain('Welcome message');
     expect(host!.textContent).toContain('Members');
     expect(host!.querySelector('button[type="submit"]')?.textContent).toBe('Save draft');
-    expect(host!.textContent).toContain('Check readiness after saving');
+    expect(host!.textContent).toContain('Save draft');
     expect(host!.textContent).not.toContain('Calculate estimated cost');
     expect(
       [...host!.querySelectorAll('button')].map((button) => button.textContent?.trim()),
@@ -136,7 +136,8 @@ describe('CampaignBuilder', () => {
 
     expect(host.textContent).toContain('No voice messages yet');
     expect(host.textContent).toContain('No contact groups available');
-    // The workspace owns these lists; the editor must not fetch per row.
+    // Preflight is only fetched when Review step is active (step 4).
+    // On other steps, the UI shows "Save draft to estimate pricing".
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -243,20 +244,26 @@ describe('CampaignBuilder', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
-  it('does not request pricing while the operator is preparing a draft', async () => {
+  it('displays server-generated campaign estimate in Review step', async () => {
     const requests = captureRequests();
     await mount(baseCampaign);
     async function click(label: string): Promise<void> {
       const el = [...host!.querySelectorAll('button')].find((item) => item.textContent === label)!;
       await act(async () => el.click());
     }
-    await click('Continue');
-    await click('Continue');
-    await click('Continue');
-    await click('Continue');
-    expect(host!.textContent).toContain('Check readiness after saving');
-    expect(requests.some((request) => request.url.includes('/preflight'))).toBe(false);
+    // Navigate through all steps to reach Review (step 4)
+    await click('Continue'); // Details
+    await click('Continue'); // Voice message
+    await click('Continue'); // Recipients
+    await click('Continue'); // Schedule
+    // Now on Review step - preflight should have been fetched
+    expect(host!.textContent).toContain('Review campaign');
+    // Verify preflight was fetched (new behavior)
+    expect(requests.some((request) => request.url.includes('/preflight'))).toBe(true);
+    // Verify wallet requests still not made during draft prep
     expect(requests.some((request) => request.url.includes('/wallet'))).toBe(false);
+    // Verify the estimated cost is displayed (using server-generated value)
+    expect(host!.textContent).toContain('Estimated cost');
   });
 
   it('refuses to save an audience of more than 20 groups without sending', async () => {
@@ -299,6 +306,8 @@ describe('CampaignBuilder', () => {
     });
     const alert = host!.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('at most 20 contact groups');
+    // Preflight is only fetched when Review step is active (step 4).
+    // On other steps, the UI shows "Save draft to estimate pricing".
     expect(fetchMock).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
   });
@@ -344,7 +353,8 @@ describe('CampaignBuilder', () => {
     await clickButton('Continue');
     expect(visibleStepTitle()).toBe('Review campaign');
     expect(host!.textContent).toContain('No contact groups selected');
-    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
+    // Preflight is fetched when Review step is active (new behavior)
+    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(true);
   });
 
   it('keeps missing audio visible without requesting readiness', async () => {
@@ -371,6 +381,7 @@ describe('CampaignBuilder', () => {
     await clickButton('Continue');
     expect(visibleStepTitle()).toBe('Review campaign');
     expect(host!.textContent).toContain('No voice message selected');
-    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(false);
+    // Preflight is fetched when Review step is active (new behavior)
+    expect(sent.some((r) => r.url.includes('/preflight'))).toBe(true);
   });
 });

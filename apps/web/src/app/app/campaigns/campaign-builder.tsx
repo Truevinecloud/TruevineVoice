@@ -11,6 +11,7 @@ import {
 } from '../../../lib/datetime';
 import type { Campaign } from '../../../lib/org-api';
 import { formatDuration, SavedAudioPlayer } from '../audio/audio-player';
+import { formatMoneyMinor } from '../../../lib/billing';
 
 export interface CampaignGroup {
   readonly id: string;
@@ -173,6 +174,78 @@ export function CampaignBuilder({
 
   const selectedAudio = assets.find((asset) => asset.id === audioAssetId);
   const selectedGroups = groups.filter((group) => audienceGroupIds.includes(group.id));
+
+  // Server-authoritative campaign pricing from preflight endpoint
+  const [preflight, setPreflight] = useState<
+    | {
+        readonly campaignId: string;
+        readonly valid: boolean;
+        readonly checkedAt: string;
+        readonly selectedGroupCount: number;
+        readonly eligibleContactCount: number;
+        readonly activation: { readonly status: 'ready' | 'unavailable' };
+        readonly pricing: {
+          readonly status: 'estimated' | 'unavailable';
+          readonly version: string;
+          readonly expiresAt: string;
+          readonly currency: string;
+          readonly charges: readonly {
+            readonly label: string;
+            readonly amountMinor: string;
+          }[];
+          readonly totalMinor: string;
+          readonly shortfallMinor: string;
+          readonly spendingCapMinor: string;
+          readonly exceedsSpendingCap: boolean;
+        };
+      }
+    | null
+  >(null);
+  const [preflightError, setPreflightError] = useState<string | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(false);
+
+  // Fetch authoritative campaign preflight when Review step is active
+  useEffect(() => {
+    if (step !== 4) return;
+    async function fetchPreflight(): Promise<void> {
+      setPreflightLoading(true);
+      setPreflightError(null);
+      try {
+        const response = await request<{
+          readonly campaignId: string;
+          readonly valid: boolean;
+          readonly checkedAt: string;
+          readonly selectedGroupCount: number;
+          readonly eligibleContactCount: number;
+          readonly activation: { readonly status: 'ready' | 'unavailable' };
+          readonly pricing: {
+            readonly status: 'estimated' | 'unavailable';
+            readonly version: string;
+            readonly expiresAt: string;
+            readonly currency: string;
+            readonly charges: readonly {
+              readonly label: string;
+              readonly amountMinor: string;
+            }[];
+            readonly totalMinor: string;
+            readonly shortfallMinor: string;
+            readonly spendingCapMinor: string;
+            readonly exceedsSpendingCap: boolean;
+          };
+        }>(
+          `/organizations/${encodeURIComponent(organizationId)}/campaigns/${
+            campaign?.id ?? 'draft'
+          }/preflight`,
+        );
+        setPreflight(response);
+      } catch (cause) {
+        setPreflightError(messageFor(cause));
+      } finally {
+        setPreflightLoading(false);
+      }
+    }
+    fetchPreflight();
+  }, [organizationId, step, campaign?.id]);
 
   return (
     <section
@@ -557,7 +630,25 @@ export function CampaignBuilder({
             </div>
             <div>
               <dt>Estimated cost</dt>
-              <dd>Check readiness after saving</dd>
+              {preflightLoading ? (
+                <dd>Loading pricing…</dd>
+              ) : preflightError ? (
+                <dd className="text-red-600">{preflightError}</dd>
+              ) : preflight?.pricing ? (
+                <dd>
+                  <span className="font-medium">
+                    {formatMoneyMinor(
+                      preflight.pricing.totalMinor,
+                      preflight.pricing.currency,
+                    )}
+                  </span>
+                  <span className="text-xs opacity-70">
+                    Estimated campaign cost
+                  </span>
+                </dd>
+              ) : (
+                <dd>Save draft to estimate pricing</dd>
+              )}
             </div>
           </dl>
 
